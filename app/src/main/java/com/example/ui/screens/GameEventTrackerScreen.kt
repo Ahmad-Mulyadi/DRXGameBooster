@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -40,7 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +51,9 @@ import com.example.data.model.LanguageMode
 import com.example.i18n.LocalStrings
 import com.example.system.TimeAndSizeFormatters
 import com.example.ui.theme.DrxGlassCard
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxScreenHeader
+import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxSectionHeader
 import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.DrxTypographyTokens
@@ -67,7 +68,6 @@ fun GameEventTrackerScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
-  val context = LocalContext.current
   val prefs by notificationsViewModel.userPrefs.collectAsStateWithLifecycle()
   val allNotifications by notificationsViewModel.allNotifications.collectAsStateWithLifecycle()
   val reminders by notificationsViewModel.allReminders.collectAsStateWithLifecycle()
@@ -79,15 +79,6 @@ fun GameEventTrackerScreen(
   var searchQuery by remember { mutableStateOf("") }
   var detailTarget by remember { mutableStateOf<GameNotificationEntity?>(null) }
   var reminderTarget by remember { mutableStateOf<GameNotificationEntity?>(null) }
-
-  actionMsg?.let { msg ->
-    Toast.makeText(
-      context,
-      if (isIndo) "Pengingat WorkManager aktif: $msg" else "WorkManager reminder active: $msg",
-      Toast.LENGTH_SHORT,
-    ).show()
-    notificationsViewModel.clearActionMessage()
-  }
 
   val filteredEvents =
     remember(allNotifications, selectedCategory, favoritesOnly, searchQuery) {
@@ -109,9 +100,9 @@ fun GameEventTrackerScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("game_events_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item {
@@ -120,6 +111,21 @@ fun GameEventTrackerScreen(
         subtitle = strings.gameEventsSub,
         onBack = onBack,
       )
+    }
+
+    actionMsg?.let { msg ->
+      item {
+        val isError = msg.startsWith("ERROR:")
+        DrxNotificationBanner(
+          title =
+            if (isError) (if (isIndo) "Pengingat Gagal" else "Reminder Error")
+            else (if (isIndo) "Pengingat WorkManager Aktif" else "WorkManager Reminder Active"),
+          body = msg.removePrefix("ERROR:").trim(),
+          accentColor = if (isError) drxColors.alertCrimson else drxColors.optimalGreen,
+          icon = Icons.Default.Alarm,
+          onDismiss = { notificationsViewModel.clearActionMessage() },
+        )
+      }
     }
 
     // Active WorkManager Scheduled Reminders
@@ -240,6 +246,7 @@ fun GameEventTrackerScreen(
 
     if (filteredEvents.isEmpty()) {
       item {
+        val hasFilter = searchQuery.isNotBlank() || favoritesOnly || selectedCategory != null
         DrxGlassCard(cornerRadius = 20.dp) {
           Column(
             modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
@@ -248,17 +255,37 @@ fun GameEventTrackerScreen(
             Icon(Icons.Default.Event, contentDescription = null, tint = drxColors.electricBlue, modifier = Modifier.size(36.dp))
             Spacer(Modifier.height(10.dp))
             Text(
-              text = if (isIndo) "Belum Ada Event Terklasifikasi" else "No Classified Game Events Yet",
+              text =
+                if (hasFilter) (if (isIndo) "Tidak Ada Event yang Cocok" else "No Matching Events")
+                else if (isIndo) "Belum Ada Event Terklasifikasi" else "No Classified Game Events Yet",
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             )
             Spacer(Modifier.height(4.dp))
             Text(
               text =
-                if (isIndo) "Notifikasi bertema event, hadiah, turnamen, pembaruan, atau maintenance dari game akan otomatis dikelompokkan di sini."
-                else "Incoming game notifications containing event, reward, update, maintenance, or tournament keywords appear automatically here.",
+                if (hasFilter) {
+                  if (isIndo) "Coba hapus pencarian atau pilih kategori Semua."
+                  else "Try clearing your search query or resetting the category filter."
+                } else if (isIndo) {
+                  "Notifikasi bertema event, hadiah, turnamen, pembaruan, atau maintenance dari game akan otomatis dikelompokkan di sini."
+                } else {
+                  "Incoming game notifications containing event, reward, update, maintenance, or tournament keywords appear automatically here."
+                },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (hasFilter) {
+              Spacer(Modifier.height(12.dp))
+              DrxSecondaryButton(
+                label = if (isIndo) "Reset Filter" else "Reset Filter",
+                onClick = {
+                  searchQuery = ""
+                  favoritesOnly = false
+                  selectedCategory = null
+                },
+                modifier = Modifier.testTag("events_reset_filter_btn"),
+              )
+            }
           }
         }
       }
@@ -293,24 +320,24 @@ fun GameEventTrackerScreen(
             }
             IconButton(
               onClick = { notificationsViewModel.toggleFavorite(item) },
-              modifier = Modifier.size(36.dp),
+              modifier = Modifier.size(48.dp),
             ) {
               Icon(
                 imageVector = if (item.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                 contentDescription = "Favorite",
                 tint = if (item.isFavorite) drxColors.warningAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(20.dp),
               )
             }
             IconButton(
               onClick = { reminderTarget = item },
-              modifier = Modifier.size(36.dp).testTag("event_remind_btn_${item.id}"),
+              modifier = Modifier.size(48.dp).testTag("event_remind_btn_${item.id}"),
             ) {
               Icon(
                 imageVector = Icons.Default.AlarmAdd,
                 contentDescription = "Schedule reminder",
                 tint = drxColors.neonCyan,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(20.dp),
               )
             }
           }

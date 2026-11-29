@@ -36,6 +36,18 @@ object DrxMotionTokens {
   const val DURATION_NORMAL = 240
   const val DURATION_CHART = 420
   const val STAGGER_STEP_MS = 38L
+
+  val SpringSnappy =
+    spring<Float>(
+      dampingRatio = Spring.DampingRatioNoBouncy,
+      stiffness = Spring.StiffnessMediumLow,
+    )
+
+  val SpringBouncy =
+    spring<Float>(
+      dampingRatio = Spring.DampingRatioLowBouncy,
+      stiffness = Spring.StiffnessMediumLow,
+    )
 }
 
 fun isSystemAnimatorDisabled(context: Context): Boolean {

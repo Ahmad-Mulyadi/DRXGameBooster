@@ -203,7 +203,7 @@ enum class DrxThemePreset(
   val bgHex: Long,
   val cardHex: Long,
 ) {
-  DRX_DEFAULT("drx_default", "DRX Default", 0xFF087BFFL, 0xFF15D9FFL, 0xFF050609L, 0xFF101722L),
+  DRX_DEFAULT("drx_default", "DRX Aether", 0xFF087BFFL, 0xFF12D9FFL, 0xFF05060AL, 0xFF101722L),
   AMOLED_BLACK("amoled_black", "AMOLED Black", 0xFF2563EBL, 0xFF38BDF8L, 0xFF000000L, 0xFF0B0D13L),
   CYBERPUNK_BLUE("cyberpunk_blue", "Cyberpunk Blue", 0xFF00A3FFL, 0xFF00F5D4L, 0xFF050B16L, 0xFF0D1B2EL),
   RGB_GAMING("rgb_gaming", "RGB Gaming", 0xFF3B82F6L, 0xFF10B981L, 0xFF080912L, 0xFF131626L),
@@ -611,6 +611,36 @@ data class GameCompatibilityReport(
   val gameChecks: List<GameLaunchCompatibilityItem>,
   val checkedAtMs: Long = System.currentTimeMillis(),
 )
+
+enum class SessionGuardAlertType {
+  BREAK_REMINDER,
+  BATTERY_LOW,
+  THERMAL_HIGH,
+}
+
+data class SessionGuardAlert(
+  val type: SessionGuardAlertType,
+  val title: String,
+  val message: String,
+  val metricText: String,
+  val triggeredAtMs: Long,
+  val isCritical: Boolean = false,
+)
+
+data class SessionGuardStatus(
+  val enabled: Boolean,
+  val sessionActive: Boolean,
+  val sessionDurationMs: Long,
+  val breakReminderMinutes: Int,
+  val batteryLowThresholdPct: Int,
+  val thermalThresholdC: Float,
+  val currentBatteryPct: Int,
+  val currentTempC: Float,
+  val breakSnoozedUntilMs: Long?,
+  val activeAlert: SessionGuardAlert?,
+  val statusLabel: String,
+)
+
 
 
 

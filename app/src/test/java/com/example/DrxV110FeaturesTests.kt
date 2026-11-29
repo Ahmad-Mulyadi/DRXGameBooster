@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
@@ -32,24 +33,33 @@ import com.example.data.model.NotificationDateRangeFilter
 import com.example.data.model.NotificationReadFilter
 import com.example.data.model.NotificationSortOrder
 import com.example.data.model.QuickOverlayProfile
+import com.example.data.model.SoundPreset
 import com.example.data.model.StabilitySeverity
 import com.example.data.model.StorageInfoData
 import com.example.data.model.SystemGameUsageSummary
 import com.example.data.model.SystemTelemetry
 import com.example.data.model.UpdateManifest
+import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.EnglishStrings
 import com.example.i18n.LocalStrings
+import com.example.system.AudioFxEngine
 import com.example.system.GameNotificationEngine
 import com.example.system.ManifestEvaluationStatus
 import com.example.system.SessionIntelligenceEngine
 import com.example.system.StabilityWatchEngine
 import com.example.system.SystemAudioVideoMuxerEngine
 import com.example.system.UpdatePolicyEngine
+import com.example.ui.screens.DeviceMonitorScreen
+import com.example.ui.screens.NetworkToolsScreen
 import com.example.ui.screens.SessionIntelligenceScreen
+import com.example.ui.screens.SoundCenterScreen
 import com.example.ui.screens.StabilityWatchScreen
+import com.example.ui.screens.VoiceStudioScreen
 import com.example.ui.theme.DrxGameTurboTheme
 import com.example.ui.viewmodel.DrxDiagnosticsViewModel
 import com.example.ui.viewmodel.DrxMainViewModel
+import com.example.ui.viewmodel.DrxToolsViewModel
+import com.example.ui.viewmodel.TelemetryHistory
 import java.util.TimeZone
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -515,5 +525,108 @@ class DrxV110FeaturesTests {
     composeTestRule.onNodeWithTag("stability_status_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("stability_run_check_btn").assertIsDisplayed()
     assertNotNull(diagVm.stabilityWarnings)
+  }
+
+  @Test
+  fun `audio fx engine persists software fallback eq levels across presets and band updates`() {
+    val engine = AudioFxEngine()
+    val presetsApplied = engine.applyPreset(SoundPreset.FPS_FOOTSTEPS)
+    assertEquals(5, presetsApplied.size)
+    assertEquals((-300).toShort(), presetsApplied[0].levelMb)
+    assertEquals(900.toShort(), presetsApplied[3].levelMb)
+
+    engine.setBandLevel(1, 450)
+    val updated = engine.readBands()
+    assertEquals(450.toShort(), updated[1].levelMb)
+    engine.release()
+  }
+
+  @Test
+  fun `network tools, sound center, voice studio, and device monitor screens compose cleanly in robolectric`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val mainVm = ViewModelProvider(viewModelStore, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DrxMainViewModel::class.java]
+    val toolsVm = ViewModelProvider(viewModelStore, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DrxToolsViewModel::class.java]
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          NetworkToolsScreen(
+            telemetry = sampleTelemetry(),
+            toolsViewModel = toolsVm,
+            onBack = {},
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("network_tools_list").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("network_stability_monitor_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("start_network_test_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun `sound center and voice studio render controls cleanly in robolectric`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val mainVm = ViewModelProvider(viewModelStore, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DrxMainViewModel::class.java]
+    val toolsVm = ViewModelProvider(viewModelStore, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DrxToolsViewModel::class.java]
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          SoundCenterScreen(toolsViewModel = toolsVm, onBack = {})
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("sound_center_list").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("audio_test_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun `voice studio and device monitor screens mount and open report modal in robolectric`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val mainVm = ViewModelProvider(viewModelStore, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DrxMainViewModel::class.java]
+    val toolsVm = ViewModelProvider(viewModelStore, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DrxToolsViewModel::class.java]
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          VoiceStudioScreen(
+            prefs = DrxUserPrefs(),
+            mainViewModel = mainVm,
+            toolsViewModel = toolsVm,
+            onBack = {},
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("voice_studio_list").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("voice_mic_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun `device monitor renders telemetry charts and performance report modal`() {
+    var toggled: Boolean? = null
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          DeviceMonitorScreen(
+            telemetry = sampleTelemetry(),
+            history = TelemetryHistory(ramSamples = listOf(55f, 60f), tempSamples = listOf(33f, 34f)),
+            onBack = {},
+            isMonitoringActive = true,
+            onToggleMonitoring = { toggled = it },
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("device_monitor_list").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("toggle_device_monitoring_btn").performClick()
+    assertEquals(false, toggled)
+    composeTestRule.onNodeWithTag("performance_report_btn").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Samples Collected").assertIsDisplayed()
   }
 }

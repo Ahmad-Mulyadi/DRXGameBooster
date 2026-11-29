@@ -102,7 +102,21 @@ fun DrxAnimatedGifLogo(
     }
   }
 
-  @Suppress("DEPRECATION")
+  DrxLegacyMovieLogo(
+    gifResId = gifResId,
+    contentDescription = contentDescription,
+    modifier = modifier,
+  )
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun DrxLegacyMovieLogo(
+  @RawRes gifResId: Int,
+  contentDescription: String,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
   val movie =
     remember(context, gifResId) {
       runCatching {

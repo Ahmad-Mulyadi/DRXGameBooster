@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -29,6 +30,7 @@ import com.example.data.model.CompatibilityStatus
 import com.example.data.model.CpuInfo
 import com.example.data.model.DevicePerformanceState
 import com.example.data.model.DisplayInfoData
+import com.example.data.model.GamingProfile
 import com.example.data.model.LanguageMode
 import com.example.data.model.MemoryInfoData
 import com.example.data.model.NetworkSnapshot
@@ -36,6 +38,7 @@ import com.example.data.model.PreGameCheckItem
 import com.example.data.model.PreGameCheckReport
 import com.example.data.model.PreGameCheckStatus
 import com.example.data.model.ScreenshotFormat
+import com.example.data.model.SessionGuardAlertType
 import com.example.data.model.SessionTimelineEventType
 import com.example.data.model.StorageInfoData
 import com.example.data.model.SystemTelemetry
@@ -49,6 +52,7 @@ import com.example.system.GameResourceReportEngine
 import com.example.system.GamingFocusModeController
 import com.example.system.PreGameCheckEngine
 import com.example.system.ScreenshotEngine
+import com.example.system.SessionGuardEvaluator
 import com.example.system.SmartStorageInspectorEngine
 import com.example.system.SystemTweaksManager
 import com.example.system.TelemetryMonitor
@@ -60,15 +64,19 @@ import com.example.ui.screens.GameCompatibilityScreen
 import com.example.ui.screens.GameProfileAutomationScreen
 import com.example.ui.screens.GameResourceReportScreen
 import com.example.ui.screens.GamingFocusModeScreen
+import com.example.ui.screens.MediaGalleryScreen
 import com.example.ui.screens.PreGameCheckModal
 import com.example.ui.screens.PreGameCheckScreen
+import com.example.ui.screens.ScreenRecorderScreen
 import com.example.ui.screens.ScreenshotScreen
+import com.example.ui.screens.SessionGuardScreen
 import com.example.ui.screens.SessionRecapScreen
 import com.example.ui.screens.SessionTimelineScreen
 import com.example.ui.screens.SmartStorageInspectorScreen
 import com.example.ui.screens.ThermalGuardScreen
 import com.example.ui.screens.TouchResponseTestScreen
 import com.example.ui.theme.DrxGameTurboTheme
+import com.example.ui.viewmodel.ActiveGameSession
 import com.example.ui.viewmodel.DrxDiagnosticsViewModel
 import com.example.ui.viewmodel.DrxMainViewModel
 import java.io.File
@@ -111,6 +119,7 @@ class DrxV125FeaturesTests {
     totalRamMb: Long = 8192L,
     tempC: Float = 34.0f,
     batteryPercent: Int = 82,
+    isCharging: Boolean = false,
     thermalCode: Int = PowerManager.THERMAL_STATUS_NONE,
     freeStorageBytes: Long = 20L * 1024L * 1024L * 1024L,
     isConnected: Boolean = true,
@@ -130,8 +139,8 @@ class DrxV125FeaturesTests {
           levelPercent = batteryPercent,
           temperatureC = tempC,
           voltageMv = 4150,
-          isCharging = false,
-          chargeSource = "Battery",
+          isCharging = isCharging,
+          chargeSource = if (isCharging) "USB/AC" else "Battery",
           healthCode = BatteryManager.BATTERY_HEALTH_GOOD,
         ),
       storageInfo =
@@ -584,7 +593,7 @@ class DrxV125FeaturesTests {
 
   private fun obtainDiagVm(app: Application): DrxDiagnosticsViewModel {
     val factory = ViewModelProvider.AndroidViewModelFactory.getInstance(app)
-    return ViewModelProvider(ViewModelStore(), factory)[DrxDiagnosticsViewModel::class.java]
+    return ViewModelProvider(viewModelStore, factory)[DrxDiagnosticsViewModel::class.java]
   }
 
   @Test
@@ -648,7 +657,6 @@ class DrxV125FeaturesTests {
   @Test
   fun `new v1_25_5 screens and boost overlay render cleanly in robolectric`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val mainVm = obtainMainVm(app)
     val diagVm = obtainDiagVm(app)
 
     composeTestRule.setContent {
@@ -757,5 +765,157 @@ class DrxV125FeaturesTests {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("drx_boost_animation_overlay").assertIsDisplayed()
     composeTestRule.onNodeWithTag("drx_boost_skip_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun `session guard evaluator prioritizes thermal battery and break alerts and respects snooze dismiss`() {
+    val session =
+      ActiveGameSession(
+        packageName = "com.game.arena",
+        gameName = "Arena",
+        startedAtMs = 1_000_000L,
+        profileUsed = GamingProfile.PERFORMANCE,
+        batteryStartPercent = 85,
+        peakTempC = 36f,
+      )
+    val prefs =
+      DrxUserPrefs(
+        sessionGuardEnabled = true,
+        sessionGuardBreakEnabled = true,
+        sessionGuardBreakMinutes = 60,
+        sessionGuardBatteryEnabled = true,
+        sessionGuardBatteryLowPct = 20,
+        sessionGuardThermalEnabled = true,
+        sessionGuardThermalC = 41.0f,
+      )
+    val nowAt65m = 1_000_000L + 65 * 60_000L
+    val hotLowBat =
+      sampleTelemetry(tempC = 42.0f, batteryPercent = 15, isCharging = false)
+
+    val thermalStatus =
+      SessionGuardEvaluator.evaluate(
+        activeSession = session,
+        telemetry = hotLowBat,
+        prefs = prefs,
+        nowMs = nowAt65m,
+        isIndo = false,
+      )
+    assertEquals(SessionGuardAlertType.THERMAL_HIGH, thermalStatus.activeAlert?.type)
+
+    val batteryStatus =
+      SessionGuardEvaluator.evaluate(
+        activeSession = session,
+        telemetry = hotLowBat,
+        prefs = prefs,
+        nowMs = nowAt65m,
+        dismissedTypes = setOf(SessionGuardAlertType.THERMAL_HIGH),
+        isIndo = false,
+      )
+    assertEquals(SessionGuardAlertType.BATTERY_LOW, batteryStatus.activeAlert?.type)
+
+    val breakStatus =
+      SessionGuardEvaluator.evaluate(
+        activeSession = session,
+        telemetry = hotLowBat,
+        prefs = prefs,
+        nowMs = nowAt65m,
+        dismissedTypes = setOf(SessionGuardAlertType.THERMAL_HIGH, SessionGuardAlertType.BATTERY_LOW),
+        isIndo = false,
+      )
+    assertEquals(SessionGuardAlertType.BREAK_REMINDER, breakStatus.activeAlert?.type)
+
+    val snoozedStatus =
+      SessionGuardEvaluator.evaluate(
+        activeSession = session,
+        telemetry = hotLowBat,
+        prefs = prefs,
+        nowMs = nowAt65m,
+        dismissedTypes = setOf(SessionGuardAlertType.THERMAL_HIGH, SessionGuardAlertType.BATTERY_LOW),
+        breakSnoozedUntilMs = nowAt65m + 15 * 60_000L,
+        isIndo = false,
+      )
+    assertNull(snoozedStatus.activeAlert)
+  }
+
+  @Test
+  fun `session guard screen renders in robolectric`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val mainVm = obtainMainVm(app)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          SessionGuardScreen(viewModel = mainVm, onBack = {})
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("session_guard_list").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("session_guard_status_card").assertIsDisplayed()
+  }
+
+  @Test
+  fun `media gallery screen with search input renders in robolectric`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val diagVm = obtainDiagVm(app)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          MediaGalleryScreen(diagnosticsViewModel = diagVm, onBack = {})
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("media_gallery_list").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("media_search_input").assertIsDisplayed()
+  }
+
+  @Test
+  fun `p3 screenshot studio and screen recorder interactive controls and feedback banner work in robolectric`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val diagVm = obtainDiagVm(app)
+
+    diagVm.postActionBanner("Screenshot renamed: test_shot.jpg")
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          ScreenshotScreen(diagnosticsViewModel = diagVm, onOpenGallery = {}, onBack = {})
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Screenshot renamed: test_shot.jpg").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("screenshot_mode_fullscreen").assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag("screenshot_format_jpeg").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("screenshot_capture_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Ambil Screenshot (JPEG)").assertIsDisplayed()
+    diagVm.clearActionBanner()
+  }
+
+  @Test
+  fun `p3 screen recorder countdown pill updates recorder button label in robolectric`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val diagVm = obtainDiagVm(app)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          ScreenRecorderScreen(diagnosticsViewModel = diagVm, onOpenGallery = {}, onBack = {})
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("recorder_countdown_pill_5").assertIsDisplayed().performClick()
+    val deadline = System.currentTimeMillis() + 5_000L
+    while (diagVm.userPrefs.value.recorderCountdownSec != 5 && System.currentTimeMillis() < deadline) {
+      Thread.sleep(50L)
+      composeTestRule.waitForIdle()
+    }
+    assertEquals(5, diagVm.userPrefs.value.recorderCountdownSec)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("recorder_start_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Rekam (5d)").assertIsDisplayed()
   }
 }

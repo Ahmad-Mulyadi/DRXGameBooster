@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,11 +44,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.db.GameSessionEntity
 import com.example.data.model.LanguageMode
@@ -71,6 +76,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SessionIntelligenceScreen(
@@ -95,6 +101,19 @@ fun SessionIntelligenceScreen(
   var sessionAId by remember { mutableStateOf<Long?>(null) }
   var sessionBId by remember { mutableStateOf<Long?>(null) }
   var exportStatusBanner by remember { mutableStateOf<String?>(null) }
+  var exportIsError by remember { mutableStateOf(false) }
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          viewModel.refreshUsageStats()
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   val sortedSessions = remember(allSessions) { allSessions.sortedByDescending { it.startedAt } }
   val avgBatteryDrainPercent =
@@ -127,15 +146,17 @@ fun SessionIntelligenceScreen(
   val saveReportLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
       if (uri != null) {
-        scope.launch(Dispatchers.IO) {
-          val text = viewModel.buildSessionExportReportText()
+        scope.launch {
           val ok =
-            runCatching {
-              context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(text.toByteArray(Charsets.UTF_8))
-              }
-              true
-            }.getOrDefault(false)
+            withContext(Dispatchers.IO) {
+              val text = viewModel.buildSessionExportReportText()
+              runCatching {
+                val out = context.contentResolver.openOutputStream(uri) ?: return@runCatching false
+                out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                true
+              }.getOrDefault(false)
+            }
+          exportIsError = !ok
           exportStatusBanner =
             if (ok) {
               if (isIndo) "Laporan sesi berhasil diekspor (.txt)." else "Session intelligence report exported (.txt)."
@@ -147,8 +168,8 @@ fun SessionIntelligenceScreen(
     }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -164,7 +185,7 @@ fun SessionIntelligenceScreen(
         DrxNotificationBanner(
           title = strings.exportReportBtn,
           body = banner,
-          accentColor = drxColors.optimalGreen,
+          accentColor = if (exportIsError) drxColors.alertCrimson else drxColors.optimalGreen,
           icon = Icons.Default.Insights,
           onDismiss = { exportStatusBanner = null },
         )
@@ -187,6 +208,12 @@ fun SessionIntelligenceScreen(
                   putExtra(Intent.EXTRA_TEXT, text)
                 }
               runCatching { context.startActivity(Intent.createChooser(intent, strings.exportReportBtn)) }
+                .onFailure {
+                  exportIsError = true
+                  exportStatusBanner =
+                    if (isIndo) "Tidak ada aplikasi tujuan untuk membagikan laporan."
+                    else "No app available to share this report."
+                }
             },
             modifier = Modifier.weight(1f).testTag("session_share_report_btn"),
           )
@@ -196,6 +223,12 @@ fun SessionIntelligenceScreen(
             onClick = {
               val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
               runCatching { saveReportLauncher.launch("DRX_Session_Report_$stamp.txt") }
+                .onFailure {
+                  exportIsError = true
+                  exportStatusBanner =
+                    if (isIndo) "Gagal membuka pemilih file sistem."
+                    else "Failed to open system file picker."
+                }
             },
             modifier = Modifier.weight(1f).testTag("session_save_txt_btn"),
           )
@@ -205,7 +238,7 @@ fun SessionIntelligenceScreen(
           label = strings.sessionRecapTitle,
           icon = Icons.Default.Timer,
           onClick = onOpenSessionRecap,
-          modifier = Modifier.fillMaxWidth().height(42.dp).testTag("session_open_recap_btn"),
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("session_open_recap_btn"),
         )
       }
     }
@@ -347,9 +380,15 @@ fun SessionIntelligenceScreen(
                 verticalArrangement = Arrangement.Bottom,
               ) {
                 Text(
-                  text = if (b.durationMs > 0L) "${(b.durationMs / 60_000L)}m" else "0",
+                  text =
+                    when {
+                      b.durationMs >= 60_000L -> "${b.durationMs / 60_000L}m"
+                      b.durationMs > 0L -> "<1m"
+                      else -> "0"
+                    },
                   style = DrxTypographyTokens.caption,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
                 )
                 Spacer(Modifier.height(4.dp))
                 Box(
@@ -369,6 +408,7 @@ fun SessionIntelligenceScreen(
                   text = b.dayLabel,
                   style = DrxTypographyTokens.caption,
                   maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
             }

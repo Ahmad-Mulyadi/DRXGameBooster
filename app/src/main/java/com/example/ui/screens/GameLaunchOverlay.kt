@@ -68,12 +68,14 @@ import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.CinematicBlack
 import com.example.ui.theme.CinematicElectricBlue
 import com.example.ui.theme.CinematicNeonCyan
+import com.example.ui.theme.DrxAetherParticleLayer
 import com.example.ui.theme.DrxAnimatedGifLogo
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.GraphiteSecondary
+import com.example.ui.theme.IceBlue
 import com.example.ui.theme.SilverChrome
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextSecondary
@@ -190,6 +192,15 @@ fun GameLaunchOverlay(
           ((chargeProgress * 0.7f + state.prepProgress * 0.3f) * 100f)
             .roundToInt()
             .coerceIn(0, 100)
+
+        if (quality != LaunchAnimationQuality.MINIMAL) {
+          DrxAetherParticleLayer(
+            animationsEnabled = true,
+            isHighLoad = quality == LaunchAnimationQuality.BALANCED,
+            maxParticles = if (quality == LaunchAnimationQuality.HIGH) 12 else 6,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
           val cx = size.width / 2f
@@ -325,8 +336,8 @@ fun GameLaunchOverlay(
               }
               .testTag("skip_launch_animation_button"),
           shape = RoundedCornerShape(50),
-          color = GraphiteSecondary.copy(alpha = 0.92f),
-          border = BorderStroke(1.dp, BorderHairline),
+          color = GraphiteSecondary.copy(alpha = 0.88f),
+          border = BorderStroke(1.dp, IceBlue.copy(alpha = 0.28f)),
         ) {
           Text(
             text = strings.skipAnimation,

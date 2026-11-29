@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -20,12 +22,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,9 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.db.GameEntity
 import com.example.data.db.GameSessionEntity
@@ -67,6 +79,8 @@ fun CrashAnalyzerScreen(
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val drxColors = LocalDrxColors.current
   val prefs by diagnosticsViewModel.userPrefs.collectAsStateWithLifecycle()
   val analysis by diagnosticsViewModel.currentCrashAnalysis.collectAsStateWithLifecycle()
@@ -93,7 +107,25 @@ fun CrashAnalyzerScreen(
   val selectedName =
     candidateApps.firstOrNull { it.first == selectedPkg }?.second ?: selectedPkg.substringAfterLast('.')
 
-  val hasUsageAccess = diagnosticsViewModel.tweaksManager.hasUsageStatsPermission()
+  var hasUsageAccess by remember {
+    mutableStateOf(diagnosticsViewModel.tweaksManager.hasUsageStatsPermission())
+  }
+
+  DisposableEffect(lifecycleOwner, selectedPkg, selectedName) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          val grantedNow = diagnosticsViewModel.tweaksManager.hasUsageStatsPermission()
+          if (grantedNow != hasUsageAccess) {
+            hasUsageAccess = grantedNow
+            val latestSession = sessions.firstOrNull { it.gamePackageName == selectedPkg }
+            diagnosticsViewModel.analyzeGameExit(selectedPkg, selectedName, latestSession)
+          }
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   val logPickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -118,8 +150,8 @@ fun CrashAnalyzerScreen(
     }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("crash_analyzer_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("crash_analyzer_list"),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -134,7 +166,7 @@ fun CrashAnalyzerScreen(
             label = if (isIndo) "Riwayat" else "History",
             icon = Icons.Default.History,
             onClick = onOpenHistory,
-            modifier = Modifier.height(40.dp).testTag("crash_open_history_button"),
+            modifier = Modifier.testTag("crash_open_history_button"),
           )
         },
       )
@@ -213,7 +245,20 @@ fun CrashAnalyzerScreen(
 
     // Analysis Result Card
     val current = analysis
-    if (current != null) {
+    if (current == null) {
+      item {
+        DrxGlassCard {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = drxColors.neonCyan)
+            Text(
+              text = if (isIndo) "Menganalisis transisi sesi & telemetri..." else "Inspecting session exit & telemetry...",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    } else {
       item {
         val badgeColor = exitTypeColor(current.exitType)
         DrxGlassCard(accentColor = badgeColor, highlighted = true, cornerRadius = 22.dp) {
@@ -281,12 +326,29 @@ fun CrashAnalyzerScreen(
       if (!current.importedLogSummary.isNullOrBlank()) {
         item {
           DrxGlassCard(accentColor = drxColors.neonCyan) {
-            Text(
-              text = if (isIndo) "Ringkasan Log Diagnostik (Tersensor)" else "Imported Log Summary (Redacted)",
-              style = MaterialTheme.typography.titleMedium,
-              color = drxColors.neonCyan,
-            )
-            Spacer(Modifier.height(6.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = if (isIndo) "Ringkasan Log Diagnostik (Tersensor)" else "Imported Log Summary (Redacted)",
+                style = MaterialTheme.typography.titleMedium,
+                color = drxColors.neonCyan,
+                modifier = Modifier.weight(1f),
+              )
+              IconButton(
+                onClick = { diagnosticsViewModel.clearImportedLog() },
+                modifier = Modifier.testTag("crash_clear_log_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Close,
+                  contentDescription = if (isIndo) "Hapus ringkasan log" else "Clear imported log",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+            Spacer(Modifier.height(4.dp))
             Text(
               text = current.importedLogSummary,
               style = MaterialTheme.typography.bodySmall,
@@ -312,12 +374,37 @@ fun CrashAnalyzerScreen(
             )
           }
           Spacer(Modifier.height(12.dp))
-          DrxPrimaryButton(
-            label = if (isIndo) "Simpan Laporan Crash" else "Save Crash Report",
-            icon = Icons.Default.BookmarkAdd,
-            onClick = { diagnosticsViewModel.saveCurrentCrashReport() },
-            modifier = Modifier.fillMaxWidth().testTag("crash_save_report_button"),
-          )
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DrxPrimaryButton(
+              label = if (isIndo) "Simpan Laporan" else "Save Report",
+              icon = Icons.Default.BookmarkAdd,
+              onClick = { diagnosticsViewModel.saveCurrentCrashReport() },
+              modifier = Modifier.weight(1f).testTag("crash_save_report_button"),
+            )
+            DrxSecondaryButton(
+              label = if (isIndo) "Bagikan" else "Share",
+              icon = Icons.Default.Share,
+              onClick = {
+                val txt = diagnosticsViewModel.formatCrashReportShareText()
+                if (txt.isNotBlank()) {
+                  val intent =
+                    Intent(Intent.ACTION_SEND).apply {
+                      type = "text/plain"
+                      putExtra(Intent.EXTRA_SUBJECT, "DRX Crash Report — ${current.gameName}")
+                      putExtra(Intent.EXTRA_TEXT, txt)
+                    }
+                  runCatching {
+                    context.startActivity(Intent.createChooser(intent, "Share DRX Crash Report"))
+                  }.onFailure {
+                    diagnosticsViewModel.postActionBanner(
+                      if (isIndo) "Tidak ada aplikasi berbagi yang tersedia." else "No share target app available."
+                    )
+                  }
+                }
+              },
+              modifier = Modifier.weight(1f).testTag("crash_share_report_button"),
+            )
+          }
         }
       }
     }

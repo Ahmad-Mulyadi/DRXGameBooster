@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +71,7 @@ fun StabilityWatchScreen(
   diagnosticsViewModel: DrxDiagnosticsViewModel,
   onBack: () -> Unit,
 ) {
+  BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   val context = LocalContext.current
@@ -95,11 +98,21 @@ fun StabilityWatchScreen(
         scope.launch(Dispatchers.IO) {
           val text = diagnosticsViewModel.formatStabilityReportText()
           if (text.isNotBlank()) {
-            runCatching {
-              context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(text.toByteArray(Charsets.UTF_8))
+            val saved =
+              runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                  out.write(text.toByteArray(Charsets.UTF_8))
+                } ?: error("OutputStream unavailable")
+              }.isSuccess
+            diagnosticsViewModel.postActionBanner(
+              if (saved) {
+                if (isIndo) "Laporan Stability Watch (.txt) berhasil disimpan."
+                else "Stability Watch report (.txt) saved."
+              } else {
+                if (isIndo) "Gagal menulis file laporan Stability Watch."
+                else "Failed to save Stability Watch report file."
               }
-            }
+            )
           }
         }
       }
@@ -116,8 +129,8 @@ fun StabilityWatchScreen(
     )
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("stability_watch_list"),
+    contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -171,8 +184,10 @@ fun StabilityWatchScreen(
                 text =
                   when {
                     isRunning -> if (isIndo) "Memeriksa Stabilitas..." else "Scanning Telemetry..."
-                    activeSeverity == StabilitySeverity.CRITICAL -> "PERFORMANCE WARNING"
-                    activeSeverity == StabilitySeverity.WARNING -> "PERFORMANCE WARNING"
+                    activeSeverity == StabilitySeverity.CRITICAL ->
+                      if (isIndo) "PERINGATAN KRITIS" else "PERFORMANCE WARNING"
+                    activeSeverity == StabilitySeverity.WARNING ->
+                      if (isIndo) "PERINGATAN PERFORMA" else "PERFORMANCE WARNING"
                     else -> if (isIndo) "Stabilitas Optimal" else "System Stability Normal"
                   },
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -221,6 +236,11 @@ fun StabilityWatchScreen(
                         putExtra(Intent.EXTRA_TEXT, txt)
                       }
                     runCatching { context.startActivity(Intent.createChooser(intent, strings.exportReportBtn)) }
+                      .onFailure {
+                        diagnosticsViewModel.postActionBanner(
+                          if (isIndo) "Tidak ada aplikasi berbagi yang tersedia." else "No share target app available."
+                        )
+                      }
                   }
                 },
                 modifier = Modifier.weight(1f),
@@ -231,6 +251,11 @@ fun StabilityWatchScreen(
                 onClick = {
                   val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                   runCatching { saveReportLauncher.launch("DRX_Stability_Report_$stamp.txt") }
+                    .onFailure {
+                      diagnosticsViewModel.postActionBanner(
+                        if (isIndo) "Pemilih file tidak tersedia di perangkat." else "Document saver is unavailable on this device."
+                      )
+                    }
                 },
                 modifier = Modifier.weight(1f),
               )
@@ -357,7 +382,7 @@ fun StabilityWatchScreen(
           DrxSecondaryButton(
             label = if (isIndo) "Bersihkan" else "Clear All",
             onClick = { diagnosticsViewModel.clearStabilityWarnings() },
-            modifier = Modifier.height(36.dp),
+            modifier = Modifier.testTag("stability_clear_history_btn"),
           )
         }
       }

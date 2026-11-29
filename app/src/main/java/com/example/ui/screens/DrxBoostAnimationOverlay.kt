@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.i18n.LocalStrings
+import com.example.ui.theme.DrxAetherParticleLayer
 import com.example.ui.theme.DrxAnimatedGifLogo
 import com.example.ui.theme.DrxCustomProgressBar
 import com.example.ui.theme.DrxStatusPill
@@ -129,6 +130,15 @@ fun DrxBoostAnimationOverlay(
         .systemBarsPadding()
         .testTag("drx_boost_animation_overlay"),
   ) {
+    if (motion) {
+      DrxAetherParticleLayer(
+        animationsEnabled = true,
+        isHighLoad = false,
+        maxParticles = 10,
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
     // Subtle Electric Blue radial sweep backdrop
     Canvas(modifier = Modifier.fillMaxSize()) {
       val center = Offset(size.width / 2f, size.height * 0.44f)
@@ -166,7 +176,7 @@ fun DrxBoostAnimationOverlay(
     Surface(
       shape = RoundedCornerShape(50),
       color = drxColors.cardSurface.copy(alpha = 0.85f),
-      border = BorderStroke(1.dp, drxColors.glassBorder),
+      border = BorderStroke(1.dp, drxColors.iceBlue.copy(alpha = 0.30f)),
       modifier =
         Modifier
           .align(Alignment.TopEnd)

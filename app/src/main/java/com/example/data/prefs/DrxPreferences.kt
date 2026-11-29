@@ -129,6 +129,15 @@ data class DrxUserPrefs(
   val preGameCheckBeforeLaunch: Boolean = true,
   val focusSessionTargetMinutes: Int = 45,
   val lastFocusSummaryText: String = "",
+  // v1.25.5 DRX Session Guard
+  val sessionGuardEnabled: Boolean = true,
+  val sessionGuardBreakEnabled: Boolean = true,
+  val sessionGuardBreakMinutes: Int = 60,
+  val sessionGuardBatteryEnabled: Boolean = true,
+  val sessionGuardBatteryLowPct: Int = 20,
+  val sessionGuardThermalEnabled: Boolean = true,
+  val sessionGuardThermalC: Float = 41.0f,
+  val deviceMonitoringActive: Boolean = true,
 ) {
   fun resolveProfileConfig(profile: GamingProfile = activeProfile): ProfileConfig =
     when (profile) {
@@ -274,6 +283,14 @@ class DrxPreferences(private val context: Context) {
     val PRE_GAME_CHECK_BEFORE_LAUNCH = booleanPreferencesKey("pre_game_check_before_launch")
     val FOCUS_SESSION_TARGET_MIN = intPreferencesKey("focus_session_target_min")
     val LAST_FOCUS_SUMMARY_TEXT = stringPreferencesKey("last_focus_summary_text")
+    val SESSION_GUARD_ENABLED = booleanPreferencesKey("session_guard_enabled")
+    val SESSION_GUARD_BREAK_ENABLED = booleanPreferencesKey("session_guard_break_enabled")
+    val SESSION_GUARD_BREAK_MIN = intPreferencesKey("session_guard_break_min")
+    val SESSION_GUARD_BATTERY_ENABLED = booleanPreferencesKey("session_guard_battery_enabled")
+    val SESSION_GUARD_BATTERY_LOW_PCT = intPreferencesKey("session_guard_battery_low_pct")
+    val SESSION_GUARD_THERMAL_ENABLED = booleanPreferencesKey("session_guard_thermal_enabled")
+    val SESSION_GUARD_THERMAL_C = floatPreferencesKey("session_guard_thermal_c")
+    val DEVICE_MONITORING_ACTIVE = booleanPreferencesKey("device_monitoring_active")
   }
 
   val prefsFlow: Flow<DrxUserPrefs> =
@@ -384,6 +401,14 @@ class DrxPreferences(private val context: Context) {
         preGameCheckBeforeLaunch = p[Keys.PRE_GAME_CHECK_BEFORE_LAUNCH] ?: true,
         focusSessionTargetMinutes = (p[Keys.FOCUS_SESSION_TARGET_MIN] ?: 45).coerceIn(5, 240),
         lastFocusSummaryText = p[Keys.LAST_FOCUS_SUMMARY_TEXT] ?: "",
+        sessionGuardEnabled = p[Keys.SESSION_GUARD_ENABLED] ?: true,
+        sessionGuardBreakEnabled = p[Keys.SESSION_GUARD_BREAK_ENABLED] ?: true,
+        sessionGuardBreakMinutes = (p[Keys.SESSION_GUARD_BREAK_MIN] ?: 60).coerceIn(15, 180),
+        sessionGuardBatteryEnabled = p[Keys.SESSION_GUARD_BATTERY_ENABLED] ?: true,
+        sessionGuardBatteryLowPct = (p[Keys.SESSION_GUARD_BATTERY_LOW_PCT] ?: 20).coerceIn(10, 45),
+        sessionGuardThermalEnabled = p[Keys.SESSION_GUARD_THERMAL_ENABLED] ?: true,
+        sessionGuardThermalC = (p[Keys.SESSION_GUARD_THERMAL_C] ?: 41.0f).coerceIn(36.0f, 47.0f),
+        deviceMonitoringActive = p[Keys.DEVICE_MONITORING_ACTIVE] ?: true,
       )
     }
 
@@ -831,6 +856,30 @@ class DrxPreferences(private val context: Context) {
 
   suspend fun setLastFocusSummaryText(summary: String) {
     context.drxDataStore.edit { it[Keys.LAST_FOCUS_SUMMARY_TEXT] = summary }
+  }
+
+  suspend fun setSessionGuardConfig(
+    enabled: Boolean? = null,
+    breakEnabled: Boolean? = null,
+    breakMinutes: Int? = null,
+    batteryEnabled: Boolean? = null,
+    batteryLowPct: Int? = null,
+    thermalEnabled: Boolean? = null,
+    thermalC: Float? = null,
+  ) {
+    context.drxDataStore.edit { p ->
+      enabled?.let { p[Keys.SESSION_GUARD_ENABLED] = it }
+      breakEnabled?.let { p[Keys.SESSION_GUARD_BREAK_ENABLED] = it }
+      breakMinutes?.let { p[Keys.SESSION_GUARD_BREAK_MIN] = it.coerceIn(15, 180) }
+      batteryEnabled?.let { p[Keys.SESSION_GUARD_BATTERY_ENABLED] = it }
+      batteryLowPct?.let { p[Keys.SESSION_GUARD_BATTERY_LOW_PCT] = it.coerceIn(10, 45) }
+      thermalEnabled?.let { p[Keys.SESSION_GUARD_THERMAL_ENABLED] = it }
+      thermalC?.let { p[Keys.SESSION_GUARD_THERMAL_C] = it.coerceIn(36.0f, 47.0f) }
+    }
+  }
+
+  suspend fun setDeviceMonitoringActive(enabled: Boolean) {
+    context.drxDataStore.edit { it[Keys.DEVICE_MONITORING_ACTIVE] = enabled }
   }
 
   suspend fun resetAll() {

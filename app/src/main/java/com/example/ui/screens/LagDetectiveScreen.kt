@@ -32,6 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,8 +104,8 @@ fun LagDetectiveScreen(
     }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("lag_detective_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("lag_detective_list"),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -119,7 +120,7 @@ fun LagDetectiveScreen(
             label = if (isIndo) "Riwayat" else "History",
             icon = Icons.Default.History,
             onClick = onOpenHistory,
-            modifier = Modifier.height(40.dp).testTag("lag_open_history_button"),
+            modifier = Modifier.testTag("lag_open_history_button"),
           )
         },
       )
@@ -213,8 +214,9 @@ fun LagDetectiveScreen(
           modifier =
             Modifier
               .fillMaxWidth()
+              .minimumInteractiveComponentSize()
               .clickable { showCalibration = !showCalibration }
-              .padding(vertical = 2.dp),
+              .padding(vertical = 4.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -461,6 +463,10 @@ fun LagDetectiveScreen(
                   }
                 runCatching {
                   context.startActivity(Intent.createChooser(intent, "Share DRX Lag Report"))
+                }.onFailure {
+                  diagnosticsViewModel.postActionBanner(
+                    if (isIndo) "Tidak ada aplikasi berbagi yang tersedia." else "No share target app available."
+                  )
                 }
               }
             },

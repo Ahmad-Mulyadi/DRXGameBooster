@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -92,6 +91,7 @@ fun GameNotificationDetailModal(
   val cat = GameEventCategory.fromId(item.eventCategory)
   val fullBody = item.bigText.ifBlank { item.text }.ifBlank { "-" }
   val hasLiveIntent = remember(item.notificationKey) { DrxNotificationIntentCache.get(item.notificationKey) != null }
+  var modalFeedback by remember(item.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
 
   val thumbBmp by
     produceState<ImageBitmap?>(initialValue = null, key1 = item.thumbnailPath) {
@@ -203,13 +203,30 @@ fun GameNotificationDetailModal(
 
       DrxHairlineDivider()
 
+      modalFeedback?.let { (feedbackText, isError) ->
+        val feedbackColor = if (isError) drxColors.alertCrimson else drxColors.optimalGreen
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = feedbackColor.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, feedbackColor.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = feedbackText,
+            style = MaterialTheme.typography.bodySmall,
+            color = feedbackColor,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          )
+        }
+      }
+
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DrxPrimaryButton(
           label = if (isIndo) "Buka Game" else "Open Game",
           icon = Icons.Default.PlayArrow,
           onClick = {
             if (!viewModel.openGameApp(item.packageName)) {
-              Toast.makeText(context, if (isIndo) "Game tidak terpasang" else "Game not installed", Toast.LENGTH_SHORT).show()
+              modalFeedback = (if (isIndo) "Game tidak terpasang di perangkat ini." else "Game is not installed on this device.") to true
             } else {
               onDismiss()
             }
@@ -230,11 +247,8 @@ fun GameNotificationDetailModal(
           icon = Icons.AutoMirrored.Filled.OpenInNew,
           onClick = {
             if (!viewModel.openOriginalNotificationActivity(item)) {
-              Toast.makeText(
-                context,
-                if (isIndo) "Aksi notifikasi asli sudah kedaluwarsa di OS" else "Original notification PendingIntent expired",
-                Toast.LENGTH_SHORT,
-              ).show()
+              modalFeedback =
+                (if (isIndo) "Aksi notifikasi asli sudah kedaluwarsa di OS." else "Original notification action has expired in Android OS.") to true
             } else {
               onDismiss()
             }
@@ -250,7 +264,7 @@ fun GameNotificationDetailModal(
           onClick = {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             cm?.setPrimaryClip(ClipData.newPlainText(item.gameName, "${item.title}\n$fullBody"))
-            Toast.makeText(context, if (isIndo) "Disalin ke clipboard" else "Copied to clipboard", Toast.LENGTH_SHORT).show()
+            modalFeedback = (if (isIndo) "Teks notifikasi disalin ke clipboard." else "Notification text copied to clipboard.") to false
           },
           modifier = Modifier.weight(1f).testTag("notif_detail_copy_btn"),
         )
@@ -260,6 +274,9 @@ fun GameNotificationDetailModal(
           onClick = {
             runCatching {
               context.startActivity(Intent.createChooser(viewModel.buildShareTextIntent(item), item.gameName))
+            }.onFailure {
+              modalFeedback =
+                (if (isIndo) "Tidak ada aplikasi berbagi yang tersedia." else "No sharing app available on this device.") to true
             }
           },
           modifier = Modifier.weight(1f).testTag("notif_detail_share_btn"),
@@ -302,6 +319,7 @@ fun NotificationPrivacyControlModal(
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   var showAddAppPicker by remember { mutableStateOf(false) }
+  var confirmClearAll by remember { mutableStateOf(false) }
 
   DrxCustomModal(title = strings.notifPrivacyTitle, onDismiss = onDismiss) {
     Column(
@@ -357,6 +375,7 @@ fun NotificationPrivacyControlModal(
               modifier =
                 Modifier
                   .fillMaxWidth()
+                  .heightIn(min = 48.dp)
                   .clip(RoundedCornerShape(10.dp))
                   .clickable {
                     if (included) viewModel.removeCustomGamePackage(app.packageName)
@@ -391,17 +410,26 @@ fun NotificationPrivacyControlModal(
             modifier = Modifier.fillMaxWidth(),
           ) {
             Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+              modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Text(pkg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-              Text(
-                text = if (isIndo) "Pulihkan" else "Restore",
-                style = MaterialTheme.typography.labelMedium,
-                color = drxColors.neonCyan,
-                modifier = Modifier.clickable { viewModel.unexcludePackage(pkg) }.padding(horizontal = 6.dp),
-              )
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                  Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { viewModel.unexcludePackage(pkg) }
+                    .padding(horizontal = 12.dp),
+              ) {
+                Text(
+                  text = if (isIndo) "Pulihkan" else "Restore",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = drxColors.neonCyan,
+                )
+              }
             }
           }
         }
@@ -409,22 +437,55 @@ fun NotificationPrivacyControlModal(
 
       DrxHairlineDivider()
 
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DrxSecondaryButton(
-          label = if (isIndo) "Akses Notifikasi" else "OS Access",
-          onClick = { viewModel.openNotificationListenerSettings() },
-          modifier = Modifier.weight(1f),
-        )
-        DrxPrimaryButton(
-          label = if (isIndo) "Bersihkan Semua" else "Clear History",
-          icon = Icons.Default.Delete,
-          accentColor = drxColors.alertCrimson,
-          onClick = {
-            viewModel.clearAllNotificationHistory()
-            onDismiss()
-          },
-          modifier = Modifier.weight(1f).testTag("notif_clear_all_btn"),
-        )
+      if (confirmClearAll) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = drxColors.alertCrimson.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, drxColors.alertCrimson.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text =
+                if (isIndo) "Hapus seluruh riwayat notifikasi game dan thumbnail tersimpan secara permanen?"
+                else "Permanently delete all locally saved game notification history and thumbnails?",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              DrxSecondaryButton(
+                label = if (isIndo) "Batal" else "Cancel",
+                onClick = { confirmClearAll = false },
+                modifier = Modifier.weight(1f),
+              )
+              DrxPrimaryButton(
+                label = if (isIndo) "Ya, Hapus" else "Confirm Clear",
+                accentColor = drxColors.alertCrimson,
+                onClick = {
+                  viewModel.clearAllNotificationHistory()
+                  confirmClearAll = false
+                  onDismiss()
+                },
+                modifier = Modifier.weight(1f).testTag("notif_clear_all_confirm_btn"),
+              )
+            }
+          }
+        }
+      } else {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          DrxSecondaryButton(
+            label = if (isIndo) "Akses Notifikasi" else "OS Access",
+            onClick = { viewModel.openNotificationListenerSettings() },
+            modifier = Modifier.weight(1f),
+          )
+          DrxPrimaryButton(
+            label = if (isIndo) "Bersihkan Semua" else "Clear History",
+            icon = Icons.Default.Delete,
+            accentColor = drxColors.alertCrimson,
+            onClick = { confirmClearAll = true },
+            modifier = Modifier.weight(1f).testTag("notif_clear_all_btn"),
+          )
+        }
       }
     }
   }
@@ -465,7 +526,7 @@ fun ScheduleReminderQuickModal(
           shape = RoundedCornerShape(12.dp),
           color = drxColors.elevatedSurface,
           border = BorderStroke(1.dp, drxColors.glassBorder),
-          modifier = Modifier.fillMaxWidth().testTag("reminder_preset_$mins"),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("reminder_preset_$mins"),
         ) {
           Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),

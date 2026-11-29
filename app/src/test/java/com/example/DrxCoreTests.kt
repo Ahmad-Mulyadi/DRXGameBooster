@@ -128,17 +128,70 @@ class DrxCoreTests {
   @Test
   fun `update catalog maintains newest-to-oldest order with real badges`() {
     val entries = com.example.data.model.DrxUpdateCatalog.entries
-    assertTrue(entries.size >= 8)
-    assertEquals("1.25.5", entries.first().versionNumber)
-    assertEquals("1.20.0", entries[1].versionNumber)
-    assertEquals("1.10.0", entries[2].versionNumber)
-    assertEquals("1.9.0", entries[3].versionNumber)
-    assertEquals("1.3.0", entries[4].versionNumber)
-    assertEquals("1.2.0", entries[5].versionNumber)
-    assertEquals("1.1.0", entries[6].versionNumber)
+    assertTrue(entries.size >= 9)
+    assertEquals("1.30.0", entries.first().versionNumber)
+    assertEquals("1.25.5", entries[1].versionNumber)
+    assertEquals("1.20.0", entries[2].versionNumber)
+    assertEquals("1.10.0", entries[3].versionNumber)
+    assertEquals("1.9.0", entries[4].versionNumber)
+    assertEquals("1.3.0", entries[5].versionNumber)
+    assertEquals("1.2.0", entries[6].versionNumber)
+    assertEquals("1.1.0", entries[7].versionNumber)
     assertEquals("1.0.0", entries.last().versionNumber)
     assertEquals(com.example.data.model.DrxUpdateCatalog.latestVersion, entries.first().versionNumber)
     assertTrue(entries.all { it.newFeatures.isNotEmpty() || it.improvements.isNotEmpty() })
+  }
+
+  @Test
+  fun `diagnostic report engine aggregates 6 pillars and shareable summary`() {
+    val telemetry =
+      com.example.data.model.SystemTelemetry(
+        memoryInfo =
+          com.example.data.model.MemoryInfoData(
+            totalBytes = 8L * 1024L * 1024L * 1024L,
+            availBytes = 3L * 1024L * 1024L * 1024L,
+            usedPercent = 62.5f,
+            lowMemory = false,
+          ),
+        batteryInfo =
+          com.example.data.model.BatteryInfoData(
+            levelPercent = 78,
+            temperatureC = 34.5f,
+            isCharging = false,
+          ),
+        storageInfo =
+          com.example.data.model.StorageInfoData(
+            totalBytes = 128L * 1024L * 1024L * 1024L,
+            freeBytes = 42L * 1024L * 1024L * 1024L,
+            usedPercent = 67.2f,
+          ),
+        networkSnapshot =
+          com.example.data.model.NetworkSnapshot(
+            isConnected = true,
+            transportType = "WiFi",
+            qualityLevel = 4,
+          ),
+      )
+    val report =
+      com.example.system.DiagnosticReportEngine.generate(
+        telemetry = telemetry,
+        storageSnapshot = null,
+        networkDiag = null,
+        crashReports = emptyList(),
+        lagReports = emptyList(),
+        stabilityWarnings = emptyList(),
+        healthChecks = emptyList(),
+        nowMs = 1_732_600_000_000L,
+        isIndo = false,
+      )
+    assertEquals(6, report.pillars.size)
+    assertEquals(
+      listOf("thermal", "memory", "storage", "network", "battery", "stability"),
+      report.pillars.map { it.id },
+    )
+    assertEquals(com.example.system.DiagnosticPillarSeverity.OPTIMAL, report.overallSeverity)
+    assertTrue(report.formattedShareText.contains("DRX GAME TURBO PRO"))
+    assertTrue(report.formattedShareText.contains("Thermal"))
   }
 
   @Test
@@ -425,5 +478,36 @@ class DrxCoreTests {
     val enStrings = com.example.i18n.stringsFor(com.example.data.model.LanguageMode.ENGLISH)
     assertEquals("DRX GAME TURBO PRO", idStrings.appName)
     assertEquals("DRX GAME TURBO PRO", enStrings.appName)
+  }
+
+  @Test
+  fun `system tweaks manager performs smart boost safely and reports brightness permission boundary`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val tweaks = SystemTweaksManager(context)
+    val telemetry = TelemetryMonitor(context)
+    val tempFile = java.io.File(context.cacheDir, "drx_boost_test.tmp").apply { writeText("12345") }
+    assertTrue(tempFile.exists())
+
+    val report =
+      tweaks.performSmartBoost(
+        telemetryMonitor = telemetry,
+        profileConfig = DrxUserPrefs().resolveProfileConfig(GamingProfile.PERFORMANCE),
+        activity = null,
+        isIndonesian = false,
+      )
+    assertFalse(tempFile.exists())
+    assertEquals(GamingProfile.PERFORMANCE, report.profileApplied)
+    assertTrue(report.actionsApplied.isNotEmpty())
+    val expectedWrite = tweaks.canWriteSystemSettings()
+    val applied = tweaks.setSystemBrightness(70, auto = false, activity = null)
+    assertEquals(expectedWrite, applied)
+    if (expectedWrite) {
+      val saved = android.provider.Settings.System.getInt(
+        context.contentResolver,
+        android.provider.Settings.System.SCREEN_BRIGHTNESS,
+        -1,
+      )
+      assertEquals(179, saved)
+    }
   }
 }

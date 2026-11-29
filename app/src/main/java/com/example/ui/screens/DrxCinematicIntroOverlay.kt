@@ -56,8 +56,10 @@ import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.CinematicBlack
 import com.example.ui.theme.CinematicElectricBlue
 import com.example.ui.theme.CinematicNeonCyan
+import com.example.ui.theme.DrxAetherParticleLayer
 import com.example.ui.theme.DrxAnimatedGifLogo
 import com.example.ui.theme.GraphiteSecondary
+import com.example.ui.theme.IceBlue
 import com.example.ui.theme.SilverChrome
 import com.example.ui.theme.TextMain
 import com.example.ui.theme.TextSecondary
@@ -146,6 +148,15 @@ fun DrxCinematicIntroOverlay(
         .systemBarsPadding()
         .testTag("drx_cinematic_intro_overlay"),
   ) {
+    if (motionActive) {
+      DrxAetherParticleLayer(
+        animationsEnabled = true,
+        isHighLoad = false,
+        maxParticles = 12,
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
     Canvas(modifier = Modifier.fillMaxSize()) {
       val cx = size.width / 2f
       val cy = size.height / 2f - 36.dp.toPx()
@@ -268,8 +279,8 @@ fun DrxCinematicIntroOverlay(
           }
           .testTag("skip_intro_animation_button"),
       shape = RoundedCornerShape(50),
-      color = GraphiteSecondary.copy(alpha = 0.92f),
-      border = BorderStroke(1.dp, BorderHairline),
+      color = GraphiteSecondary.copy(alpha = 0.88f),
+      border = BorderStroke(1.dp, IceBlue.copy(alpha = 0.28f)),
     ) {
       Text(
         text = strings.skipAnimation,

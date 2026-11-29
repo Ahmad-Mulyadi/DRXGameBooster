@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,6 +56,7 @@ fun GamingHealthScreen(
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
+  val context = LocalContext.current
   val drxColors = LocalDrxColors.current
   val prefs by diagnosticsViewModel.userPrefs.collectAsStateWithLifecycle()
   val report by diagnosticsViewModel.currentHealthReport.collectAsStateWithLifecycle()
@@ -76,11 +80,11 @@ fun GamingHealthScreen(
     }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("gaming_health_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("gaming_health_list"),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    item {
+    item(key = "health_header") {
       DrxScreenHeader(
         title = "DRX Gaming Health",
         subtitle =
@@ -92,14 +96,14 @@ fun GamingHealthScreen(
             label = if (isIndo) "Riwayat" else "History",
             icon = Icons.Default.History,
             onClick = onOpenHistory,
-            modifier = Modifier.height(40.dp).testTag("health_open_history_button"),
+            modifier = Modifier.testTag("health_open_history_button"),
           )
         },
       )
     }
 
     actionBanner?.let { msg ->
-      item {
+      item(key = "health_action_banner") {
         DrxNotificationBanner(
           title = "DRX Gaming Health",
           body = msg,
@@ -110,7 +114,7 @@ fun GamingHealthScreen(
     }
 
     // Score Hero Card
-    item {
+    item(key = "health_hero_card") {
       val overallScore = report?.overallScoreOrNull
       val overallColor = scoreColor(overallScore)
       DrxGlassCard(accentColor = overallColor, highlighted = true, cornerRadius = 22.dp) {
@@ -130,7 +134,10 @@ fun GamingHealthScreen(
           Spacer(Modifier.width(16.dp))
           Column(modifier = Modifier.weight(1f)) {
             DrxStatusPill(
-              text = report?.readinessTitle ?: if (isRunning) "CHECKING..." else "READY",
+              text =
+                report?.readinessTitle
+                  ?: if (isRunning) (if (isIndo) "MEMERIKSA..." else "CHECKING...")
+                  else (if (isIndo) "SIAP" else "READY"),
               color = overallColor,
               modifier = Modifier.testTag("health_readiness_pill"),
             )
@@ -168,7 +175,7 @@ fun GamingHealthScreen(
 
     val currentReport = report
     if (currentReport != null) {
-      item {
+      item(key = "health_categories_header") {
         DrxSectionHeader(title = if (isIndo) "6 Kategori Kesehatan" else "6 Health Categories")
       }
       items(currentReport.categories, key = { it.categoryId }) { cat ->
@@ -207,7 +214,7 @@ fun GamingHealthScreen(
         }
       }
 
-      item {
+      item(key = "health_recommendations_card") {
         DrxGlassCard {
           Text(
             text = if (isIndo) "Rekomendasi" else "Recommendations",
@@ -223,17 +230,42 @@ fun GamingHealthScreen(
             )
           }
           Spacer(Modifier.height(12.dp))
-          DrxPrimaryButton(
-            label = if (isIndo) "Simpan Hasil Kesehatan" else "Save Health Check",
-            icon = Icons.Default.BookmarkAdd,
-            onClick = { diagnosticsViewModel.saveCurrentHealthCheck() },
-            modifier = Modifier.fillMaxWidth().testTag("health_save_button"),
-          )
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DrxPrimaryButton(
+              label = if (isIndo) "Simpan Hasil" else "Save Check",
+              icon = Icons.Default.BookmarkAdd,
+              onClick = { diagnosticsViewModel.saveCurrentHealthCheck() },
+              modifier = Modifier.weight(1f).testTag("health_save_button"),
+            )
+            DrxSecondaryButton(
+              label = if (isIndo) "Bagikan" else "Share",
+              icon = Icons.Default.Share,
+              onClick = {
+                val txt = diagnosticsViewModel.formatHealthReportShareText()
+                if (txt.isNotBlank()) {
+                  val intent =
+                    Intent(Intent.ACTION_SEND).apply {
+                      type = "text/plain"
+                      putExtra(Intent.EXTRA_SUBJECT, "DRX Gaming Health Report")
+                      putExtra(Intent.EXTRA_TEXT, txt)
+                    }
+                  runCatching {
+                    context.startActivity(Intent.createChooser(intent, "Share DRX Health Report"))
+                  }.onFailure {
+                    diagnosticsViewModel.postActionBanner(
+                      if (isIndo) "Tidak ada aplikasi berbagi yang tersedia." else "No share target app available."
+                    )
+                  }
+                }
+              },
+              modifier = Modifier.weight(1f).testTag("health_share_button"),
+            )
+          }
         }
       }
     }
 
-    item {
+    item(key = "health_honest_banner") {
       DrxNotificationBanner(
         title = if (isIndo) "Penilaian Berbasis Data Nyata" else "Honest Sensor Scoring",
         body =

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
@@ -25,14 +28,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,7 +52,9 @@ import com.example.i18n.LocalStrings
 import com.example.system.ThermalGuardEngine
 import com.example.system.TimeAndSizeFormatters
 import com.example.ui.theme.DrxGlassCard
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxScreenHeader
+import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxSectionHeader
 import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.DrxTypographyTokens
@@ -59,12 +70,16 @@ fun ThermalGuardScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
+  val context = LocalContext.current
+  @Suppress("DEPRECATION")
+  val clipboardManager = LocalClipboardManager.current
   val prefs by viewModel.userPrefs.collectAsStateWithLifecycle()
   val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
   val history by viewModel.telemetryHistory.collectAsStateWithLifecycle()
   val activeSession by viewModel.activeSession.collectAsStateWithLifecycle()
   val timelineEvents by viewModel.sessionTimelineEvents.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
+  var feedbackBanner by remember { mutableStateOf<String?>(null) }
 
   val sessionPeak = activeSession?.peakTempC ?: history.tempSamples.maxOrNull() ?: telemetry.batteryInfo.temperatureC
   val snapshot =
@@ -95,13 +110,33 @@ fun ThermalGuardScreen(
         .take(15)
     }
 
+  fun buildThermalShareText(): String =
+    buildString {
+      appendLine(if (isIndo) "=== SNAPSHOT DRX THERMAL GUARD ===" else "=== DRX THERMAL GUARD SNAPSHOT ===")
+      appendLine(
+        String.format(
+          Locale.US,
+          "Temp: %.1f°C | Peak: %.1f°C | Tier: %s",
+          snapshot.batteryTempC,
+          snapshot.sessionPeakTempC,
+          if (isIndo) snapshot.tier.labelId else snapshot.tier.labelEn,
+        )
+      )
+      appendLine("PowerManager: ${snapshot.thermalStatusLabel}")
+      appendLine("Charging: ${if (snapshot.isCharging) telemetry.batteryInfo.chargeSource else "Discharging"}")
+      if (snapshot.adviceList.isNotEmpty()) {
+        appendLine()
+        snapshot.adviceList.forEach { appendLine("• $it") }
+      }
+    }.trim()
+
   LazyColumn(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("thermal_guard_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -110,6 +145,18 @@ fun ThermalGuardScreen(
         subtitle = strings.thermalGuardSub,
         onBack = onBack,
       )
+    }
+
+    feedbackBanner?.let { msg ->
+      item {
+        DrxNotificationBanner(
+          title = strings.thermalGuardTitle,
+          body = msg,
+          accentColor = drxColors.neonCyan,
+          icon = Icons.Default.Thermostat,
+          onDismiss = { feedbackBanner = null },
+        )
+      }
     }
 
     item {
@@ -183,26 +230,69 @@ fun ThermalGuardScreen(
             }
           }
         }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          DrxSecondaryButton(
+            label = if (isIndo) "Salin" else "Copy",
+            icon = Icons.Default.ContentCopy,
+            onClick = {
+              clipboardManager.setText(AnnotatedString(buildThermalShareText()))
+              feedbackBanner =
+                if (isIndo) "Snapshot suhu disalin ke clipboard."
+                else "Thermal snapshot copied to clipboard."
+            },
+            modifier = Modifier.weight(1f).testTag("thermal_copy_button"),
+          )
+          DrxSecondaryButton(
+            label = if (isIndo) "Bagikan" else "Share",
+            icon = Icons.Default.Share,
+            onClick = {
+              runCatching {
+                val intent =
+                  Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "DRX Thermal Guard")
+                    .putExtra(Intent.EXTRA_TEXT, buildThermalShareText())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(Intent.createChooser(intent, strings.thermalGuardTitle))
+              }.onFailure { err ->
+                feedbackBanner =
+                  if (isIndo) "Gagal membagikan snapshot: ${err.message ?: "Error"}"
+                  else "Unable to share snapshot: ${err.message ?: "Error"}"
+              }
+            },
+            modifier = Modifier.weight(1f).testTag("thermal_share_button"),
+          )
+        }
       }
     }
 
     // Live Thermal Sparkline
-    if (history.tempSamples.isNotEmpty()) {
-      item {
-        DrxGlassCard(accentColor = drxColors.neonCyan) {
+    item {
+      DrxGlassCard(accentColor = drxColors.neonCyan) {
+        Text(
+          text = if (isIndo) "Tren Suhu Baterai Real-Time" else "Live Battery Thermal Trend",
+          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
+        Spacer(Modifier.height(10.dp))
+        if (history.tempSamples.isEmpty()) {
           Text(
-            text = if (isIndo) "Tren Suhu Baterai Real-Time" else "Live Battery Thermal Trend",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            text =
+              if (isIndo) "Mengumpulkan sampel suhu baterai real-time..."
+              else "Collecting real-time battery thermal samples...",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Spacer(Modifier.height(10.dp))
+        } else {
           Canvas(modifier = Modifier.fillMaxWidth().height(92.dp)) {
             val samples = history.tempSamples
             val minT = (samples.minOrNull() ?: 25f) - 2f
             val maxT = ((samples.maxOrNull() ?: 45f) + 2f).coerceAtLeast(minT + 4f)
-            val stepX = if (samples.size > 1) size.width / (samples.size - 1) else size.width
             val path = Path()
             samples.forEachIndexed { idx, temp ->
-              val x = idx * stepX
+              val x =
+                if (samples.size == 1) size.width * 0.5f
+                else (idx.toFloat() / (samples.size - 1).toFloat()) * size.width
               val norm = ((temp - minT) / (maxT - minT)).coerceIn(0f, 1f)
               val y = size.height - (norm * (size.height - 12.dp.toPx())) - 6.dp.toPx()
               if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)

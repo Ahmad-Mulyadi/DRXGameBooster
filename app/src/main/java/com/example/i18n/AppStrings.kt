@@ -387,6 +387,16 @@ interface AppStrings {
   val storageInspectorSub: String
   val compatibilityCheckTitle: String
   val compatibilityCheckSub: String
+  val sessionGuardTitle: String
+  val sessionGuardSub: String
+  // v1.30.0 DRX Aether Diagnostic Report & Tools Hub 6 Categories
+  val diagnosticReportTitle: String
+  val diagnosticReportSub: String
+  val catPerfTools: String
+  val catCaptureTools: String
+  val catDiagTools: String
+  val catUtilityTools: String
+  val catIntelligenceTools: String
 
   fun profileName(profile: GamingProfile): String =
     when (profile) {
@@ -792,6 +802,15 @@ object IndonesianStrings : AppStrings {
   override val storageInspectorSub = "Rincian storage perangkat, game, media & pembersih cache DRX"
   override val compatibilityCheckTitle = "Game Compatibility Check"
   override val compatibilityCheckSub = "Cek kesiapan Android, Display.Mode, MediaProjection & peluncur"
+  override val sessionGuardTitle = "DRX Session Guard"
+  override val sessionGuardSub = "Pengingat istirahat, baterai rendah, suhu & durasi sesi bermain"
+  override val diagnosticReportTitle = "DRX Diagnostic Report"
+  override val diagnosticReportSub = "Laporan ringkas thermal, RAM, storage, jaringan, baterai & stabilitas"
+  override val catPerfTools = "Performance"
+  override val catCaptureTools = "Capture"
+  override val catDiagTools = "Diagnostics"
+  override val catUtilityTools = "Utilities"
+  override val catIntelligenceTools = "Gaming Intelligence"
 }
 
 object EnglishStrings : AppStrings {
@@ -1168,6 +1187,15 @@ object EnglishStrings : AppStrings {
   override val storageInspectorSub = "Device storage breakdown, game apps, media & DRX cache cleaner"
   override val compatibilityCheckTitle = "Game Compatibility Check"
   override val compatibilityCheckSub = "Verify Android OS, Display.Mode, MediaProjection & game launchers"
+  override val sessionGuardTitle = "DRX Session Guard"
+  override val sessionGuardSub = "Break reminder, low-battery alert, thermal guard & session timer"
+  override val diagnosticReportTitle = "DRX Diagnostic Report"
+  override val diagnosticReportSub = "Unified shareable report for thermal, memory, storage, network, battery & stability"
+  override val catPerfTools = "Performance"
+  override val catCaptureTools = "Capture"
+  override val catDiagTools = "Diagnostics"
+  override val catUtilityTools = "Utilities"
+  override val catIntelligenceTools = "Gaming Intelligence"
 }
 
 fun stringsFor(mode: LanguageMode): AppStrings =

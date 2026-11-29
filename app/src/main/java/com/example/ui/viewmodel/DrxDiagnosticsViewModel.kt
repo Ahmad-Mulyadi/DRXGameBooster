@@ -14,6 +14,8 @@ import com.example.data.db.HealthCheckEntity
 import com.example.data.db.LagReportEntity
 import com.example.data.db.SessionReportEntity
 import com.example.data.db.StabilityWarningEntity
+import java.text.SimpleDateFormat
+import java.util.Date
 import com.example.data.model.BuildArtifactStatus
 import com.example.data.model.BuildPipelineState
 import com.example.data.model.CrashDiagnosticAnalysis
@@ -32,6 +34,8 @@ import com.example.data.prefs.DrxPreferences
 import com.example.data.prefs.DrxUserPrefs
 import com.example.system.BuildDownloadManager
 import com.example.system.CrashAnalyzerEngine
+import com.example.system.DiagnosticReportEngine
+import com.example.system.DrxDiagnosticReport
 import com.example.system.DrxMediaStorageManager
 import com.example.system.GameCompatibilityEngine
 import com.example.system.GamingHealthEngine
@@ -56,6 +60,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -144,25 +149,100 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
   private val _smartStorage = MutableStateFlow<SmartStorageSnapshot?>(null)
   val smartStorage: StateFlow<SmartStorageSnapshot?> = _smartStorage.asStateFlow()
 
+  private val _isRefreshingStorage = MutableStateFlow(false)
+  val isRefreshingStorage: StateFlow<Boolean> = _isRefreshingStorage.asStateFlow()
+
   private val _isClearingCache = MutableStateFlow(false)
   val isClearingCache: StateFlow<Boolean> = _isClearingCache.asStateFlow()
 
   private val _compatibilityReport = MutableStateFlow<GameCompatibilityReport?>(null)
   val compatibilityReport: StateFlow<GameCompatibilityReport?> = _compatibilityReport.asStateFlow()
 
+  private val _isCheckingCompatibility = MutableStateFlow(false)
+  val isCheckingCompatibility: StateFlow<Boolean> = _isCheckingCompatibility.asStateFlow()
+
+  private val _diagnosticReport = MutableStateFlow<DrxDiagnosticReport?>(null)
+  val diagnosticReport: StateFlow<DrxDiagnosticReport?> = _diagnosticReport.asStateFlow()
+
+  private val _isGeneratingDiagnosticReport = MutableStateFlow(false)
+  val isGeneratingDiagnosticReport: StateFlow<Boolean> = _isGeneratingDiagnosticReport.asStateFlow()
+
   fun clearActionBanner() {
     _actionBanner.value = null
   }
 
-  fun refreshSmartStorage(games: List<GameEntity>) {
+  fun postActionBanner(message: String) {
+    _actionBanner.value = message
+  }
+
+  fun generateDiagnosticReport(games: List<GameEntity>, includeNetworkProbe: Boolean = true) {
+    if (_isGeneratingDiagnosticReport.value) return
     viewModelScope.launch(Dispatchers.IO) {
-      val hasUsage = tweaksManager.hasUsageStatsPermission()
-      _smartStorage.value =
-        SmartStorageInspectorEngine.inspectStorage(
-          context = appContext,
-          games = games,
-          hasUsageAccess = hasUsage,
-        )
+      _isGeneratingDiagnosticReport.value = true
+      try {
+        val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+        val snap = telemetryMonitor.readSnapshot()
+        val hasUsage = tweaksManager.hasUsageStatsPermission()
+        val storageSnap =
+          SmartStorageInspectorEngine.inspectStorage(
+            context = appContext,
+            games = games,
+            hasUsageAccess = hasUsage,
+          )
+        val netDiag =
+          if (includeNetworkProbe && snap.networkSnapshot.isConnected) {
+            runCatching {
+              networkManager.runFullDiagnostics(
+                host = "1.1.1.1",
+                probeCount = 4,
+                includeSpeedTest = false,
+                networkType = snap.networkSnapshot.transportType,
+              )
+            }.getOrNull()
+          } else {
+            null
+          }
+        val crashes = repository.crashReports.first()
+        val lags = repository.lagReports.first()
+        val warnings = repository.stabilityWarnings.first()
+        val checks = repository.healthChecks.first()
+        _diagnosticReport.value =
+          DiagnosticReportEngine.generate(
+            telemetry = snap,
+            storageSnapshot = storageSnap,
+            networkDiag = netDiag,
+            crashReports = crashes,
+            lagReports = lags,
+            stabilityWarnings = warnings,
+            healthChecks = checks,
+            isIndo = isIndo,
+          )
+      } finally {
+        _isGeneratingDiagnosticReport.value = false
+      }
+    }
+  }
+
+  fun refreshSmartStorage(games: List<GameEntity>) {
+    if (_isRefreshingStorage.value) return
+    viewModelScope.launch(Dispatchers.IO) {
+      _isRefreshingStorage.value = true
+      val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+      try {
+        val hasUsage = tweaksManager.hasUsageStatsPermission()
+        _smartStorage.value =
+          SmartStorageInspectorEngine.inspectStorage(
+            context = appContext,
+            games = games,
+            hasUsageAccess = hasUsage,
+          )
+      } catch (t: Throwable) {
+        _actionBanner.value =
+          if (isIndo) "Gagal memindai penyimpanan: ${t.message ?: "Error"}"
+          else "Failed to inspect storage: ${t.message ?: "Error"}"
+      } finally {
+        _isRefreshingStorage.value = false
+      }
     }
   }
 
@@ -170,6 +250,7 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
     if (_isClearingCache.value) return
     viewModelScope.launch(Dispatchers.IO) {
       _isClearingCache.value = true
+      val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
       try {
         val cleared = SmartStorageInspectorEngine.clearDrxCache(appContext)
         val hasUsage = tweaksManager.hasUsageStatsPermission()
@@ -179,10 +260,13 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
             games = games,
             hasUsageAccess = hasUsage,
           )
-        val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
         _actionBanner.value =
           if (isIndo) "Cache internal DRX dibersihkan (${TimeAndSizeFormatters.formatBytesAuto(cleared)})."
           else "DRX internal cache cleared (${TimeAndSizeFormatters.formatBytesAuto(cleared)})."
+      } catch (t: Throwable) {
+        _actionBanner.value =
+          if (isIndo) "Gagal membersihkan cache DRX: ${t.message ?: "Error"}"
+          else "Failed to clear DRX cache: ${t.message ?: "Error"}"
       } finally {
         _isClearingCache.value = false
       }
@@ -195,17 +279,49 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
     games: List<GameEntity>,
   ) {
     viewModelScope.launch(Dispatchers.IO) {
+      _isCheckingCompatibility.value = true
       val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
-      _compatibilityReport.value =
-        GameCompatibilityEngine.evaluate(
-          context = appContext,
-          telemetry = telemetry,
-          permissionStates = permissionStates,
-          games = games,
-          tweaksManager = tweaksManager,
-          isIndo = isIndo,
-        )
+      try {
+        val effectivePermissions = permissionStates.ifEmpty { tweaksManager.getAllPermissionStates() }
+        _compatibilityReport.value =
+          GameCompatibilityEngine.evaluate(
+            context = appContext,
+            telemetry = telemetry,
+            permissionStates = effectivePermissions,
+            games = games,
+            tweaksManager = tweaksManager,
+            isIndo = isIndo,
+          )
+      } catch (t: Throwable) {
+        _actionBanner.value =
+          if (isIndo) "Gagal memeriksa kompatibilitas: ${t.message ?: "Error"}"
+          else "Failed to evaluate compatibility: ${t.message ?: "Error"}"
+      } finally {
+        _isCheckingCompatibility.value = false
+      }
     }
+  }
+
+  fun formatCompatibilityShareText(): String {
+    val report = _compatibilityReport.value ?: return ""
+    val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+    return buildString {
+      appendLine(if (isIndo) "=== PEMERIKSAAN KOMPATIBILITAS DRX ===" else "=== DRX GAME COMPATIBILITY REPORT ===")
+      appendLine("${report.androidVersionLabel} | DRX ${report.drxVersionLabel}")
+      appendLine("Status: ${report.overallStatus.name}")
+      appendLine()
+      appendLine(if (isIndo) "Pemeriksaan Sistem:" else "System & Feature Checks:")
+      report.systemChecks.forEach { c ->
+        appendLine("• ${c.title}: ${c.valueText} [${c.status.name}] — ${c.detailNote}")
+      }
+      if (report.gameChecks.isNotEmpty()) {
+        appendLine()
+        appendLine(if (isIndo) "Kesiapan Game:" else "Game Launcher Readiness:")
+        report.gameChecks.forEach { g ->
+          appendLine("• ${g.appName} (v${g.versionName}): ${g.statusNote}")
+        }
+      }
+    }.trim()
   }
 
   fun runLagScan(includeNetworkProbe: Boolean = true) {
@@ -262,9 +378,21 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
     pingWarningMs: Int,
     storageWarningMb: Int,
   ) {
-    viewModelScope.launch {
-      prefs.setLagThresholds(ramWarningMb, thermalWarningC, pingWarningMs, storageWarningMb)
-      runLagScan(includeNetworkProbe = false)
+    viewModelScope.launch(Dispatchers.IO) {
+      val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+      runCatching {
+        prefs.setLagThresholds(ramWarningMb, thermalWarningC, pingWarningMs, storageWarningMb)
+      }.onSuccess {
+        _actionBanner.value =
+          if (ramWarningMb == 0) {
+            if (isIndo) "Kalibrasi otomatis diaktifkan & dipindai ulang." else "Auto-calibration restored & rescanned."
+          } else {
+            if (isIndo) "Ambang batas kustom diterapkan & dipindai ulang." else "Custom lag thresholds applied & rescanned."
+          }
+        runLagScan(includeNetworkProbe = false)
+      }.onFailure { err ->
+        _actionBanner.value = err.message
+      }
     }
   }
 
@@ -272,28 +400,35 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
     val report = _currentLagReport.value ?: return
     val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
     viewModelScope.launch(Dispatchers.IO) {
-      repository.insertLagReport(
-        LagReportEntity(
-          timestampMs = report.timestampMs,
-          overallStatus = report.overallStatus.label,
-          suspectedIssue = report.mainSuspectedIssue,
-          severityLabel = report.severityLabel,
-          confidencePercent = report.confidencePercent,
-          evidenceSummary =
-            report.findings.joinToString("\n") { "[${it.status.label}] ${it.title}: ${it.evidence}" },
-          recommendation = report.recommendationSummary,
-          gamePackageName = gamePackageName,
-          ramFreeMb = report.ramFreeMb,
-          batteryTempC = report.batteryTempC,
-          thermalStatus = report.thermalStatusCode,
-          storageFreeBytes = report.storageFreeBytes,
-          networkLatencyMs = report.networkPingMs,
-          networkType = report.networkType,
+      runCatching {
+        repository.insertLagReport(
+          LagReportEntity(
+            timestampMs = report.timestampMs,
+            overallStatus = report.overallStatus.label,
+            suspectedIssue = report.mainSuspectedIssue,
+            severityLabel = report.severityLabel,
+            confidencePercent = report.confidencePercent,
+            evidenceSummary =
+              report.findings.joinToString("\n") { "[${it.status.label}] ${it.title}: ${it.evidence}" },
+            recommendation = report.recommendationSummary,
+            gamePackageName = gamePackageName,
+            ramFreeMb = report.ramFreeMb,
+            batteryTempC = report.batteryTempC,
+            thermalStatus = report.thermalStatusCode,
+            storageFreeBytes = report.storageFreeBytes,
+            networkLatencyMs = report.networkPingMs,
+            networkType = report.networkType,
+          )
         )
-      )
-      _actionBanner.value =
-        if (isIndo) "Laporan Lag Detective disimpan ke Riwayat Diagnostik."
-        else "Lag Detective report saved to Diagnostic History."
+      }.onSuccess {
+        _actionBanner.value =
+          if (isIndo) "Laporan Lag Detective disimpan ke Riwayat Diagnostik."
+          else "Lag Detective report saved to Diagnostic History."
+      }.onFailure { err ->
+        _actionBanner.value =
+          if (isIndo) "Gagal menyimpan laporan lag: ${err.message ?: "Error"}"
+          else "Failed to save lag report: ${err.message ?: "Error"}"
+      }
     }
   }
 
@@ -315,8 +450,8 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
   ) {
     viewModelScope.launch(Dispatchers.IO) {
       val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
-      val snap = telemetryMonitor.readSnapshot()
-      val base =
+      runCatching {
+        val snap = telemetryMonitor.readSnapshot()
         crashEngine.analyzeGameExit(
           packageName = packageName,
           appName = appName,
@@ -324,7 +459,13 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
           recentSession = recentSession,
           isIndo = isIndo,
         )
-      _currentCrashAnalysis.value = base.copy(importedLogSummary = _importedLogSummary.value)
+      }.onSuccess { base ->
+        _currentCrashAnalysis.value = base.copy(importedLogSummary = _importedLogSummary.value)
+      }.onFailure { err ->
+        _actionBanner.value =
+          if (isIndo) "Gagal menganalisis sesi: ${err.message ?: "Error"}"
+          else "Failed to analyze exit: ${err.message ?: "Error"}"
+      }
     }
   }
 
@@ -334,36 +475,78 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
       val summary = crashEngine.parseImportedDiagnosticLog(uri, isIndo)
       _importedLogSummary.value = summary
       _currentCrashAnalysis.value = _currentCrashAnalysis.value?.copy(importedLogSummary = summary)
+      _actionBanner.value =
+        if (isIndo) "File log diagnostik dipindai & disensor secara lokal."
+        else "Diagnostic log scanned & redacted locally."
     }
+  }
+
+  fun clearImportedLog() {
+    _importedLogSummary.value = null
+    _currentCrashAnalysis.value = _currentCrashAnalysis.value?.copy(importedLogSummary = null)
+  }
+
+  fun formatCrashReportShareText(): String {
+    val analysis = _currentCrashAnalysis.value ?: return ""
+    val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+    val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    return buildString {
+      appendLine(if (isIndo) "=== LAPORAN DRX CRASH ANALYZER ===" else "=== DRX CRASH ANALYZER REPORT ===")
+      appendLine("Game: ${analysis.gameName} (${analysis.gamePackageName} v${analysis.gameVersion})")
+      appendLine("Classification: ${if (isIndo) analysis.exitType.labelId else analysis.exitType.labelEn}")
+      appendLine("Window: ${fmt.format(Date(analysis.sessionStartMs))} -> ${fmt.format(Date(analysis.sessionEndMs))}")
+      appendLine("Telemetry: ${analysis.lastPerformanceSummary}")
+      appendLine("Storage Free: ${TimeAndSizeFormatters.formatBytesAuto(analysis.availableStorageBytes)}")
+      appendLine()
+      appendLine(if (isIndo) "Hasil Diagnosis:" else "Diagnosis:")
+      appendLine(analysis.diagnosticResult)
+      if (!analysis.importedLogSummary.isNullOrBlank()) {
+        appendLine()
+        appendLine(if (isIndo) "Ringkasan Log (Tersensor):" else "Imported Log Summary (Redacted):")
+        appendLine(analysis.importedLogSummary)
+      }
+      if (analysis.preventionTips.isNotEmpty()) {
+        appendLine()
+        appendLine(if (isIndo) "Saran Pencegahan:" else "Prevention Tips:")
+        analysis.preventionTips.forEach { appendLine("• $it") }
+      }
+    }.trim()
   }
 
   fun saveCurrentCrashReport() {
     val analysis = _currentCrashAnalysis.value ?: return
     val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
     viewModelScope.launch(Dispatchers.IO) {
-      repository.insertCrashReport(
-        CrashReportEntity(
-          gamePackageName = analysis.gamePackageName,
-          gameName = analysis.gameName,
-          gameVersion = analysis.gameVersion,
-          exitClassification = analysis.exitType.labelEn,
-          sessionStartMs = analysis.sessionStartMs,
-          sessionEndMs = analysis.sessionEndMs,
-          ramFreeMb = analysis.deviceRamFreeMb,
-          ramTotalMb = analysis.deviceRamTotalMb,
-          storageFreeBytes = analysis.availableStorageBytes,
-          batteryLevelPercent = analysis.batteryLevelPercent,
-          batteryTempC = analysis.batteryTempC,
-          networkStatus = analysis.networkStatus,
-          lastPerformanceSummary = analysis.lastPerformanceSummary,
-          diagnosticResult = analysis.diagnosticResult,
-          preventionTips = analysis.preventionTips.joinToString("\n"),
-          importedLogSummary = analysis.importedLogSummary.orEmpty(),
+      runCatching {
+        repository.insertCrashReport(
+          CrashReportEntity(
+            gamePackageName = analysis.gamePackageName,
+            gameName = analysis.gameName,
+            gameVersion = analysis.gameVersion,
+            exitClassification = analysis.exitType.labelEn,
+            sessionStartMs = analysis.sessionStartMs,
+            sessionEndMs = analysis.sessionEndMs,
+            ramFreeMb = analysis.deviceRamFreeMb,
+            ramTotalMb = analysis.deviceRamTotalMb,
+            storageFreeBytes = analysis.availableStorageBytes,
+            batteryLevelPercent = analysis.batteryLevelPercent,
+            batteryTempC = analysis.batteryTempC,
+            networkStatus = analysis.networkStatus,
+            lastPerformanceSummary = analysis.lastPerformanceSummary,
+            diagnosticResult = analysis.diagnosticResult,
+            preventionTips = analysis.preventionTips.joinToString("\n"),
+            importedLogSummary = analysis.importedLogSummary.orEmpty(),
+          )
         )
-      )
-      _actionBanner.value =
-        if (isIndo) "Laporan Crash Analyzer disimpan ke Riwayat."
-        else "Crash Analyzer report saved to History."
+      }.onSuccess {
+        _actionBanner.value =
+          if (isIndo) "Laporan Crash Analyzer disimpan ke Riwayat."
+          else "Crash Analyzer report saved to History."
+      }.onFailure { err ->
+        _actionBanner.value =
+          if (isIndo) "Gagal menyimpan laporan crash: ${err.message ?: "Error"}"
+          else "Failed to save crash report: ${err.message ?: "Error"}"
+      }
     }
   }
 
@@ -399,33 +582,69 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
             isFullDiagnostic = isFullDiagnostic,
             isIndo = isIndo,
           )
-        _currentHealthReport.value = report
+        withContext(Dispatchers.Main) {
+          _currentHealthReport.value = report
+        }
       } finally {
-        _isRunningHealthCheck.value = false
+        withContext(Dispatchers.Main) {
+          _isRunningHealthCheck.value = false
+        }
       }
     }
+  }
+
+  fun formatHealthReportShareText(): String {
+    val report = _currentHealthReport.value ?: return ""
+    val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+    val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    val overall = report.overallScoreOrNull?.let { "$it / 100" } ?: "N/A"
+    return buildString {
+      appendLine(if (isIndo) "=== SKOR KESEHATAN GAMING DRX ===" else "=== DRX GAMING HEALTH REPORT ===")
+      appendLine("Time: ${fmt.format(Date(report.timestampMs))}")
+      appendLine("Mode: ${if (report.isFullDiagnostic) "Full Diagnostic" else "Quick Check"}")
+      appendLine("Overall: ${report.readinessTitle} ($overall)")
+      appendLine(report.readinessDetail)
+      appendLine()
+      appendLine(if (isIndo) "Kategori:" else "Categories:")
+      report.categories.forEach { c ->
+        val scoreStr = c.scoreOrNull?.let { "$it/100" } ?: "Not Available"
+        appendLine("• ${c.title}: $scoreStr [${c.statusLabel}] — ${c.detailText}")
+      }
+      if (report.recommendations.isNotEmpty()) {
+        appendLine()
+        appendLine(if (isIndo) "Rekomendasi:" else "Recommendations:")
+        report.recommendations.forEach { appendLine("• $it") }
+      }
+    }.trim()
   }
 
   fun saveCurrentHealthCheck() {
     val report = _currentHealthReport.value ?: return
     val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
     viewModelScope.launch(Dispatchers.IO) {
-      repository.insertHealthCheck(
-        HealthCheckEntity(
-          timestampMs = report.timestampMs,
-          isFullDiagnostic = report.isFullDiagnostic,
-          overallScoreOrNull = report.overallScoreOrNull,
-          readinessTitle = report.readinessTitle,
-          categorySummary =
-            report.categories.joinToString("\n") {
-              "${it.title}: ${it.scoreOrNull?.toString() ?: "N/A"} (${it.statusLabel}) — ${it.detailText}"
-            },
-          recommendations = report.recommendations.joinToString("\n"),
+      runCatching {
+        repository.insertHealthCheck(
+          HealthCheckEntity(
+            timestampMs = report.timestampMs,
+            isFullDiagnostic = report.isFullDiagnostic,
+            overallScoreOrNull = report.overallScoreOrNull,
+            readinessTitle = report.readinessTitle,
+            categorySummary =
+              report.categories.joinToString("\n") {
+                "${it.title}: ${it.scoreOrNull?.toString() ?: "N/A"} (${it.statusLabel}) — ${it.detailText}"
+              },
+            recommendations = report.recommendations.joinToString("\n"),
+          )
         )
-      )
-      _actionBanner.value =
-        if (isIndo) "Skor Kesehatan Gaming disimpan ke Riwayat."
-        else "Gaming Health Score saved to History."
+      }.onSuccess {
+        _actionBanner.value =
+          if (isIndo) "Skor Kesehatan Gaming disimpan ke Riwayat."
+          else "Gaming Health Score saved to History."
+      }.onFailure { err ->
+        _actionBanner.value =
+          if (isIndo) "Gagal menyimpan skor kesehatan: ${err.message ?: "Error"}"
+          else "Failed to save health check: ${err.message ?: "Error"}"
+      }
     }
   }
 
@@ -447,10 +666,21 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
         val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
         val snap = telemetryMonitor.readSnapshot()
         val crashes = repository.crashReports.first()
+        val calibrated =
+          lagEngine.calibrateThresholdConfig(
+            telemetry = snap,
+            customRamWarningMb = currentPrefs.lagRamWarningMb,
+            customThermalC = currentPrefs.lagThermalWarningC,
+            customPingMs = currentPrefs.lagPingWarningMs,
+            customStorageMb = currentPrefs.lagStorageWarningMb,
+          )
         val assessment =
           StabilityWatchEngine.evaluate(
             telemetry = snap,
             recentCrashes = crashes,
+            ramWarningFreeMb = calibrated.ramWarningFreeMb,
+            thermalWarningC = calibrated.thermalWarningC,
+            storageWarningFreeMb = calibrated.storageWarningFreeMb,
             isIndo = isIndo,
           )
         _stabilityAssessment.value = assessment
@@ -462,6 +692,8 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
             if (isIndo) "${assessment.warnings.size} peringatan stabilitas disimpan ke riwayat."
             else "${assessment.warnings.size} stability warning(s) saved to history."
         }
+      } catch (t: Throwable) {
+        _actionBanner.value = t.message
       } finally {
         _isRunningStabilityWatch.value = false
       }
@@ -472,36 +704,43 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
     val assessment = _stabilityAssessment.value ?: return
     val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
     viewModelScope.launch(Dispatchers.IO) {
-      val entities = StabilityWatchEngine.toEntities(assessment)
-      if (entities.isNotEmpty()) {
-        entities.forEach { repository.insertStabilityWarning(it) }
-      } else {
-        repository.insertStabilityWarning(
-          StabilityWarningEntity(
-            timestampMs = assessment.timestampMs,
-            categoryId = "STATUS_OK",
-            severity = assessment.overallSeverity.name,
-            title = if (isIndo) "Stabilitas Perangkat Normal" else "Device Stability Normal",
-            subtitle = assessment.headline,
-            explanation = assessment.summaryText,
-            recommendation =
-              if (isIndo) "Semua parameter perangkat keras berada dalam rentang aman."
-              else "All hardware telemetry checks passed within normal gaming operating range.",
-            metricEvidence =
-              if (isIndo)
-                "RAM bebas ${assessment.ramAvailMb} MB • Suhu ${String.format(Locale.US, "%.1f", assessment.batteryTempC)}°C • Penyimpanan bebas ${com.example.system.TimeAndSizeFormatters.formatBytesAuto(assessment.storageFreeBytes)}"
-              else
-                "RAM free ${assessment.ramAvailMb} MB • Temp ${String.format(Locale.US, "%.1f", assessment.batteryTempC)}°C • Storage free ${com.example.system.TimeAndSizeFormatters.formatBytesAuto(assessment.storageFreeBytes)}",
-            ramAvailMb = assessment.ramAvailMb,
-            batteryTempC = assessment.batteryTempC,
-            thermalStatusCode = assessment.thermalStatusCode,
-            networkSummary = assessment.networkSummary,
+      runCatching {
+        val entities = StabilityWatchEngine.toEntities(assessment)
+        if (entities.isNotEmpty()) {
+          entities.forEach { repository.insertStabilityWarning(it) }
+        } else {
+          repository.insertStabilityWarning(
+            StabilityWarningEntity(
+              timestampMs = assessment.timestampMs,
+              categoryId = "STATUS_OK",
+              severity = assessment.overallSeverity.name,
+              title = if (isIndo) "Stabilitas Perangkat Normal" else "Device Stability Normal",
+              subtitle = assessment.headline,
+              explanation = assessment.summaryText,
+              recommendation =
+                if (isIndo) "Semua parameter perangkat keras berada dalam rentang aman."
+                else "All hardware telemetry checks passed within normal gaming operating range.",
+              metricEvidence =
+                if (isIndo)
+                  "RAM bebas ${assessment.ramAvailMb} MB • Suhu ${String.format(Locale.US, "%.1f", assessment.batteryTempC)}°C • Penyimpanan bebas ${com.example.system.TimeAndSizeFormatters.formatBytesAuto(assessment.storageFreeBytes)}"
+                else
+                  "RAM free ${assessment.ramAvailMb} MB • Temp ${String.format(Locale.US, "%.1f", assessment.batteryTempC)}°C • Storage free ${com.example.system.TimeAndSizeFormatters.formatBytesAuto(assessment.storageFreeBytes)}",
+              ramAvailMb = assessment.ramAvailMb,
+              batteryTempC = assessment.batteryTempC,
+              thermalStatusCode = assessment.thermalStatusCode,
+              networkSummary = assessment.networkSummary,
+            )
           )
-        )
+        }
+      }.onSuccess {
+        _actionBanner.value =
+          if (isIndo) "Laporan Stability Watch disimpan ke riwayat."
+          else "Stability Watch report saved to history."
+      }.onFailure { err ->
+        _actionBanner.value =
+          if (isIndo) "Gagal menyimpan laporan stabilitas: ${err.message ?: "Error"}"
+          else "Failed to save stability report: ${err.message ?: "Error"}"
       }
-      _actionBanner.value =
-        if (isIndo) "Laporan Stability Watch disimpan ke riwayat."
-        else "Stability Watch report saved to history."
     }
   }
 
@@ -530,33 +769,57 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
   // Media Gallery & SAF
   fun refreshGallery() {
     viewModelScope.launch(Dispatchers.IO) {
-      val items = DrxMediaStorageManager.loadGalleryItems(appContext)
-      val summary = DrxMediaStorageManager.computeStorageSummary(appContext, items)
-      _galleryItems.value = items
-      _storageSummary.value = summary
-      ScreenRecorderStateHolder.setRecentVideos(ScreenRecorderService.loadExistingRecordings(appContext))
+      runCatching {
+        val items = DrxMediaStorageManager.loadGalleryItems(appContext)
+        val summary = DrxMediaStorageManager.computeStorageSummary(appContext, items)
+        _galleryItems.value = items
+        _storageSummary.value = summary
+        ScreenRecorderStateHolder.setRecentVideos(ScreenRecorderService.loadExistingRecordings(appContext))
+      }
     }
   }
 
   fun deleteMediaItems(items: List<MediaGalleryItem>) {
+    if (items.isEmpty()) return
     viewModelScope.launch(Dispatchers.IO) {
-      items.forEach { DrxMediaStorageManager.deleteMediaItem(appContext, it.uriString) }
+      val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+      var deletedCount = 0
+      var failedCount = 0
+      items.forEach { item ->
+        if (DrxMediaStorageManager.deleteMediaItem(appContext, item.uriString)) deletedCount++
+        else failedCount++
+      }
       val next = DrxMediaStorageManager.loadGalleryItems(appContext)
       _galleryItems.value = next
       _storageSummary.value = DrxMediaStorageManager.computeStorageSummary(appContext, next)
       ScreenRecorderStateHolder.setRecentVideos(ScreenRecorderService.loadExistingRecordings(appContext))
+      _actionBanner.value =
+        when {
+          failedCount > 0 && deletedCount > 0 ->
+            if (isIndo) "$deletedCount file dihapus; $failedCount file gagal (dibatasi izin MediaStore)."
+            else "$deletedCount file(s) deleted; $failedCount blocked by MediaStore ownership."
+          failedCount > 0 ->
+            if (isIndo) "Gagal menghapus $failedCount file (dibatasi izin kepemilikan MediaStore)."
+            else "Unable to delete $failedCount file(s) due to MediaStore ownership."
+          else ->
+            if (isIndo) "$deletedCount item media dihapus."
+            else "$deletedCount media item(s) deleted."
+        }
     }
   }
 
   fun renameMediaItem(item: MediaGalleryItem, newBaseName: String) {
     viewModelScope.launch(Dispatchers.IO) {
       val ok = DrxMediaStorageManager.renameMediaItem(appContext, item, newBaseName)
-      if (!ok) {
-        val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
-        _actionBanner.value =
+      val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+      _actionBanner.value =
+        if (ok) {
+          if (isIndo) "Nama media berhasil diperbarui."
+          else "Media filename updated."
+        } else {
           if (isIndo) "Gagal mengganti nama (dibatasi izin MediaStore untuk file eksternal)."
           else "Unable to rename item (MediaStore ownership restriction)."
-      }
+        }
       refreshGallery()
     }
   }

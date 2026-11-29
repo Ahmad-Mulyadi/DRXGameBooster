@@ -469,11 +469,13 @@ class ScreenRecorderService : Service() {
   private fun handleResume() {
     if (!isPausedState || isStopping) return
     val activeMuxer = muxerEngine
+    val elapsedSec = (accumulatedElapsedMs / 1000L).toInt().coerceAtLeast(0)
     if (activeMuxer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       activeMuxer.resume()
       isPausedState = false
       activeRunStartMs = SystemClock.elapsedRealtime()
       ScreenRecorderStateHolder.setPaused(false, "Recording resumed")
+      ensureForegroundNotification("REC ${formatDuration(elapsedSec)} • $currentResolutionLabel", elapsedSec = elapsedSec)
     } else {
       val rec = mediaRecorder ?: return
       try {
@@ -481,6 +483,7 @@ class ScreenRecorderService : Service() {
         isPausedState = false
         activeRunStartMs = SystemClock.elapsedRealtime()
         ScreenRecorderStateHolder.setPaused(false, "Recording resumed")
+        ensureForegroundNotification("REC ${formatDuration(elapsedSec)} • $currentResolutionLabel", elapsedSec = elapsedSec)
       } catch (_: Throwable) {
       }
     }

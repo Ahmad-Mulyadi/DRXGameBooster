@@ -87,9 +87,9 @@ fun UpdateLogScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("update_log_lazy_column"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     item {

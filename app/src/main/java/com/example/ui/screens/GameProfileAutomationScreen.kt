@@ -36,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +59,7 @@ import com.example.i18n.LocalStrings
 import com.example.system.safeRoundToInt
 import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxCustomSwitch
+import com.example.ui.theme.DrxDangerButton
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
@@ -103,14 +106,15 @@ fun GameProfileAutomationScreen(
     mutableStateOf(existing)
   }
   var duplicateSource by remember { mutableStateOf<GameProfileAutomationEntity?>(null) }
+  var pendingDeleteAutomation by remember { mutableStateOf<GameProfileAutomationEntity?>(null) }
 
   LazyColumn(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("automation_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -132,7 +136,7 @@ fun GameProfileAutomationScreen(
                   appName = firstUnconfigured?.second ?: "",
                 )
             },
-            modifier = Modifier.height(42.dp).testTag("automation_add_button"),
+            modifier = Modifier.height(48.dp).testTag("automation_add_button"),
           )
         },
       )
@@ -155,7 +159,7 @@ fun GameProfileAutomationScreen(
             DrxSecondaryButton(
               label = strings.closeLabel,
               onClick = { viewModel.dismissAutoAppliedBanner() },
-              modifier = Modifier.height(36.dp),
+              modifier = Modifier.heightIn(min = 48.dp),
             )
           }
         }
@@ -270,15 +274,18 @@ fun GameProfileAutomationScreen(
               label = if (isIndo) "Terapkan" else "Apply",
               icon = Icons.Default.PlayArrow,
               onClick = { viewModel.applyGameProfileAutomation(item, activity) },
-              modifier = Modifier.weight(1f).height(42.dp),
+              modifier = Modifier.weight(1f).height(48.dp),
             )
             DrxSecondaryButton(
               label = if (isIndo) "Duplikat" else "Duplicate",
               icon = Icons.Default.ContentCopy,
               onClick = { duplicateSource = item },
-              modifier = Modifier.weight(1f).height(42.dp),
+              modifier = Modifier.weight(1f).height(48.dp),
             )
-            IconButton(onClick = { viewModel.deleteGameProfileAutomation(item.packageName) }) {
+            IconButton(
+              onClick = { pendingDeleteAutomation = item },
+              modifier = Modifier.size(48.dp),
+            ) {
               Icon(
                 Icons.Default.DeleteOutline,
                 contentDescription = strings.removeGame,
@@ -461,6 +468,7 @@ fun GameProfileAutomationScreen(
               modifier =
                 Modifier
                   .fillMaxWidth()
+                  .minimumInteractiveComponentSize()
                   .clip(RoundedCornerShape(14.dp))
                   .clickable {
                     viewModel.duplicateGameProfileAutomation(dupSrc, pkg, name)
@@ -472,11 +480,42 @@ fun GameProfileAutomationScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(12.dp),
+                modifier = Modifier.padding(14.dp),
               )
             }
           }
         }
+      }
+    }
+  }
+
+  pendingDeleteAutomation?.let { target ->
+    DrxCustomModal(
+      title = strings.removeGame,
+      onDismiss = { pendingDeleteAutomation = null },
+    ) {
+      Text(
+        text =
+          if (isIndo) "Hapus aturan otomatisasi profil untuk ${target.appName}?"
+          else "Remove automatic game profile rule for ${target.appName}?",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(Modifier.height(14.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Batal" else "Cancel",
+          onClick = { pendingDeleteAutomation = null },
+          modifier = Modifier.weight(1f),
+        )
+        DrxDangerButton(
+          label = if (isIndo) "Hapus" else "Delete",
+          onClick = {
+            viewModel.deleteGameProfileAutomation(target.packageName)
+            pendingDeleteAutomation = null
+          },
+          modifier = Modifier.weight(1f),
+        )
       }
     }
   }

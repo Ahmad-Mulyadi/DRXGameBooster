@@ -12,9 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -30,8 +34,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +48,7 @@ import com.example.system.GameStatsCollector
 import com.example.system.TimeAndSizeFormatters
 import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxGlassCard
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxStatusPill
@@ -74,6 +82,7 @@ fun DiagnosticHistoryScreen(
 ) {
   BackHandler(onBack = onBack)
   val context = LocalContext.current
+  val clipboard = LocalClipboardManager.current
   val drxColors = LocalDrxColors.current
   val prefs by diagnosticsViewModel.userPrefs.collectAsStateWithLifecycle()
   val lagList by diagnosticsViewModel.lagReports.collectAsStateWithLifecycle()
@@ -86,6 +95,7 @@ fun DiagnosticHistoryScreen(
   var dateFilter by remember { mutableStateOf(DateRangeFilter.ALL) }
   var query by remember { mutableStateOf("") }
   var detailModal by remember { mutableStateOf<DetailModalPayload?>(null) }
+  var bannerMsg by remember { mutableStateOf<String?>(null) }
 
   fun matchesDate(ts: Long): Boolean {
     val now = System.currentTimeMillis()
@@ -105,12 +115,14 @@ fun DiagnosticHistoryScreen(
       }
     runCatching {
       context.startActivity(Intent.createChooser(intent, "Share Diagnostic Report"))
+    }.onFailure {
+      bannerMsg = if (isIndo) "Tidak ada aplikasi berbagi yang tersedia." else "No share target app available."
     }
   }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("diagnostic_history_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("diagnostic_history_list"),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item {
@@ -121,6 +133,17 @@ fun DiagnosticHistoryScreen(
           else "Saved Lag, Crash, Health & Session Reports",
         onBack = onBack,
       )
+    }
+
+    if (!bannerMsg.isNullOrBlank()) {
+      item {
+        DrxNotificationBanner(
+          title = if (isIndo) "Riwayat Diagnostik" else "Diagnostic History",
+          body = bannerMsg!!,
+          accentColor = drxColors.optimalGreen,
+          onDismiss = { bannerMsg = null },
+        )
+      }
     }
 
     // 4-Tab Selector + Date Filter + Search
@@ -146,7 +169,7 @@ fun DiagnosticHistoryScreen(
             modifier = Modifier.weight(1f).testTag("history_tab_health"),
           )
           DrxFilterPill(
-            label = "Sesi (${sessionList.size})",
+            label = if (isIndo) "Sesi (${sessionList.size})" else "Sessions (${sessionList.size})",
             selected = activeTab == HistoryTab.SESSION,
             onClick = { activeTab = HistoryTab.SESSION },
             modifier = Modifier.weight(1f).testTag("history_tab_session"),
@@ -192,7 +215,16 @@ fun DiagnosticHistoryScreen(
             (query.isBlank() || it.suspectedIssue.contains(query, true) || it.overallStatus.contains(query, true) || it.gamePackageName.contains(query, true))
         }
         if (rows.isEmpty()) {
-          item { EmptyHistoryCard(isIndo) }
+          item {
+            EmptyHistoryCard(
+              isIndo = isIndo,
+              hasActiveFilter = query.isNotBlank() || dateFilter != DateRangeFilter.ALL,
+              onResetFilter = {
+                query = ""
+                dateFilter = DateRangeFilter.ALL
+              },
+            )
+          }
         } else {
           items(rows, key = { it.id }) { item ->
             val fullText =
@@ -215,7 +247,16 @@ fun DiagnosticHistoryScreen(
             (query.isBlank() || it.gameName.contains(query, true) || it.exitClassification.contains(query, true) || it.diagnosticResult.contains(query, true))
         }
         if (rows.isEmpty()) {
-          item { EmptyHistoryCard(isIndo) }
+          item {
+            EmptyHistoryCard(
+              isIndo = isIndo,
+              hasActiveFilter = query.isNotBlank() || dateFilter != DateRangeFilter.ALL,
+              onResetFilter = {
+                query = ""
+                dateFilter = DateRangeFilter.ALL
+              },
+            )
+          }
         } else {
           items(rows, key = { it.id }) { item ->
             val fullText =
@@ -239,7 +280,16 @@ fun DiagnosticHistoryScreen(
             (query.isBlank() || it.readinessTitle.contains(query, true) || it.categorySummary.contains(query, true))
         }
         if (rows.isEmpty()) {
-          item { EmptyHistoryCard(isIndo) }
+          item {
+            EmptyHistoryCard(
+              isIndo = isIndo,
+              hasActiveFilter = query.isNotBlank() || dateFilter != DateRangeFilter.ALL,
+              onResetFilter = {
+                query = ""
+                dateFilter = DateRangeFilter.ALL
+              },
+            )
+          }
         } else {
           items(rows, key = { it.id }) { item ->
             val scoreLabel = item.overallScoreOrNull?.let { "$it/100" } ?: "N/A"
@@ -263,7 +313,16 @@ fun DiagnosticHistoryScreen(
             (query.isBlank() || it.gameName.contains(query, true) || it.detectedConditions.contains(query, true))
         }
         if (rows.isEmpty()) {
-          item { EmptyHistoryCard(isIndo) }
+          item {
+            EmptyHistoryCard(
+              isIndo = isIndo,
+              hasActiveFilter = query.isNotBlank() || dateFilter != DateRangeFilter.ALL,
+              onResetFilter = {
+                query = ""
+                dateFilter = DateRangeFilter.ALL
+              },
+            )
+          }
         } else {
           items(rows, key = { it.id }) { item ->
             val durText = TimeAndSizeFormatters.formatDurationReadable(item.durationMs, isIndo)
@@ -289,30 +348,67 @@ fun DiagnosticHistoryScreen(
       title = modal.title,
       onDismiss = { detailModal = null },
     ) {
-      Text(
-        text = modal.body,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .heightIn(max = 360.dp)
+            .verticalScroll(rememberScrollState()),
+      ) {
+        Text(
+          text = modal.body,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
       Spacer(Modifier.height(14.dp))
-      DrxSecondaryButton(
-        label = if (isIndo) "Bagikan" else "Share",
-        icon = Icons.Default.Share,
-        onClick = { shareReport(modal.title, modal.body) },
-        modifier = Modifier.fillMaxWidth(),
-      )
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Salin" else "Copy",
+          icon = Icons.Default.ContentCopy,
+          onClick = {
+            clipboard.setText(AnnotatedString("${modal.title}\n\n${modal.body}"))
+            bannerMsg = if (isIndo) "Disalin ke papan klip." else "Copied to clipboard."
+            detailModal = null
+          },
+          modifier = Modifier.weight(1f),
+        )
+        DrxSecondaryButton(
+          label = if (isIndo) "Bagikan" else "Share",
+          icon = Icons.Default.Share,
+          onClick = { shareReport(modal.title, modal.body) },
+          modifier = Modifier.weight(1f),
+        )
+      }
     }
   }
 }
 
 @Composable
-private fun EmptyHistoryCard(isIndo: Boolean) {
+private fun EmptyHistoryCard(
+  isIndo: Boolean,
+  hasActiveFilter: Boolean = false,
+  onResetFilter: () -> Unit = {},
+) {
   DrxGlassCard {
     Text(
-      text = if (isIndo) "Belum ada laporan tersimpan di kategori ini." else "No saved reports in this category yet.",
+      text =
+        if (hasActiveFilter) {
+          if (isIndo) "Tidak ada laporan yang cocok dengan pencarian/filter." else "No saved reports match the active search or date filter."
+        } else {
+          if (isIndo) "Belum ada laporan tersimpan di kategori ini." else "No saved reports in this category yet."
+        },
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (hasActiveFilter) {
+      Spacer(Modifier.height(10.dp))
+      DrxSecondaryButton(
+        label = if (isIndo) "Reset Filter" else "Reset Filter",
+        onClick = onResetFilter,
+        modifier = Modifier.fillMaxWidth(),
+      )
+    }
   }
 }
 

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,14 +37,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.db.AnnouncementHistoryEntity
 import com.example.data.model.LanguageMode
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
+import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxCustomSwitch
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxHairlineDivider
@@ -83,6 +88,19 @@ fun AnnouncementCenterScreen(
       }
     )
   }
+  var previewStatusBanner by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+  var confirmClearHistory by remember { mutableStateOf(false) }
+
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    notifPermissionGranted =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+          PackageManager.PERMISSION_GRANTED
+      } else {
+        true
+      }
+    viewModel.syncAnnouncementSchedule(false)
+  }
 
   val notifPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -96,9 +114,9 @@ fun AnnouncementCenterScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("announcement_center_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     item {
@@ -115,6 +133,20 @@ fun AnnouncementCenterScreen(
           )
         },
       )
+    }
+
+    previewStatusBanner?.let { (bannerBody, isError) ->
+      item {
+        DrxNotificationBanner(
+          title =
+            if (isError) (if (isIndo) "Pratinjau Gagal" else "Preview Blocked")
+            else (if (isIndo) "Pratinjau Terkirim" else "Preview Sent"),
+          body = bannerBody,
+          accentColor = if (isError) drxColors.alertCrimson else drxColors.optimalGreen,
+          icon = if (isError) Icons.Default.Warning else Icons.Default.NotificationsActive,
+          onDismiss = { previewStatusBanner = null },
+        )
+      }
     }
 
     if (!notifPermissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -195,7 +227,14 @@ fun AnnouncementCenterScreen(
             if (!notifPermissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
               notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
-              viewModel.sendPreviewAnnouncement()
+              viewModel.sendPreviewAnnouncement { sent ->
+                previewStatusBanner =
+                  if (sent) {
+                    (if (isIndo) "Notifikasi contoh telah dikirim ke bilah status Android." else "Sample notification delivered to Android status bar.") to false
+                  } else {
+                    (if (isIndo) "Notifikasi tidak dapat dikirim. Periksa izin notifikasi atau saluran DRX Daily Messages di Setelan OS." else "Unable to post notification. Check OS notification permission or DRX Daily Messages channel.") to true
+                  }
+              }
             }
           },
           modifier = Modifier.fillMaxWidth().testTag("preview_announcement_button"),
@@ -254,8 +293,8 @@ fun AnnouncementCenterScreen(
           DrxSecondaryButton(
             label = strings.clearAnnouncementHistoryBtn,
             icon = Icons.Default.DeleteSweep,
-            onClick = { viewModel.clearAnnouncementHistory() },
-            modifier = Modifier.height(38.dp).testTag("clear_announcement_history_btn"),
+            onClick = { confirmClearHistory = true },
+            modifier = Modifier.height(48.dp).testTag("clear_announcement_history_btn"),
           )
         }
       }
@@ -306,6 +345,38 @@ fun AnnouncementCenterScreen(
             )
           }
         }
+      }
+    }
+  }
+
+  if (confirmClearHistory) {
+    DrxCustomModal(
+      title = strings.clearAnnouncementHistoryBtn,
+      onDismiss = { confirmClearHistory = false },
+    ) {
+      Text(
+        text =
+          if (isIndo) "Hapus seluruh riwayat pengumuman DRX yang tersimpan di Room? Jadwal pengumuman aktif tidak akan berubah."
+          else "Clear all locally recorded DRX announcement history? Your active schedule will remain intact.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(Modifier.height(14.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Batal" else "Cancel",
+          onClick = { confirmClearHistory = false },
+          modifier = Modifier.weight(1f),
+        )
+        DrxPrimaryButton(
+          label = strings.clearAnnouncementHistoryBtn,
+          accentColor = drxColors.alertCrimson,
+          onClick = {
+            viewModel.clearAnnouncementHistory()
+            confirmClearHistory = false
+          },
+          modifier = Modifier.weight(1f),
+        )
       }
     }
   }

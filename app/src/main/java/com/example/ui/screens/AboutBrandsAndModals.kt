@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,12 +77,16 @@ internal enum class AboutModalType {
   CHECK_UPDATES,
 }
 
-internal fun openExternalUrl(context: Context, url: String) {
+internal fun openExternalUrl(
+  context: Context,
+  url: String,
+  onError: ((String) -> Unit)? = null,
+) {
   try {
     val intent = Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     context.startActivity(intent)
   } catch (_: Throwable) {
-    Toast.makeText(context, url, Toast.LENGTH_SHORT).show()
+    onError?.invoke(url)
   }
 }
 
@@ -326,6 +330,7 @@ internal fun WhatsAppBrandIcon(modifier: Modifier = Modifier.size(40.dp)) {
 internal fun AboutDetailModal(
   modalType: AboutModalType,
   context: Context,
+  onExternalError: ((String) -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
   val drxColors = LocalDrxColors.current
@@ -339,7 +344,7 @@ internal fun AboutDetailModal(
 
   DrxCustomModal(title = title, onDismiss = onDismiss) {
     Column(
-      modifier = Modifier.fillMaxWidth().height(290.dp).verticalScroll(rememberScrollState()),
+      modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       when (modalType) {
@@ -425,6 +430,7 @@ internal fun AboutDetailModal(
               openExternalUrl(
                 context,
                 "https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}",
+                onError = onExternalError,
               )
             },
             modifier = Modifier.fillMaxWidth(),
@@ -432,7 +438,7 @@ internal fun AboutDetailModal(
           DrxSecondaryButton(
             label = "DRX Official WhatsApp Channel",
             icon = Icons.AutoMirrored.Filled.OpenInNew,
-            onClick = { openExternalUrl(context, SocialLinks.WHATSAPP_URL) },
+            onClick = { openExternalUrl(context, SocialLinks.WHATSAPP_URL, onError = onExternalError) },
             modifier = Modifier.fillMaxWidth(),
           )
         }

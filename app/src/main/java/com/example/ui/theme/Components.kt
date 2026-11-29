@@ -86,7 +86,7 @@ fun DrxGlassCard(
   modifier: Modifier = Modifier,
   accentColor: Color = LocalDrxColors.current.electricBlue,
   highlighted: Boolean = false,
-  cornerRadius: Dp = 22.dp,
+  cornerRadius: Dp = 24.dp,
   contentPadding: PaddingValues = PaddingValues(16.dp),
   onClick: (() -> Unit)? = null,
   content: @Composable ColumnScope.() -> Unit,
@@ -97,20 +97,37 @@ fun DrxGlassCard(
   val isPressed by interactionSource.collectIsPressedAsState()
   val scale by
     animateFloatAsState(
-      targetValue = if (onClick != null && isPressed) 0.985f else 1f,
-      animationSpec = tween(120),
+      targetValue = if (onClick != null && isPressed) 0.982f else 1f,
+      animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
       label = "card_press",
     )
 
-  val borderColor =
+  val borderBrush =
     if (highlighted) {
-      accentColor.copy(alpha = 0.44f)
+      Brush.linearGradient(
+        colors = listOf(
+          accentColor.copy(alpha = 0.55f),
+          drxColors.neonCyan.copy(alpha = 0.25f),
+          drxColors.glassBorder,
+        )
+      )
     } else {
-      drxColors.glassBorder
+      Brush.verticalGradient(
+        colors = listOf(
+          if (drxColors.isDark) Color.White.copy(alpha = 0.13f) else drxColors.glassBorder,
+          drxColors.glassBorder,
+        )
+      )
     }
 
-  val containerColor =
-    if (highlighted && drxColors.isDark) drxColors.elevatedSurface else drxColors.cardSurface
+  val containerBrush =
+    if (drxColors.isDark) {
+      val topColor = if (highlighted) drxColors.elevatedSurface.copy(alpha = 0.96f) else drxColors.elevatedSurface.copy(alpha = 0.78f)
+      val bottomColor = if (highlighted) drxColors.cardSurface.copy(alpha = 0.98f) else drxColors.cardSurface.copy(alpha = 0.92f)
+      Brush.verticalGradient(listOf(topColor, bottomColor))
+    } else {
+      Brush.verticalGradient(listOf(drxColors.cardSurface, drxColors.cardSurface.copy(alpha = 0.96f)))
+    }
 
   val interactiveModifier =
     if (onClick != null) {
@@ -125,26 +142,53 @@ fun DrxGlassCard(
   Surface(
     modifier = interactiveModifier,
     shape = shape,
-    color = containerColor,
-    border = BorderStroke(1.dp, borderColor),
+    color = Color.Transparent,
+    border = BorderStroke(1.dp, borderBrush),
     tonalElevation = 0.dp,
   ) {
-    Column(modifier = Modifier.padding(contentPadding), content = content)
+    Box(
+      modifier =
+        Modifier
+          .background(containerBrush)
+          .drawBehind {
+            if (highlighted) {
+              drawCircle(
+                brush =
+                  Brush.radialGradient(
+                    colors = listOf(accentColor.copy(alpha = 0.12f), Color.Transparent),
+                    center = Offset(size.width * 0.88f, 0f),
+                    radius = size.maxDimension * 0.65f,
+                  ),
+                radius = size.maxDimension * 0.65f,
+                center = Offset(size.width * 0.88f, 0f),
+              )
+            }
+          }
+    ) {
+      Column(modifier = Modifier.padding(contentPadding), content = content)
+    }
   }
 }
 
 @Composable
 fun DrxGroupedCard(
   modifier: Modifier = Modifier,
-  cornerRadius: Dp = 22.dp,
+  cornerRadius: Dp = 24.dp,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val drxColors = LocalDrxColors.current
+  val borderBrush =
+    Brush.verticalGradient(
+      colors = listOf(
+        if (drxColors.isDark) Color.White.copy(alpha = 0.12f) else drxColors.glassBorder,
+        drxColors.glassBorder,
+      )
+    )
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(cornerRadius),
-    color = drxColors.cardSurface,
-    border = BorderStroke(1.dp, drxColors.glassBorder),
+    color = if (drxColors.isDark) drxColors.cardSurface.copy(alpha = 0.92f) else drxColors.cardSurface,
+    border = BorderStroke(1.dp, borderBrush),
     tonalElevation = 0.dp,
   ) {
     Column(content = content)
@@ -177,8 +221,8 @@ fun DrxScreenHeader(
       Surface(
         onClick = onBack,
         shape = CircleShape,
-        color = drxColors.cardSurface,
-        border = BorderStroke(1.dp, drxColors.glassBorder),
+        color = drxColors.elevatedSurface.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, drxColors.glassBorderBright.copy(alpha = 0.25f)),
         modifier = Modifier.size(44.dp),
       ) {
         Box(contentAlignment = Alignment.Center) {
@@ -231,11 +275,26 @@ fun DrxSectionHeader(
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(
-      text = title,
-      style = MaterialTheme.typography.titleLarge,
-      color = MaterialTheme.colorScheme.onBackground,
-    )
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f, fill = false)) {
+      Box(
+        modifier =
+          Modifier
+            .width(3.dp)
+            .height(16.dp)
+            .clip(RoundedCornerShape(50))
+            .background(
+              Brush.verticalGradient(listOf(drxColors.neonCyan, drxColors.electricBlue))
+            )
+      )
+      Spacer(Modifier.width(8.dp))
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
     if (actionLabel != null && onAction != null) {
       Text(
         text = actionLabel,
@@ -244,8 +303,9 @@ fun DrxSectionHeader(
         modifier =
           Modifier
             .clip(RoundedCornerShape(50))
+            .background(drxColors.neonCyan.copy(alpha = 0.08f))
             .clickable(onClick = onAction)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
       )
     }
   }
@@ -820,13 +880,17 @@ fun DrxCustomModal(
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val drxColors = LocalDrxColors.current
+  val modalBorder =
+    Brush.verticalGradient(
+      colors = listOf(drxColors.iceBlue.copy(alpha = 0.28f), drxColors.glassBorder)
+    )
   Dialog(onDismissRequest = onDismiss) {
     DrxAnimatedModalContainer {
       Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = drxColors.cardSurface,
-        border = BorderStroke(1.dp, drxColors.glassBorder),
-        shadowElevation = 12.dp,
+        shape = RoundedCornerShape(30.dp),
+        color = if (drxColors.isDark) drxColors.secondaryBg.copy(alpha = 0.98f) else drxColors.cardSurface,
+        border = BorderStroke(1.dp, modalBorder),
+        shadowElevation = 16.dp,
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.padding(20.dp)) {
@@ -839,11 +903,16 @@ fun DrxCustomModal(
               text = title,
               style = MaterialTheme.typography.titleLarge,
               color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.weight(1f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.width(8.dp))
             Surface(
               onClick = onDismiss,
               shape = CircleShape,
               color = drxColors.elevatedSurface,
+              border = BorderStroke(1.dp, drxColors.glassBorder),
               modifier = Modifier.size(36.dp),
             ) {
               Box(contentAlignment = Alignment.Center) {
@@ -879,6 +948,13 @@ fun DrxCustomNavigationBar(
   modifier: Modifier = Modifier,
 ) {
   val drxColors = LocalDrxColors.current
+  val dockBorder =
+    Brush.verticalGradient(
+      colors = listOf(
+        if (drxColors.isDark) drxColors.iceBlue.copy(alpha = 0.24f) else drxColors.glassBorder,
+        drxColors.glassBorder,
+      )
+    )
   Box(
     modifier =
       modifier
@@ -889,10 +965,10 @@ fun DrxCustomNavigationBar(
     contentAlignment = Alignment.Center,
   ) {
     Surface(
-      color = drxColors.secondaryBg.copy(alpha = 0.94f),
-      border = BorderStroke(1.dp, drxColors.glassBorder),
-      shape = RoundedCornerShape(28.dp),
-      shadowElevation = 10.dp,
+      color = if (drxColors.isDark) drxColors.secondaryBg.copy(alpha = 0.94f) else drxColors.cardSurface.copy(alpha = 0.96f),
+      border = BorderStroke(1.dp, dockBorder),
+      shape = RoundedCornerShape(30.dp),
+      shadowElevation = 14.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Row(
@@ -904,35 +980,41 @@ fun DrxCustomNavigationBar(
           val activeContentColor by
             animateColorAsState(
               targetValue =
-                if (item.selected) drxColors.neonCyan
+                if (item.selected) drxColors.iceBlue
                 else MaterialTheme.colorScheme.onSurfaceVariant,
-              animationSpec = tween(180),
+              animationSpec = tween(200),
               label = "nav_color",
             )
           val pillBgColor by
             animateColorAsState(
               targetValue =
-                if (item.selected) drxColors.electricBlue.copy(alpha = 0.22f)
+                if (item.selected) drxColors.electricBlue.copy(alpha = 0.24f)
                 else Color.Transparent,
-              animationSpec = tween(180),
+              animationSpec = tween(200),
               label = "nav_pill_bg",
             )
           val pillBorderColor by
             animateColorAsState(
               targetValue =
-                if (item.selected) drxColors.electricBlue.copy(alpha = 0.45f)
+                if (item.selected) drxColors.neonCyan.copy(alpha = 0.48f)
                 else Color.Transparent,
-              animationSpec = tween(180),
+              animationSpec = tween(200),
               label = "nav_pill_border",
+            )
+          val iconScale by
+            animateFloatAsState(
+              targetValue = if (item.selected) 1.08f else 1f,
+              animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+              label = "nav_icon_scale",
             )
           Column(
             modifier =
               Modifier
                 .weight(1f)
                 .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(pillBgColor)
-                .border(1.dp, pillBorderColor, RoundedCornerShape(22.dp))
+                .border(1.dp, pillBorderColor, RoundedCornerShape(24.dp))
                 .clickable(onClick = item.onClick)
                 .padding(vertical = 6.dp, horizontal = 4.dp)
                 .testTag("nav_${item.route}"),
@@ -943,7 +1025,7 @@ fun DrxCustomNavigationBar(
               imageVector = if (item.selected) item.selectedIcon else item.unselectedIcon,
               contentDescription = item.label,
               tint = activeContentColor,
-              modifier = Modifier.size(20.dp),
+              modifier = Modifier.size(20.dp).scale(iconScale),
             )
             Spacer(Modifier.height(3.dp))
             Text(
@@ -978,8 +1060,15 @@ fun ThinLineSparkline(
       end = Offset(size.width, size.height - 1.dp.toPx()),
       strokeWidth = 1.dp.toPx(),
     )
-    if (samples.size < 2) return@Canvas
+    if (samples.isEmpty()) return@Canvas
     val span = (maxVal - minVal).coerceAtLeast(1f)
+    if (samples.size == 1) {
+      val norm = ((samples[0] - minVal) / span).coerceIn(0f, 1f)
+      val y = size.height - (norm * (size.height - 6.dp.toPx())) - 3.dp.toPx()
+      drawCircle(color = lineColor.copy(alpha = 0.25f), radius = 6.dp.toPx(), center = Offset(size.width * 0.5f, y))
+      drawCircle(color = lineColor, radius = 3.dp.toPx(), center = Offset(size.width * 0.5f, y))
+      return@Canvas
+    }
     val stepX = size.width / (samples.size - 1).coerceAtLeast(1)
     val linePath = Path()
     val fillPath = Path()

@@ -74,7 +74,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w411dp-h915dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 class DrxDiagnosticsAndBuildTests {
 

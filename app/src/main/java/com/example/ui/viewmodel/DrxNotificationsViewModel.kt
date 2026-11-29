@@ -280,30 +280,37 @@ class DrxNotificationsViewModel(application: Application) : AndroidViewModel(app
     delayMinutes: Int,
   ) {
     viewModelScope.launch(Dispatchers.IO) {
-      val delayMs = delayMinutes.coerceAtLeast(1) * 60_000L
-      val remindAt = System.currentTimeMillis() + delayMs
-      val initial =
-        GameEventReminderEntity(
-          notificationId = notificationId,
-          packageName = packageName,
-          gameName = gameName,
-          title = title,
-          eventCategory = category,
-          remindAtMs = remindAt,
-          workRequestId = "",
-        )
-      val insertedId = repository.insertEventReminder(initial)
-      val savedEntity = initial.copy(id = insertedId)
-      val workId = EventReminderWorker.scheduleReminder(appContext, savedEntity, delayMs)
-      repository.insertEventReminder(savedEntity.copy(workRequestId = workId))
-      _actionMessage.value = "$gameName ($delayMinutes min)"
+      runCatching {
+        val delayMs = delayMinutes.coerceAtLeast(1) * 60_000L
+        val remindAt = System.currentTimeMillis() + delayMs
+        val initial =
+          GameEventReminderEntity(
+            notificationId = notificationId,
+            packageName = packageName,
+            gameName = gameName,
+            title = title,
+            eventCategory = category,
+            remindAtMs = remindAt,
+            workRequestId = "",
+          )
+        val insertedId = repository.insertEventReminder(initial)
+        val savedEntity = initial.copy(id = insertedId)
+        val workId = EventReminderWorker.scheduleReminder(appContext, savedEntity, delayMs)
+        repository.insertEventReminder(savedEntity.copy(workRequestId = workId))
+      }.onSuccess {
+        _actionMessage.value = "$gameName ($delayMinutes min)"
+      }.onFailure {
+        _actionMessage.value = "ERROR: ${it.localizedMessage ?: "Failed to schedule reminder"}"
+      }
     }
   }
 
   fun cancelAndDeleteReminder(reminder: GameEventReminderEntity) {
     viewModelScope.launch(Dispatchers.IO) {
-      EventReminderWorker.cancelReminder(appContext, reminder.workRequestId)
-      repository.deleteEventReminder(reminder.id)
+      runCatching {
+        EventReminderWorker.cancelReminder(appContext, reminder.workRequestId)
+        repository.deleteEventReminder(reminder.id)
+      }
     }
   }
 
@@ -311,9 +318,9 @@ class DrxNotificationsViewModel(application: Application) : AndroidViewModel(app
     _actionMessage.value = null
   }
 
-  fun openMediaFile(item: MediaGalleryItem) {
+  fun openMediaFile(item: MediaGalleryItem): Boolean {
     val mime = if (item.type.name == "VIDEO") "video/mp4" else "image/png"
-    runCatching {
+    return runCatching {
       val intent =
         Intent(Intent.ACTION_VIEW).apply {
           setDataAndType(item.uriString.toUri(), mime)
@@ -321,6 +328,7 @@ class DrxNotificationsViewModel(application: Application) : AndroidViewModel(app
           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
       appContext.startActivity(intent)
-    }
+      true
+    }.getOrDefault(false)
   }
 }

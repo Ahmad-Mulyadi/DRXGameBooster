@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -27,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AlarmAdd
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,8 +46,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,6 +90,8 @@ import com.example.ui.theme.rememberDrxAnimationsActive
 import com.example.ui.theme.rememberDrxConditionalPulseAlpha
 import com.example.ui.viewmodel.DrxMainViewModel
 import com.example.ui.viewmodel.DrxNotificationsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun GameNotificationViewerScreen(
@@ -100,7 +105,6 @@ fun GameNotificationViewerScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
-  val context = LocalContext.current
 
   val prefs by notificationsViewModel.userPrefs.collectAsStateWithLifecycle()
   val filterState by notificationsViewModel.filterState.collectAsStateWithLifecycle()
@@ -114,18 +118,22 @@ fun GameNotificationViewerScreen(
   var selectedItem by remember { mutableStateOf<GameNotificationEntity?>(null) }
   var showPrivacyModal by remember { mutableStateOf(false) }
   var reminderTarget by remember { mutableStateOf<GameNotificationEntity?>(null) }
+  var bannerState by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
     notificationsViewModel.refreshNotificationAccess()
   }
 
-  actionMsg?.let { msg ->
-    Toast.makeText(
-      context,
-      if (isIndo) "Pengingat dijadwalkan: $msg" else "Reminder scheduled: $msg",
-      Toast.LENGTH_SHORT,
-    ).show()
-    notificationsViewModel.clearActionMessage()
+  LaunchedEffect(actionMsg) {
+    actionMsg?.let { msg ->
+      val isError = msg.startsWith("ERROR:")
+      val clean = msg.removePrefix("ERROR:").trim()
+      bannerState =
+        (if (isError) clean
+        else if (isIndo) "Pengingat dijadwalkan: $clean"
+        else "Reminder scheduled: $clean") to isError
+      notificationsViewModel.clearActionMessage()
+    }
   }
 
   val unreadTotal = remember(allItems) { allItems.count { !it.isRead } }
@@ -134,9 +142,9 @@ fun GameNotificationViewerScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("game_notifications_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item {
@@ -154,7 +162,7 @@ fun GameNotificationViewerScreen(
               shape = RoundedCornerShape(12.dp),
               color = drxColors.cardSurface,
               border = BorderStroke(1.dp, drxColors.glassBorder),
-              modifier = Modifier.size(44.dp).testTag("notif_open_insights_btn"),
+              modifier = Modifier.size(48.dp).testTag("notif_open_insights_btn"),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.BarChart, contentDescription = strings.notificationInsightsTitle, tint = drxColors.neonCyan, modifier = Modifier.size(20.dp))
@@ -165,7 +173,7 @@ fun GameNotificationViewerScreen(
               shape = RoundedCornerShape(12.dp),
               color = drxColors.cardSurface,
               border = BorderStroke(1.dp, drxColors.glassBorder),
-              modifier = Modifier.size(44.dp).testTag("notif_open_privacy_btn"),
+              modifier = Modifier.size(48.dp).testTag("notif_open_privacy_btn"),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Shield, contentDescription = strings.notifPrivacyTitle, tint = drxColors.electricBlue, modifier = Modifier.size(20.dp))
@@ -174,6 +182,20 @@ fun GameNotificationViewerScreen(
           }
         },
       )
+    }
+
+    bannerState?.let { (text, isError) ->
+      item {
+        DrxNotificationBanner(
+          title =
+            if (isError) (if (isIndo) "Gagal Memproses" else "Action Failed")
+            else (if (isIndo) "Pengingat Aktif" else "Reminder Scheduled"),
+          body = text,
+          accentColor = if (isError) drxColors.alertCrimson else drxColors.optimalGreen,
+          icon = if (isError) Icons.Default.Warning else Icons.Default.AlarmAdd,
+          onDismiss = { bannerState = null },
+        )
+      }
     }
 
     if (!accessGranted) {
@@ -244,7 +266,7 @@ fun GameNotificationViewerScreen(
               modifier =
                 Modifier
                   .weight(1f)
-                  .height(42.dp)
+                  .height(48.dp)
                   .testTag(if (tab == NotificationGroupTab.BY_DATE) "notif_tab_by_date" else "notif_tab_by_game"),
             ) {
               Box(contentAlignment = Alignment.Center) {
@@ -372,14 +394,14 @@ fun GameNotificationViewerScreen(
             label = strings.gameEventsTitle,
             icon = Icons.Default.Event,
             onClick = onOpenEvents,
-            modifier = Modifier.weight(1f).height(42.dp).testTag("notif_open_events_btn"),
+            modifier = Modifier.weight(1f).height(48.dp).testTag("notif_open_events_btn"),
           )
           if (unreadTotal > 0) {
             DrxSecondaryButton(
               label = if (isIndo) "Tandai Semua Dibaca" else "Mark All Read",
               icon = Icons.Default.DoneAll,
               onClick = { notificationsViewModel.markAllRead() },
-              modifier = Modifier.weight(1f).height(42.dp).testTag("notif_mark_all_read_btn"),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("notif_mark_all_read_btn"),
             )
           }
         }
@@ -407,16 +429,41 @@ fun GameNotificationViewerScreen(
                 modifier = Modifier.size(38.dp).alpha(emptyPulse),
               )
               Spacer(Modifier.height(10.dp))
+              val hasActiveFilters =
+                filterState.searchQuery.isNotBlank() ||
+                  filterState.selectedPackage != null ||
+                  filterState.selectedDateKey != null ||
+                  filterState.dateRangeFilter != NotificationDateRangeFilter.ALL ||
+                  filterState.selectedCategory != null ||
+                  filterState.readFilter != NotificationReadFilter.ALL
               Text(
-                text = strings.notifEmptyTitle,
+                text =
+                  if (allItems.isNotEmpty() && hasActiveFilters) {
+                    if (isIndo) "Tidak Ada Notifikasi yang Cocok" else "No Matching Notifications"
+                  } else {
+                    strings.notifEmptyTitle
+                  },
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
               )
               Spacer(Modifier.height(4.dp))
               Text(
-                text = strings.notifEmptyBody,
+                text =
+                  if (allItems.isNotEmpty() && hasActiveFilters) {
+                    if (isIndo) "Coba ubah kata kunci pencarian atau setel ulang filter aktif." else "Try adjusting your search query or resetting active filters."
+                  } else {
+                    strings.notifEmptyBody
+                  },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
+              if (allItems.isNotEmpty() && hasActiveFilters) {
+                Spacer(Modifier.height(12.dp))
+                DrxSecondaryButton(
+                  label = if (isIndo) "Reset Filter" else "Reset Filters",
+                  onClick = { notificationsViewModel.resetFilters() },
+                  modifier = Modifier.testTag("notif_reset_filter_btn"),
+                )
+              }
             }
           }
         }
@@ -533,7 +580,10 @@ private fun GameNotificationGroupCard(
   onItemClick: (GameNotificationEntity) -> Unit,
 ) {
   val drxColors = LocalDrxColors.current
-  val iconBmp = remember(packageName) { mainViewModel.loadAppIcon(packageName) }
+  val iconBmp by
+    produceState<ImageBitmap?>(initialValue = null, key1 = packageName) {
+      value = withContext(Dispatchers.IO) { mainViewModel.loadAppIcon(packageName) }
+    }
   val unreadCount = items.count { !it.isRead }
 
   DrxGlassCard(
@@ -546,9 +596,10 @@ private fun GameNotificationGroupCard(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      if (iconBmp != null) {
+      val loadedIcon = iconBmp
+      if (loadedIcon != null) {
         Image(
-          bitmap = iconBmp,
+          bitmap = loadedIcon,
           contentDescription = gameName,
           modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)),
         )
@@ -649,7 +700,7 @@ private fun GameNotificationGroupCard(
             if (previewText.length > 60) {
               IconButton(
                 onClick = { expanded = !expanded },
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(48.dp),
               ) {
                 Icon(
                   imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,

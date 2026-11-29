@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,8 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -72,12 +75,13 @@ fun TouchResponseTestScreen(
 
   var selectedMode by remember { mutableStateOf(TouchTestMode.MULTI_TOUCH) }
   val activePointers = remember { mutableStateMapOf<Long, Offset>() }
-  val trail = remember { mutableListOf<Offset>() }
+  val trail = remember { mutableStateListOf<Offset>() }
   var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
   var touchEventCount by remember { mutableIntStateOf(0) }
   var lastWindowStart by remember { mutableLongStateOf(System.currentTimeMillis()) }
   var measuredTouchHz by remember { mutableFloatStateOf(0f) }
+  var peakTouchHz by remember { mutableFloatStateOf(0f) }
 
   var tapCount by remember { mutableIntStateOf(0) }
   var peakPointers by remember { mutableIntStateOf(0) }
@@ -101,6 +105,7 @@ fun TouchResponseTestScreen(
     activePointers.clear()
     trail.clear()
     measuredTouchHz = 0f
+    peakTouchHz = 0f
     touchEventCount = 0
     tapCount = 0
     peakPointers = 0
@@ -113,6 +118,8 @@ fun TouchResponseTestScreen(
     totalReactionMs = 0L
     avgAccuracyErrorPx = 0f
     totalAccuracyErrorPx = 0f
+    gestureStartPos = null
+    lastWindowStart = System.currentTimeMillis()
     targetCenterNorm = Offset(0.5f, 0.5f)
     targetSpawnMs = System.currentTimeMillis()
   }
@@ -121,9 +128,9 @@ fun TouchResponseTestScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("touch_response_screen"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -136,7 +143,7 @@ fun TouchResponseTestScreen(
             label = if (isIndo) "Reset" else "Reset",
             icon = Icons.Default.Refresh,
             onClick = { resetStats() },
-            modifier = Modifier.height(42.dp).testTag("touch_test_reset_button"),
+            modifier = Modifier.testTag("touch_test_reset_button"),
           )
         },
       )
@@ -191,8 +198,8 @@ fun TouchResponseTestScreen(
             modifier = Modifier.weight(1f),
           )
           TouchStatMini(
-            label = if (isIndo) "Event Rate" else "Event Rate",
-            value = "${measuredTouchHz.safeRoundToInt()} Hz",
+            label = if (isIndo) "Puncak Rate" else "Peak Rate",
+            value = "${peakTouchHz.safeRoundToInt()} Hz",
             modifier = Modifier.weight(1f),
           )
         }
@@ -239,31 +246,40 @@ fun TouchResponseTestScreen(
               .border(1.dp, drxColors.glassBorder, RoundedCornerShape(18.dp))
               .onSizeChanged { canvasSize = it }
               .testTag("multi_touch_canvas")
-              .pointerInput(selectedMode, canvasSize) {
+              .pointerInput(selectedMode, canvasSize, isIndo) {
                 awaitPointerEventScope {
                   while (true) {
                     val event = awaitPointerEvent()
+                    event.changes.forEach { it.consume() }
                     val now = System.currentTimeMillis()
-                    touchEventCount++
-                    val elapsed = now - lastWindowStart
-                    if (elapsed >= 450L) {
-                      measuredTouchHz = (touchEventCount * 1000f) / elapsed.toFloat()
-                      touchEventCount = 0
-                      lastWindowStart = now
+                    if (event.type == PointerEventType.Move || event.type == PointerEventType.Press) {
+                      touchEventCount++
+                      val elapsed = now - lastWindowStart
+                      if (elapsed >= 450L) {
+                        val hz = (touchEventCount * 1000f) / elapsed.toFloat()
+                        measuredTouchHz = hz
+                        if (hz > peakTouchHz) peakTouchHz = hz
+                        touchEventCount = 0
+                        lastWindowStart = now
+                      }
                     }
 
-                    if (event.type == PointerEventType.Press) {
-                      tapCount++
-                      val firstPress = event.changes.firstOrNull { it.pressed }?.position
-                      if (firstPress != null) {
-                        lastTapPoint = firstPress
-                        gestureStartPos = firstPress
-                        gestureStartMs = now
+                    val newlyPressed = event.changes.filter { it.changedToDown() }
+                    if (newlyPressed.isNotEmpty() || event.type == PointerEventType.Press) {
+                      val downChanges = newlyPressed.ifEmpty { event.changes.filter { it.pressed } }
+                      downChanges.forEach { change ->
+                        tapCount++
+                        val pressPos = change.position
+                        lastTapPoint = pressPos
+                        if (gestureStartPos == null) {
+                          gestureStartPos = pressPos
+                          gestureStartMs = now
+                        }
 
                         if (selectedMode == TouchTestMode.ACCURACY && canvasSize.width > 0 && canvasSize.height > 0) {
                           val cx = targetCenterNorm.x * canvasSize.width
                           val cy = targetCenterNorm.y * canvasSize.height
-                          val dist = hypot((firstPress.x - cx).toDouble(), (firstPress.y - cy).toDouble()).toFloat()
+                          val dist = hypot((pressPos.x - cx).toDouble(), (pressPos.y - cy).toDouble()).toFloat()
                           val hitRadiusPx = 36.dp.toPx()
                           if (dist <= hitRadiusPx) {
                             accuracyHits++
@@ -297,7 +313,7 @@ fun TouchResponseTestScreen(
                       peakPointers = activePointers.size
                     }
 
-                    if (event.type == PointerEventType.Release && activePointers.isEmpty()) {
+                    if (activePointers.isEmpty() && (event.type == PointerEventType.Release || event.type == PointerEventType.Exit)) {
                       val releasePos = event.changes.firstOrNull()?.position
                       val startPos = gestureStartPos
                       if (selectedMode == TouchTestMode.GESTURE && releasePos != null && startPos != null) {
@@ -308,14 +324,26 @@ fun TouchResponseTestScreen(
                         lastSwipeVelocityPxSec = dist / dtSec
                         lastGestureLabel =
                           if (dist < 24f) {
-                            "Tap"
+                            if (isIndo) "Ketuk" else "Tap"
                           } else if (abs(dx) > abs(dy)) {
-                            if (dx > 0) "Swipe Right" else "Swipe Left"
+                            if (dx > 0) {
+                              if (isIndo) "Geser Kanan" else "Swipe Right"
+                            } else {
+                              if (isIndo) "Geser Kiri" else "Swipe Left"
+                            }
                           } else {
                             val angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
-                            if (dy > 0) "Swipe Down (${angle.toInt()}°)" else "Swipe Up (${angle.toInt()}°)"
+                            if (dy > 0) {
+                              if (isIndo) "Geser Bawah (${angle.toInt()}°)" else "Swipe Down (${angle.toInt()}°)"
+                            } else {
+                              if (isIndo) "Geser Atas (${angle.toInt()}°)" else "Swipe Up (${angle.toInt()}°)"
+                            }
                           }
                       }
+                      gestureStartPos = null
+                      measuredTouchHz = 0f
+                      touchEventCount = 0
+                      lastWindowStart = now
                       if (selectedMode != TouchTestMode.TRACKING) {
                         trail.clear()
                       }
@@ -375,6 +403,21 @@ fun TouchResponseTestScreen(
                 style = Stroke(width = 2.5.dp.toPx()),
               )
             }
+          }
+          if (activePointers.isEmpty() && selectedMode != TouchTestMode.ACCURACY) {
+            Text(
+              text =
+                when (selectedMode) {
+                  TouchTestMode.TAP -> if (isIndo) "Ketuk area kanvas untuk menguji respons tap" else "Tap anywhere in this pad to measure tap response"
+                  TouchTestMode.GESTURE -> if (isIndo) "Geser ke arah mana saja untuk mengukur kecepatan" else "Swipe in any direction to measure velocity & angle"
+                  TouchTestMode.TRACKING -> if (isIndo) "Seret jari untuk menggambar jejak sentuhan persisten" else "Drag across the pad to inspect continuous touch trail"
+                  TouchTestMode.MULTI_TOUCH -> if (isIndo) "Sentuh & geser dengan beberapa jari sekaligus" else "Touch & drag with multiple fingers simultaneously"
+                  TouchTestMode.ACCURACY -> ""
+                },
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+              modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp, vertical = 12.dp),
+            )
           }
         }
       }

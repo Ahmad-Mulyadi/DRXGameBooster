@@ -15,6 +15,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,8 +49,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -57,15 +61,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LanguageMode
 import com.example.data.model.MediaGalleryItem
@@ -106,11 +118,13 @@ fun ScreenshotScreen(
   val drxColors = LocalDrxColors.current
   val context = LocalContext.current
   val activity = LocalActivity.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val scope = rememberCoroutineScope()
 
   val prefs by diagnosticsViewModel.userPrefs.collectAsStateWithLifecycle()
   val recState by ScreenRecorderStateHolder.state.collectAsStateWithLifecycle()
   val galleryItems by diagnosticsViewModel.galleryItems.collectAsStateWithLifecycle()
+  val actionBanner by diagnosticsViewModel.actionBanner.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
 
   var captureMode by remember { mutableStateOf(ScreenshotCaptureMode.APP_WINDOW) }
@@ -131,6 +145,17 @@ fun ScreenshotScreen(
 
   LaunchedEffect(Unit) {
     diagnosticsViewModel.refreshGallery()
+  }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          diagnosticsViewModel.refreshGallery()
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
   LaunchedEffect(recState.lastCapturedScreenshot?.uriString) {
@@ -173,12 +198,18 @@ fun ScreenshotScreen(
         }
       }
     } else {
-      context.startActivity(
-        Intent(context, ScreenRecordConsentActivity::class.java).apply {
-          putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, ScreenRecordConsentActivity.MODE_SCREENSHOT)
-          putExtra(ScreenRecordConsentActivity.EXTRA_SCREENSHOT_FORMAT, format.name)
-        }
-      )
+      runCatching {
+        context.startActivity(
+          Intent(context, ScreenRecordConsentActivity::class.java).apply {
+            putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, ScreenRecordConsentActivity.MODE_SCREENSHOT)
+            putExtra(ScreenRecordConsentActivity.EXTRA_SCREENSHOT_FORMAT, format.name)
+          }
+        )
+      }.onFailure { err ->
+        localError =
+          if (isIndo) "Gagal membuka dialog tangkapan layar: ${err.message ?: "Error"}"
+          else "Unable to open screen capture prompt: ${err.message ?: "Error"}"
+      }
     }
   }
 
@@ -187,9 +218,11 @@ fun ScreenshotScreen(
       if (prefs.safRootTreeUri.isNotBlank()) {
         runCatching {
           val treeUri = prefs.safRootTreeUri.toUri()
+          val docId = DocumentsContract.getTreeDocumentId(treeUri)
+          val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
           val intent =
             Intent(Intent.ACTION_VIEW).apply {
-              setDataAndType(treeUri, DocumentsContract.Document.MIME_TYPE_DIR)
+              setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
               addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
           context.startActivity(intent)
@@ -199,14 +232,20 @@ fun ScreenshotScreen(
         false
       }
     if (!opened) {
-      safLauncher.launch(null)
+      runCatching {
+        safLauncher.launch(null)
+      }.onFailure {
+        localError =
+          if (isIndo) "Tautkan folder SAF atau buka Pictures/DRXGameBooster/Screenshot lewat File Manager."
+          else "Link a SAF folder or browse Pictures/DRXGameBooster/Screenshot in File Manager."
+      }
     }
   }
 
-  Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+  Box(modifier = Modifier.fillMaxSize().background(Color.Transparent)) {
     LazyColumn(
       modifier = Modifier.fillMaxSize().testTag("screenshot_studio_list"),
-      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       item {
@@ -233,7 +272,7 @@ fun ScreenshotScreen(
         }
       }
 
-      val okMsg = localBanner ?: recState.statusMessage
+      val okMsg = localBanner ?: actionBanner ?: recState.statusMessage
       if (!okMsg.isNullOrBlank()) {
         item {
           DrxNotificationBanner(
@@ -243,6 +282,7 @@ fun ScreenshotScreen(
             icon = Icons.Default.Image,
             onDismiss = {
               localBanner = null
+              diagnosticsViewModel.clearActionBanner()
               ScreenRecorderStateHolder.clearMessages()
             },
           )
@@ -339,8 +379,14 @@ fun ScreenshotScreen(
             isIndo = isIndo,
             onPreview = { previewItem = latestShot },
             onShare = {
-              val shareIntent = DrxMediaStorageManager.buildShareIntent(context, latestShot)
-              context.startActivity(Intent.createChooser(shareIntent, "Share Screenshot"))
+              runCatching {
+                val shareIntent = DrxMediaStorageManager.buildShareIntent(context, latestShot)
+                context.startActivity(Intent.createChooser(shareIntent, "Share Screenshot"))
+              }.onFailure { err ->
+                localError =
+                  if (isIndo) "Gagal membagikan screenshot: ${err.message ?: "Error"}"
+                  else "Unable to share screenshot: ${err.message ?: "Error"}"
+              }
             },
             onRename = {
               renameItem = latestShot
@@ -391,8 +437,14 @@ fun ScreenshotScreen(
               }
               IconButton(
                 onClick = {
-                  val shareIntent = DrxMediaStorageManager.buildShareIntent(context, shot)
-                  context.startActivity(Intent.createChooser(shareIntent, "Share Screenshot"))
+                  runCatching {
+                    val shareIntent = DrxMediaStorageManager.buildShareIntent(context, shot)
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Screenshot"))
+                  }.onFailure { err ->
+                    localError =
+                      if (isIndo) "Gagal membagikan screenshot: ${err.message ?: "Error"}"
+                      else "Unable to share screenshot: ${err.message ?: "Error"}"
+                  }
                 }
               ) {
                 Icon(Icons.Default.Share, contentDescription = "Share", tint = drxColors.neonCyan)
@@ -413,17 +465,89 @@ fun ScreenshotScreen(
     }
   }
 
-  // Full-Screen Preview Modal
+  // Full-Screen Preview Modal (supports Pinch & Double-Tap Zoom)
   previewItem?.let { item ->
     DrxCustomModal(
       title = item.displayName,
       onDismiss = { previewItem = null },
     ) {
-      ScreenshotThumbnail(
-        uriString = item.uriString,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 380.dp),
-        fullRes = true,
-      )
+      var zoomScale by remember(item.uriString) { mutableFloatStateOf(1f) }
+      var panX by remember(item.uriString) { mutableFloatStateOf(0f) }
+      var panY by remember(item.uriString) { mutableFloatStateOf(0f) }
+      var boxSize by remember { mutableStateOf(IntSize.Zero) }
+      Box(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .heightIn(min = 200.dp, max = 380.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clipToBounds()
+            .onSizeChanged { boxSize = it }
+            .pointerInput(item.uriString) {
+              detectTapGestures(
+                onDoubleTap = {
+                  if (zoomScale > 1.05f) {
+                    zoomScale = 1f
+                    panX = 0f
+                    panY = 0f
+                  } else {
+                    zoomScale = 2.5f
+                  }
+                }
+              )
+            }
+            .pointerInput(item.uriString) {
+              detectTransformGestures { _, pan, zoom, _ ->
+                val nextScale = (zoomScale * zoom).coerceIn(1f, 4f)
+                zoomScale = nextScale
+                if (nextScale <= 1.02f) {
+                  panX = 0f
+                  panY = 0f
+                } else {
+                  val maxX = ((boxSize.width * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
+                  val maxY = ((boxSize.height * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
+                  panX = (panX + pan.x).coerceIn(-maxX, maxX)
+                  panY = (panY + pan.y).coerceIn(-maxY, maxY)
+                }
+              }
+            }
+            .testTag("screenshot_preview_zoom_box"),
+        contentAlignment = Alignment.Center,
+      ) {
+        ScreenshotThumbnail(
+          uriString = item.uriString,
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .heightIn(min = 200.dp, max = 380.dp)
+              .graphicsLayer(
+                scaleX = zoomScale,
+                scaleY = zoomScale,
+                translationX = panX,
+                translationY = panY,
+              ),
+          fullRes = true,
+        )
+        if (zoomScale > 1.05f) {
+          Surface(
+            onClick = {
+              zoomScale = 1f
+              panX = 0f
+              panY = 0f
+            },
+            shape = RoundedCornerShape(50),
+            color = Color.Black.copy(alpha = 0.68f),
+            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+          ) {
+            Text(
+              text = String.format(java.util.Locale.US, "%.1fx • Reset", zoomScale),
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+        }
+      }
       Spacer(Modifier.height(10.dp))
       Text(
         text = "${item.width}×${item.height} • ${TimeAndSizeFormatters.formatBytesAuto(item.sizeBytes)} • ${item.folderLabel}",
@@ -436,8 +560,14 @@ fun ScreenshotScreen(
           label = if (isIndo) "Bagikan" else "Share",
           icon = Icons.Default.Share,
           onClick = {
-            val shareIntent = DrxMediaStorageManager.buildShareIntent(context, item)
-            context.startActivity(Intent.createChooser(shareIntent, "Share Screenshot"))
+            runCatching {
+              val shareIntent = DrxMediaStorageManager.buildShareIntent(context, item)
+              context.startActivity(Intent.createChooser(shareIntent, "Share Screenshot"))
+            }.onFailure { err ->
+              localError =
+                if (isIndo) "Gagal membagikan screenshot: ${err.message ?: "Error"}"
+                else "Unable to share screenshot: ${err.message ?: "Error"}"
+            }
           },
           modifier = Modifier.weight(1f),
         )
@@ -472,6 +602,7 @@ fun ScreenshotScreen(
         )
         DrxPrimaryButton(
           label = if (isIndo) "Simpan" else "Save",
+          enabled = renameInput.isNotBlank(),
           onClick = {
             if (renameInput.isNotBlank()) {
               diagnosticsViewModel.renameMediaItem(item, renameInput)
@@ -599,13 +730,13 @@ private fun LatestScreenshotPreviewCard(
         label = if (isIndo) "Bagikan" else "Share",
         icon = Icons.Default.Share,
         onClick = onShare,
-        modifier = Modifier.weight(1f).height(42.dp),
+        modifier = Modifier.weight(1f).height(48.dp),
       )
       DrxSecondaryButton(
         label = if (isIndo) "Ubah Nama" else "Rename",
         icon = Icons.Default.DriveFileRenameOutline,
         onClick = onRename,
-        modifier = Modifier.weight(1f).height(42.dp),
+        modifier = Modifier.weight(1f).height(48.dp),
       )
     }
     Spacer(Modifier.height(8.dp))
@@ -614,13 +745,13 @@ private fun LatestScreenshotPreviewCard(
         label = if (isIndo) "Folder" else "Folder",
         icon = Icons.Default.FolderOpen,
         onClick = onOpenFolder,
-        modifier = Modifier.weight(1f).height(42.dp),
+        modifier = Modifier.weight(1f).height(48.dp),
       )
       DrxDangerButton(
         label = if (isIndo) "Hapus" else "Delete",
         icon = Icons.Default.DeleteOutline,
         onClick = onDelete,
-        modifier = Modifier.weight(1f).height(42.dp),
+        modifier = Modifier.weight(1f).height(48.dp),
       )
     }
     Spacer(Modifier.height(8.dp))
@@ -628,7 +759,7 @@ private fun LatestScreenshotPreviewCard(
       label = if (isIndo) "Ambil Lagi" else "Capture Again",
       icon = Icons.Default.Refresh,
       onClick = onCaptureAgain,
-      modifier = Modifier.fillMaxWidth().height(44.dp).testTag("screenshot_capture_again_button"),
+      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("screenshot_capture_again_button"),
     )
   }
 }
@@ -647,10 +778,16 @@ private fun ScreenshotThumbnail(
         withContext(Dispatchers.IO) {
           runCatching {
             val uri = uriString.toUri()
-            val opts =
-              BitmapFactory.Options().apply {
-                inSampleSize = if (fullRes) 1 else 2
-              }
+            val maxDim = if (fullRes) 1440 else 320
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+              BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            var sample = 1
+            while ((bounds.outWidth / sample) > maxDim || (bounds.outHeight / sample) > maxDim) {
+              sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
             context.contentResolver.openInputStream(uri)?.use { stream ->
               BitmapFactory.decodeStream(stream, null, opts)
             }

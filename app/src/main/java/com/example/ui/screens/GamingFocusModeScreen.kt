@@ -28,17 +28,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LanguageMode
 import com.example.i18n.LocalStrings
@@ -62,15 +67,33 @@ fun GamingFocusModeScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val prefs by viewModel.userPrefs.collectAsStateWithLifecycle()
   val focusState by viewModel.focusModeState.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
 
-  val dndPolicyGranted = viewModel.tweaksManager.isDndPolicyGranted()
-  val writeSettingsGranted = viewModel.tweaksManager.canWriteSystemSettings()
+  var dndPolicyGranted by remember { mutableStateOf(viewModel.tweaksManager.isDndPolicyGranted()) }
+  var writeSettingsGranted by remember { mutableStateOf(viewModel.tweaksManager.canWriteSystemSettings()) }
 
   var requestDnd by remember { mutableStateOf(dndPolicyGranted) }
   var selectedTimeoutMs by remember { mutableStateOf<Int?>(300_000) } // 5m default if granted
+
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          val prevDnd = dndPolicyGranted
+          val nowDnd = viewModel.tweaksManager.isDndPolicyGranted()
+          dndPolicyGranted = nowDnd
+          writeSettingsGranted = viewModel.tweaksManager.canWriteSystemSettings()
+          if (!prevDnd && nowDnd) {
+            requestDnd = true
+          }
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   val targetSeconds = (focusState.targetMinutes * 60L).coerceAtLeast(60L)
   val progress = (focusState.elapsedSeconds.toFloat() / targetSeconds.toFloat()).coerceIn(0f, 1f)
@@ -81,9 +104,9 @@ fun GamingFocusModeScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("gaming_focus_screen"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {

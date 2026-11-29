@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -10,26 +11,38 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.GameResourceReport
 import com.example.data.model.LanguageMode
@@ -37,6 +50,7 @@ import com.example.i18n.LocalStrings
 import com.example.system.TimeAndSizeFormatters
 import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxGlassCard
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxStatusPill
@@ -53,6 +67,7 @@ fun GameResourceReportScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
+  val context = LocalContext.current
   val prefs by viewModel.userPrefs.collectAsStateWithLifecycle()
   val games by viewModel.games.collectAsStateWithLifecycle()
   val sessions by viewModel.allSessions.collectAsStateWithLifecycle()
@@ -61,16 +76,29 @@ fun GameResourceReportScreen(
   val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
 
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          viewModel.refreshUsageStats()
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   val reports =
     remember(games, sessions, timelineEvents, sessionReports, telemetry.cpuInfo.isUsageRestricted, isIndo) {
       viewModel.buildGameResourceReports()
     }
 
   var comparePackage by remember { mutableStateOf<String?>(null) }
+  var shareError by remember { mutableStateOf<String?>(null) }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("resource_report_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("resource_report_list"),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -78,7 +106,50 @@ fun GameResourceReportScreen(
         title = strings.resourceReportTitle,
         subtitle = strings.resourceReportSub,
         onBack = onBack,
+        trailing = {
+          if (reports.isNotEmpty()) {
+            IconButton(
+              onClick = {
+                val summary =
+                  buildString {
+                    appendLine("DRX GAME TURBO PRO — Game Resource Report")
+                    reports.forEach { r ->
+                      appendLine(
+                        "- ${r.gameName}: ${r.sessionCount} sessions | ${TimeAndSizeFormatters.formatDurationCompact(r.totalPlaytimeMs, isIndo)} | Est. Battery -${r.estimatedTotalBatteryDrainPercent}% | Peak ${String.format(Locale.US, "%.1f°C", r.peakTempC)}"
+                      )
+                    }
+                  }
+                val share =
+                  Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "DRX Game Resource Report")
+                    putExtra(Intent.EXTRA_TEXT, summary)
+                  }
+                runCatching { context.startActivity(Intent.createChooser(share, strings.resourceReportTitle)) }
+                  .onFailure {
+                    shareError =
+                      if (isIndo) "Gagal membuka menu berbagi laporan." else "Failed to open share chooser."
+                  }
+              },
+              modifier = Modifier.size(48.dp).testTag("resource_report_share_btn"),
+            ) {
+              Icon(Icons.Default.Share, contentDescription = "Share Report", tint = drxColors.neonCyan)
+            }
+          }
+        },
       )
+    }
+
+    shareError?.let { err ->
+      item {
+        DrxNotificationBanner(
+          title = strings.resourceReportTitle,
+          body = err,
+          accentColor = drxColors.alertCrimson,
+          icon = Icons.Default.Share,
+          onDismiss = { shareError = null },
+        )
+      }
     }
 
     item {
@@ -147,21 +218,26 @@ fun GameResourceReportScreen(
         title = "${s1.gameName} — ${if (isIndo) "Perbandingan Sesi" else "Session Compare"}",
         onDismiss = { comparePackage = null },
       ) {
-        Text(
-          text = if (isIndo) "Sesi Terbaru vs Sesi Sebelumnya" else "Latest Session vs Previous Session",
-          style = MaterialTheme.typography.bodySmall,
-          color = drxColors.neonCyan,
-        )
-        Spacer(Modifier.height(10.dp))
-        metrics.forEach { m ->
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(m.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.2f))
-            Text(m.leftValue, style = DrxTypographyTokens.numericReadout, modifier = Modifier.weight(0.9f))
-            Text(m.rightValue, style = DrxTypographyTokens.numericReadout, modifier = Modifier.weight(0.9f))
-            Text(m.deltaText, style = MaterialTheme.typography.labelMedium, color = drxColors.electricBlue)
+        Column(
+          modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+        ) {
+          Text(
+            text = if (isIndo) "Sesi Terbaru vs Sesi Sebelumnya" else "Latest Session vs Previous Session",
+            style = MaterialTheme.typography.bodySmall,
+            color = drxColors.neonCyan,
+          )
+          Spacer(Modifier.height(10.dp))
+          metrics.forEach { m ->
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(m.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.1f))
+              Text(m.leftValue, style = DrxTypographyTokens.numericReadout, modifier = Modifier.weight(0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(m.rightValue, style = DrxTypographyTokens.numericReadout, modifier = Modifier.weight(0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(m.deltaText, style = MaterialTheme.typography.labelMedium, color = drxColors.electricBlue, modifier = Modifier.weight(0.65f), maxLines = 1)
+            }
           }
         }
       }
@@ -249,7 +325,7 @@ private fun ResourceReportCard(
         label = if (isIndo) "Bandingkan 2 Sesi Game Ini" else "Compare 2 Sessions for This Game",
         icon = Icons.AutoMirrored.Filled.CompareArrows,
         onClick = onCompareClick,
-        modifier = Modifier.fillMaxWidth().height(42.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp),
       )
     }
   }

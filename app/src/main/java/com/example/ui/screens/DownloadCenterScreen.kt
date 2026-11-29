@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -30,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -95,8 +97,8 @@ fun DownloadCenterScreen(
     }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("download_center_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("download_center_list"),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -108,11 +110,16 @@ fun DownloadCenterScreen(
     }
 
     actionBanner?.let { msg ->
+      val isErrorBanner =
+        msg.contains("Gagal", ignoreCase = true) ||
+          msg.contains("Failed", ignoreCase = true) ||
+          msg.contains("Unable", ignoreCase = true)
       item {
         DrxNotificationBanner(
           title = "DRX Build Export",
           body = msg,
-          accentColor = drxColors.optimalGreen,
+          accentColor = if (isErrorBanner) drxColors.alertCrimson else drxColors.optimalGreen,
+          icon = if (isErrorBanner) Icons.Default.ErrorOutline else Icons.Default.VerifiedUser,
           onDismiss = { diagnosticsViewModel.clearActionBanner() },
         )
       }
@@ -224,9 +231,19 @@ fun DownloadCenterScreen(
               enabled = currentApk.downloadSupported,
               onClick = {
                 val share = diagnosticsViewModel.buildShareApkIntent()
-                if (share != null) {
+                if (share == null) {
+                  diagnosticsViewModel.postActionBanner(
+                    if (isIndo) "Gagal menyiapkan file APK untuk dibagikan."
+                    else "Unable to prepare APK share intent."
+                  )
+                } else {
                   runCatching {
                     context.startActivity(Intent.createChooser(share, "Share ${BuildDownloadManager.APK_FILE_NAME}"))
+                  }.onFailure {
+                    diagnosticsViewModel.postActionBanner(
+                      if (isIndo) "Gagal membuka dialog bagikan APK."
+                      else "Unable to open APK share chooser."
+                    )
                   }
                 }
               },

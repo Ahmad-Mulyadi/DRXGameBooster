@@ -103,10 +103,10 @@ object GameCompatibilityEngine {
         title = if (isIndo) "Ringkasan Izin Gaming" else "Permissions Summary",
         valueText = "$grantedCount / ${permissionStates.size}",
         status =
-          when {
-            grantedCount == permissionStates.size -> CompatibilityStatus.SUPPORTED
-            grantedCount >= 2 -> CompatibilityStatus.LIMITED
-            else -> CompatibilityStatus.LIMITED
+          if (permissionStates.isNotEmpty() && grantedCount == permissionStates.size) {
+            CompatibilityStatus.SUPPORTED
+          } else {
+            CompatibilityStatus.LIMITED
           },
         detailNote =
           if (isIndo) "Termasuk Usage Access, DND Policy, Write Settings, Audio & Notifikasi."

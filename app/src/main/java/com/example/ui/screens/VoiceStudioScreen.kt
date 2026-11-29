@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,11 +47,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.LanguageMode
 import com.example.data.model.VoicePreset
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
@@ -86,6 +94,8 @@ fun VoiceStudioScreen(
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+  val isIndo = prefs.language == LanguageMode.INDONESIAN
 
   val params by toolsViewModel.voiceParams.collectAsStateWithLifecycle()
   val isMicActive by toolsViewModel.isMicActive.collectAsStateWithLifecycle()
@@ -106,17 +116,36 @@ fun VoiceStudioScreen(
     )
   }
 
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          micPermissionGranted =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+              PackageManager.PERMISSION_GRANTED
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   val micPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
       micPermissionGranted = granted
       if (granted) {
+        toolsViewModel.reportVoiceError(null)
         toolsViewModel.toggleMicCapture()
+      } else {
+        toolsViewModel.reportVoiceError(
+          if (isIndo) "Izin mikrofon ditolak. Aktifkan izin Mikrofon di Setelan untuk merekam."
+          else "Microphone permission denied. Enable Microphone permission in Settings to record."
+        )
       }
     }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("voice_studio_list"),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -208,12 +237,14 @@ fun VoiceStudioScreen(
         Spacer(Modifier.height(4.dp))
         DrxCustomProgressBar(progress = inputLevel, height = 6.dp)
 
-        if (voiceError != null) {
+        voiceError?.let { err ->
           Spacer(Modifier.height(8.dp))
-          Text(
-            text = voiceError!!,
-            style = MaterialTheme.typography.bodySmall,
-            color = drxColors.alertCrimson,
+          DrxNotificationBanner(
+            title = if (isIndo) "Audio & Mikrofon" else "Audio & Microphone",
+            body = err,
+            accentColor = drxColors.alertCrimson,
+            icon = Icons.Default.ErrorOutline,
+            onDismiss = { toolsViewModel.reportVoiceError(null) },
           )
         }
 
@@ -246,6 +277,9 @@ fun VoiceStudioScreen(
                 try {
                   micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 } catch (_: Throwable) {
+                  toolsViewModel.reportVoiceError(
+                    if (isIndo) "Gagal meminta izin mikrofon." else "Unable to launch microphone permission dialog."
+                  )
                 }
               }
             },
@@ -311,7 +345,7 @@ fun VoiceStudioScreen(
               label = sfx.label,
               icon = Icons.Default.PlayArrow,
               onClick = { toolsViewModel.triggerSoundboardSfx(sfx) },
-              modifier = Modifier.height(40.dp).testTag("sfx_${sfx.name.lowercase()}"),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("sfx_${sfx.name.lowercase()}"),
             )
           }
         }

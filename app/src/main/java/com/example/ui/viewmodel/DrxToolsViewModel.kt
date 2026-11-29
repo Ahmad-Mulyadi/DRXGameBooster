@@ -30,6 +30,7 @@ import com.example.system.NetworkDiagnosticsManager
 import com.example.system.VoiceEffectParams
 import com.example.system.VoiceSfxType
 import com.example.system.VoiceStudioEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DrxToolsViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -69,6 +71,9 @@ class DrxToolsViewModel(application: Application) : AndroidViewModel(application
 
   private val _networkStability = MutableStateFlow(NetworkStabilitySummary())
   val networkStability: StateFlow<NetworkStabilitySummary> = _networkStability.asStateFlow()
+
+  private val _networkError = MutableStateFlow<String?>(null)
+  val networkError: StateFlow<String?> = _networkError.asStateFlow()
 
   private var registeredNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -276,16 +281,22 @@ class DrxToolsViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun clearNetworkError() {
+    _networkError.value = null
+  }
+
   // Network Actions
   fun runNetworkDiagnostics(host: String, includeSpeedTest: Boolean, networkType: String) {
     if (_isTestingNetwork.value) return
+    val sanitizedHost = host.trim().ifBlank { "1.1.1.1" }
     viewModelScope.launch {
       _isTestingNetwork.value = true
       _networkTestProgress.value = 0.05f
+      _networkError.value = null
       try {
         val res =
           networkManager.runFullDiagnostics(
-            host = host,
+            host = sanitizedHost,
             probeCount = 10,
             includeSpeedTest = includeSpeedTest,
             networkType = networkType,
@@ -293,18 +304,27 @@ class DrxToolsViewModel(application: Application) : AndroidViewModel(application
             _networkTestProgress.value = p
           }
         _latestNetworkResult.value = res
-        repository.insertNetworkTest(
-          NetworkTestEntity(
-            host = res.host,
-            pingMs = res.pingMs,
-            jitterMs = res.jitterMs,
-            packetLossPercent = res.packetLossPercent,
-            downloadMbps = res.downloadMbps,
-            stabilityScore = res.stabilityScore,
-            networkType = res.networkType,
-          )
-        )
-      } catch (_: Throwable) {
+        if (res.samplesMs.isEmpty()) {
+          _networkError.value =
+            "All TCP probes to ${res.host} timed out (100% loss). Check internet connectivity or host name."
+        }
+        withContext(Dispatchers.IO) {
+          runCatching {
+            repository.insertNetworkTest(
+              NetworkTestEntity(
+                host = res.host,
+                pingMs = res.pingMs,
+                jitterMs = res.jitterMs,
+                packetLossPercent = res.packetLossPercent,
+                downloadMbps = res.downloadMbps,
+                stabilityScore = res.stabilityScore,
+                networkType = res.networkType,
+              )
+            )
+          }
+        }
+      } catch (t: Throwable) {
+        _networkError.value = t.localizedMessage ?: "Network diagnostic probe failed."
       } finally {
         _isTestingNetwork.value = false
       }
@@ -374,6 +394,10 @@ class DrxToolsViewModel(application: Application) : AndroidViewModel(application
 
   fun setLiveMonitor(enabled: Boolean) {
     _liveMonitor.value = enabled
+  }
+
+  fun reportVoiceError(message: String?) {
+    _voiceError.value = message
   }
 
   fun toggleMicCapture() {

@@ -32,14 +32,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.db.GameEntity
 import com.example.data.model.LanguageMode
@@ -67,6 +72,7 @@ fun PreGameCheckScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val prefs by viewModel.userPrefs.collectAsStateWithLifecycle()
   val report by viewModel.preGameCheckReport.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
@@ -75,15 +81,26 @@ fun PreGameCheckScreen(
     viewModel.runPreGameCheck(null)
   }
 
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          viewModel.runPreGameCheck(null)
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   val activeReport = report
 
   LazyColumn(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("pre_game_check_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -96,7 +113,7 @@ fun PreGameCheckScreen(
             label = if (isIndo) "Cek Ulang" else "Re-Check",
             icon = Icons.Default.Refresh,
             onClick = { viewModel.runPreGameCheck(null) },
-            modifier = Modifier.height(42.dp).testTag("pre_game_recheck_button"),
+            modifier = Modifier.height(48.dp).testTag("pre_game_recheck_button"),
           )
         },
       )
@@ -265,7 +282,7 @@ private fun PreGameCheckItemRow(
           DrxSecondaryButton(
             label = if (isIndo) "Buka Pengaturan" else "Inspect / Fix",
             onClick = onActionClick,
-            modifier = Modifier.height(36.dp),
+            modifier = Modifier.height(48.dp),
           )
         }
       }
@@ -344,12 +361,12 @@ fun PreGameCheckModal(
       DrxSecondaryButton(
         label = if (isIndo) "Jangan Tanyakan Lagi" else "Disable Prompt",
         onClick = onDisablePrompt,
-        modifier = Modifier.weight(1f).height(42.dp),
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
       )
       DrxSecondaryButton(
         label = strings.closeLabel,
         onClick = onDismiss,
-        modifier = Modifier.weight(1f).height(42.dp),
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
       )
     }
   }

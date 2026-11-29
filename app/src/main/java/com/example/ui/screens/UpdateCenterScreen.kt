@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -36,8 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -123,9 +128,9 @@ fun UpdateCenterScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("update_center_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -145,6 +150,20 @@ fun UpdateCenterScreen(
           body = evt.message,
           accentColor = if (evt.succeeded) drxColors.optimalGreen else drxColors.neonCyan,
           onDismiss = { updateViewModel.clearInstallEvent() },
+        )
+      }
+    }
+
+    val nonWarningError = uiState.errorMessage?.takeIf { uiState.developerWarningMessage == null }
+    nonWarningError?.let { errText ->
+      item {
+        DrxNotificationBanner(
+          title = if (isIndo) "Status Pembaruan" else "Update Notice",
+          body = errText,
+          accentColor = drxColors.alertCrimson,
+          icon = Icons.Default.Warning,
+          onDismiss = { updateViewModel.clearErrorMessage() },
+          modifier = Modifier.testTag("update_error_banner"),
         )
       }
     }
@@ -528,8 +547,22 @@ fun UpdateCenterScreen(
           label = { Text(if (isIndo) "URL Manifest HTTPS" else "HTTPS Update Manifest URL") },
           placeholder = { Text("https://.../update-manifest.json") },
           singleLine = true,
+          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+          trailingIcon = {
+            if (manifestUrlInput.isNotEmpty()) {
+              IconButton(onClick = { manifestUrlInput = "" }) {
+                Icon(Icons.Default.Close, contentDescription = "Clear")
+              }
+            }
+          },
           shape = RoundedCornerShape(14.dp),
           modifier = Modifier.fillMaxWidth().testTag("update_manifest_url_input"),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+          text = "${if (isIndo) "Sumber aktif" else "Active source"}: ${uiState.manifestSourceLabel}",
+          style = DrxTypographyTokens.caption,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     }
@@ -559,6 +592,15 @@ fun UpdateCenterScreen(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (prefs.updateSkipCount > 0) {
+          Spacer(Modifier.height(10.dp))
+          DrxSecondaryButton(
+            label = if (isIndo) "Reset Penghitung Skip" else "Reset Skip Counter",
+            icon = Icons.Default.Refresh,
+            onClick = { updateViewModel.resetUpdateSkipCounter() },
+            modifier = Modifier.fillMaxWidth().testTag("update_reset_skip_btn"),
+          )
+        }
       }
     }
   }
@@ -716,7 +758,7 @@ fun SmartUpdateOfferModal(
             label = strings.viewChangelogBtn,
             icon = Icons.Default.Update,
             onClick = onViewChangelog,
-            modifier = Modifier.fillMaxWidth().height(42.dp).testTag("smart_update_changelog_btn"),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("smart_update_changelog_btn"),
           )
         }
       }

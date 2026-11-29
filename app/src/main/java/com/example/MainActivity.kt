@@ -27,16 +27,20 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Dashboard
@@ -80,6 +84,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.model.DrxUpdatePipelineState
 import com.example.data.model.LanguageMode
+import com.example.data.model.SessionGuardAlertType
 import com.example.data.model.UpdateOfferPolicyState
 import com.example.i18n.LocalStrings
 import com.example.i18n.stringsFor
@@ -91,6 +96,7 @@ import com.example.ui.screens.CustomizationScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DeviceMonitorScreen
 import com.example.ui.screens.DiagnosticHistoryScreen
+import com.example.ui.screens.DiagnosticReportScreen
 import com.example.ui.screens.DisplayTouchScreen
 import com.example.ui.screens.DownloadCenterScreen
 import com.example.ui.screens.DrxBoostAnimationOverlay
@@ -117,6 +123,7 @@ import com.example.ui.screens.ProfileHubScreen
 import com.example.ui.screens.ProfilesScreen
 import com.example.ui.screens.ScreenRecorderScreen
 import com.example.ui.screens.ScreenshotScreen
+import com.example.ui.screens.SessionGuardScreen
 import com.example.ui.screens.SessionIntelligenceScreen
 import com.example.ui.screens.SessionRecapModal
 import com.example.ui.screens.SessionRecapScreen
@@ -135,10 +142,16 @@ import com.example.ui.screens.UpdateCenterScreen
 import com.example.ui.screens.UpdateLogScreen
 import com.example.ui.screens.UtilitiesScreen
 import com.example.ui.screens.VoiceStudioScreen
+import com.example.ui.theme.DrxAetherBackground
 import com.example.ui.theme.DrxCustomNavigationBar
 import com.example.ui.theme.DrxGameTurboTheme
+import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxLogoBadge
+import com.example.ui.theme.DrxMotionTokens
 import com.example.ui.theme.DrxNavItemUi
+import com.example.ui.theme.DrxPrimaryButton
+import com.example.ui.theme.DrxSecondaryButton
+import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.LocalDrxColors
 import com.example.system.DrxImageUtils
 import com.example.system.UpdateCheckWorker
@@ -288,6 +301,7 @@ fun DrxRootShell(
   val boostStageIndex by mainViewModel.boostStageIndex.collectAsStateWithLifecycle()
   val boostReadyToPlay by mainViewModel.boostReadyToPlay.collectAsStateWithLifecycle()
   val latestSessionRecap by mainViewModel.latestSessionRecap.collectAsStateWithLifecycle()
+  val sessionGuardAlert by mainViewModel.sessionGuardAlert.collectAsStateWithLifecycle()
 
   val customWallpaperBitmap by
     produceState<ImageBitmap?>(initialValue = null, key1 = prefs.customWallpaperPath) {
@@ -364,20 +378,40 @@ fun DrxRootShell(
       )
     }
 
+  val isHighThermalOrRam =
+    telemetry.thermalStatusCode >= 2 ||
+      telemetry.batteryInfo.temperatureC >= 41.0f ||
+      telemetry.memoryInfo.usedPercent >= 85f
+  val isMainTab =
+    currentDest?.route in
+      setOf(
+        MainRoutes.HOME,
+        MainRoutes.GAMES,
+        MainRoutes.TOOLS,
+        ToolRoutes.ACTIVITY_CENTER,
+        MainRoutes.PROFILE,
+      )
+
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val isWideScreen = maxWidth >= 600.dp
 
-    Scaffold(
-      contentWindowInsets =
-        if (isWideScreen) WindowInsets.safeDrawing
-        else WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-      containerColor = MaterialTheme.colorScheme.background,
-      bottomBar = {
-        if (!isWideScreen) {
-          DrxCustomNavigationBar(items = navItemsUi)
-        }
-      },
-    ) { innerPadding ->
+    DrxAetherBackground(
+      animationsEnabled = prefs.animationsEnabled,
+      showParticles = isMainTab,
+      isHighLoad = isHighThermalOrRam,
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      Scaffold(
+        contentWindowInsets =
+          if (isWideScreen) WindowInsets.safeDrawing
+          else WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+        containerColor = Color.Transparent,
+        bottomBar = {
+          if (!isWideScreen) {
+            DrxCustomNavigationBar(items = navItemsUi)
+          }
+        },
+      ) { innerPadding ->
       Row(
         modifier = Modifier.fillMaxSize().padding(innerPadding),
       ) {
@@ -503,7 +537,14 @@ fun DrxRootShell(
               )
             }
             composable(MainRoutes.TOOLS) {
-              ToolsHubScreen(onNavigateTool = { route -> navController.navigate(route) })
+              val recorderState by com.example.system.ScreenRecorderStateHolder.state.collectAsStateWithLifecycle()
+              ToolsHubScreen(
+                onNavigateTool = { route -> navController.navigate(route) },
+                prefs = prefs,
+                isRecording = recorderState.isRecording,
+                isMonitoringActive = isMonitoringActive,
+                unreadNotifsCount = unreadGameNotifsCount,
+              )
             }
             composable(MainRoutes.PROFILE) {
               ProfileHubScreen(
@@ -529,6 +570,13 @@ fun DrxRootShell(
                 onOpenCustomization = { navController.navigate(MainRoutes.CUSTOMIZATION) },
                 onOpenGameNotifications = { navController.navigate(ToolRoutes.GAME_NOTIFICATIONS) },
                 onOpenUpdateCenter = { navController.navigate(ToolRoutes.UPDATE_CENTER) },
+                isMonitoringActive = isMonitoringActive,
+                onToggleMonitoring = { mainViewModel.setDeviceMonitoringActive(it) },
+                onOpenDeviceMonitor = { navController.navigate(ToolRoutes.MONITOR) },
+                onOpenCaptureStudio = { navController.navigate(ToolRoutes.SCREENSHOT) },
+                onOpenProRecorder = { navController.navigate(ToolRoutes.SCREEN_RECORDER) },
+                onOpenStorageInspector = { navController.navigate(ToolRoutes.STORAGE_INSPECTOR) },
+                onOpenMediaGallery = { navController.navigate(ToolRoutes.MEDIA_GALLERY) },
                 onBack = { navController.popBackStack() },
               )
             }
@@ -666,6 +714,7 @@ fun DrxRootShell(
                 onOpenGameStats = { pkg -> navController.navigate(MainRoutes.gameDetailStatsRoute(pkg)) },
                 onGrantUsageAccess = { mainViewModel.tweaksManager.openUsageAccessSettings() },
                 onClearHistory = { mainViewModel.clearHistory() },
+                onRefreshStats = { mainViewModel.refreshSystemStates() },
               )
             }
             composable(ToolRoutes.LAG_DETECTIVE) {
@@ -756,6 +805,7 @@ fun DrxRootShell(
                 globalStats = globalStats,
                 onNavigateRoute = { route -> navController.navigate(route) },
                 onOpenGameStats = { pkg -> navController.navigate(MainRoutes.gameDetailStatsRoute(pkg)) },
+                recentSessions = allSessions,
                 onBack = if (canPopActivity) { { navController.popBackStack() } } else null,
               )
             }
@@ -867,9 +917,23 @@ fun DrxRootShell(
                 onBack = { navController.popBackStack() },
               )
             }
+            composable(ToolRoutes.SESSION_GUARD) {
+              SessionGuardScreen(
+                viewModel = mainViewModel,
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ToolRoutes.DIAGNOSTIC_REPORT) {
+              DiagnosticReportScreen(
+                diagnosticsViewModel = diagnosticsViewModel,
+                games = games,
+                onBack = { navController.popBackStack() },
+              )
+            }
           }
         }
       }
+    }
     }
 
     // DRX Cinematic Logo Intro Overlay (6 scenes, skippable, respects Reduced Motion & Low-RAM)
@@ -987,6 +1051,71 @@ fun DrxRootShell(
         onOpenGallery = { navController.navigate(ToolRoutes.MEDIA_GALLERY) },
         onDismiss = { mainViewModel.dismissSessionRecap() },
       )
+    }
+
+    val guardAlert = sessionGuardAlert
+    AnimatedVisibility(
+      visible = !showIntro && activeLaunchState == null && !boostAnimVisible && guardAlert != null,
+      enter = fadeIn(tween(180)),
+      exit = fadeOut(tween(180)),
+      modifier = Modifier.align(Alignment.TopCenter),
+    ) {
+      if (guardAlert != null) {
+        val alertColor = if (guardAlert.isCritical) drxColors.alertCrimson else drxColors.warningAmber
+        val isIndo = prefs.language == LanguageMode.INDONESIAN
+        DrxGlassCard(
+          accentColor = alertColor,
+          highlighted = true,
+          cornerRadius = 20.dp,
+          onClick = { navController.navigate(ToolRoutes.SESSION_GUARD) { launchSingleTop = true } },
+          modifier =
+            Modifier
+              .statusBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 10.dp)
+              .widthIn(max = 560.dp)
+              .fillMaxWidth()
+              .testTag("session_guard_alert_banner"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+              Icon(Icons.Default.Shield, contentDescription = null, tint = alertColor)
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = guardAlert.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = alertColor,
+              )
+            }
+            DrxStatusPill(text = guardAlert.metricText, color = alertColor)
+          }
+          Spacer(Modifier.height(4.dp))
+          Text(
+            text = guardAlert.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Spacer(Modifier.height(10.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            if (guardAlert.type == SessionGuardAlertType.BREAK_REMINDER) {
+              DrxSecondaryButton(
+                label = if (isIndo) "Tunda 15m" else "Snooze 15m",
+                onClick = { mainViewModel.snoozeSessionGuardBreak(15) },
+                modifier = Modifier.weight(1f).height(40.dp),
+              )
+            }
+            DrxPrimaryButton(
+              label = if (isIndo) "Tutup" else "Dismiss",
+              accentColor = alertColor,
+              onClick = { mainViewModel.dismissSessionGuardAlert() },
+              modifier = Modifier.weight(1f).height(40.dp),
+            )
+          }
+        }
+      }
     }
   }
 }

@@ -44,6 +44,9 @@ import com.example.data.model.PreGameCheckReport
 import com.example.data.model.ProfileConfig
 import com.example.data.model.QuickOverlayProfile
 import com.example.data.model.SessionComparisonMetric
+import com.example.data.model.SessionGuardAlert
+import com.example.data.model.SessionGuardAlertType
+import com.example.data.model.SessionGuardStatus
 import com.example.data.model.SessionIntelligenceSummary
 import com.example.data.model.SessionRecapSummary
 import com.example.data.model.SessionTimelineEventType
@@ -62,6 +65,7 @@ import com.example.system.GamingFocusModeController
 import com.example.system.GamingFocusUiState
 import com.example.system.PreGameCheckEngine
 import com.example.system.ScreenRecorderStateHolder
+import com.example.system.SessionGuardEvaluator
 import com.example.system.SessionIntelligenceEngine
 import com.example.system.SmartStorageInspectorEngine
 import com.example.system.SystemTweaksManager
@@ -77,6 +81,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -84,9 +89,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private data class PendingLaunchContext(
+  val game: GameEntity,
+  val gameProfile: GamingProfile,
+  val automation: GameProfileAutomationEntity?,
+  val config: ProfileConfig,
+  val activityRef: WeakReference<Activity?>,
+)
 
 data class ActiveGameSession(
   val packageName: String,
@@ -104,6 +118,7 @@ data class TelemetryHistory(
   val batterySamples: List<Float> = emptyList(),
   val tempSamples: List<Float> = emptyList(),
   val networkQualitySamples: List<Float> = emptyList(),
+  val fpsSamples: List<Float> = emptyList(),
 )
 
 class DrxMainViewModel(application: Application) : AndroidViewModel(application) {
@@ -240,7 +255,13 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   private val _latestSessionRecap = MutableStateFlow<SessionRecapSummary?>(null)
   val latestSessionRecap: StateFlow<SessionRecapSummary?> = _latestSessionRecap.asStateFlow()
 
+  private val _sessionGuardAlert = MutableStateFlow<SessionGuardAlert?>(null)
+  val sessionGuardAlert: StateFlow<SessionGuardAlert?> = _sessionGuardAlert.asStateFlow()
+
   private var focusTimerJob: Job? = null
+  private var launchPrepJob: Job? = null
+  private var launchCommitJob: Job? = null
+  @Volatile private var pendingLaunchContext: PendingLaunchContext? = null
   @Volatile private var lastTimelineTempC: Float = 0f
   @Volatile private var lastTimelineBatteryPct: Int = -1
   @Volatile private var lastTimelineNetStatus: String = ""
@@ -249,6 +270,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   @Volatile private var lastTimelineFpsDropAtMs: Long = 0L
   @Volatile private var wasRecordingActive: Boolean = false
   @Volatile private var lastAutoAppliedForegroundPkg: String? = null
+  private val dismissedSessionGuardTypes = mutableSetOf<SessionGuardAlertType>()
+  @Volatile private var sessionGuardBreakSnoozeUntilMs: Long = 0L
+  @Volatile private var lastEvaluatedGuardSessionId: String? = null
 
   val devicePerformanceState: StateFlow<DevicePerformanceState> =
     combine(_isDeviceMonitoringActive, _telemetry, _activeSession) { monActive, snap, session ->
@@ -332,12 +356,50 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   init {
     telemetryMonitor.startFpsMonitoring()
+    observePersistedMonitoringState()
     startTelemetryLoop()
     observeRecorderTimelineEvents()
     scanInstalledGames(autoSeed = true)
     refreshUsageStats()
     refreshFloatingShortcuts()
     syncAnnouncementSchedule(forceReschedule = false)
+    syncPersistentFloatingOverlayOnStartup()
+  }
+
+  private fun observePersistedMonitoringState() {
+    viewModelScope.launch {
+      try {
+        prefs.prefsFlow
+          .map { it.deviceMonitoringActive }
+          .distinctUntilChanged()
+          .collect { active ->
+            _isDeviceMonitoringActive.value = active
+            if (active) {
+              telemetryMonitor.startFpsMonitoring()
+            } else {
+              telemetryMonitor.stopFpsMonitoring()
+            }
+          }
+      } catch (_: Throwable) {
+      }
+    }
+  }
+
+  private fun syncPersistentFloatingOverlayOnStartup() {
+    viewModelScope.launch {
+      try {
+        val p = prefs.prefsFlow.first()
+        if (
+          p.floatingSidebarEnabled &&
+          !p.floatingAutoCloseOnExit &&
+          tweaksManager.canDrawOverlays() &&
+          !FloatingSidebarService.isRunning
+        ) {
+          setFloatingSidebar(true)
+        }
+      } catch (_: Throwable) {
+      }
+    }
   }
 
   private fun observeRecorderTimelineEvents() {
@@ -409,6 +471,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
               networkQualitySamples =
                 (prevHist.networkQualitySamples + (snap.networkSnapshot.qualityLevel * 25f))
                   .takeLast(20),
+              fpsSamples = (prevHist.fpsSamples + snap.uiFps.sanitizeFinite(60f)).takeLast(20),
             )
 
           val currentSession = _activeSession.value
@@ -547,6 +610,13 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
             }
           }
 
+          refreshSessionGuardEvaluation(
+            snap = snap,
+            currentSession = _activeSession.value,
+            currentPrefs = userPrefs.value,
+            nowMs = nowMs,
+          )
+
           // Foreground game automation trigger when Usage Access is granted
           if (tweaksManager.hasUsageStatsPermission()) {
             val fgPkg = tweaksManager.detectRecentForegroundPackage(lookbackMs = 5_000L)
@@ -624,6 +694,10 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     } else {
       telemetryMonitor.stopFpsMonitoring()
     }
+    viewModelScope.launch {
+      prefs.setDeviceMonitoringActive(active)
+      notifyFloatingStyleChanged()
+    }
   }
 
   fun scanInstalledGames(autoSeed: Boolean = false) {
@@ -695,31 +769,47 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
    * User taps PLAY -> Cinematic DRX animation + real Android session prep -> Launches target game.
    */
   fun startGameLaunch(game: GameEntity, activity: Activity?) {
+    launchPrepJob?.cancel()
+    launchCommitJob?.cancel()
+    pendingLaunchContext = null
+
+    if (_activeSession.value != null) {
+      stopAndSaveActiveSession()
+    }
+
     val currentPrefs = userPrefs.value
     if (!currentPrefs.launchAnimationEnabled) {
-      viewModelScope.launch {
-        prepareGameSession(game, activity)
-        executeActualGameLaunch(game)
-      }
+      val prep = viewModelScope.launch { prepareGameSession(game, activity) }
+      launchPrepJob = prep
+      launchCommitJob =
+        viewModelScope.launch {
+          prep.join()
+          executeActualGameLaunch(game)
+        }
       return
     }
 
     _launchState.value = GameLaunchState.Launching(game = game, prepProgress = 0.1f, prepStageIndex = 0)
-    viewModelScope.launch {
-      _launchState.value = GameLaunchState.Launching(game, prepProgress = 0.35f, prepStageIndex = 1)
-      prepareGameSession(game, activity)
-      _launchState.value = GameLaunchState.Launching(game, prepProgress = 0.85f, prepStageIndex = 2)
-      delay(150L)
-      val cur = _launchState.value
-      if (cur is GameLaunchState.Launching && cur.game.packageName == game.packageName) {
-        _launchState.value = cur.copy(prepProgress = 1.0f, prepStageIndex = 3)
+    launchPrepJob =
+      viewModelScope.launch {
+        _launchState.value = GameLaunchState.Launching(game, prepProgress = 0.35f, prepStageIndex = 1)
+        prepareGameSession(game, activity)
+        val mid = _launchState.value
+        if (mid is GameLaunchState.Launching && mid.game.packageName == game.packageName) {
+          _launchState.value = mid.copy(prepProgress = 0.85f, prepStageIndex = 2)
+        }
+        delay(150L)
+        val cur = _launchState.value
+        if (cur is GameLaunchState.Launching && cur.game.packageName == game.packageName) {
+          _launchState.value = cur.copy(prepProgress = 1.0f, prepStageIndex = 3)
+        }
       }
-    }
   }
 
   private suspend fun prepareGameSession(game: GameEntity, activity: Activity?) {
     val currentPrefs = userPrefs.value
-    val automation = repository.getGameProfileAutomation(game.packageName)
+    val automation =
+      withContext(Dispatchers.IO) { repository.getGameProfileAutomation(game.packageName) }
     val autoProfile =
       if (automation != null && automation.enabled) {
         GamingProfile.entries.find { it.id == automation.gamingProfileId }
@@ -729,8 +819,33 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     val config = currentPrefs.resolveProfileConfig(gameProfile)
     val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
 
+    withContext(Dispatchers.IO) { SmartStorageInspectorEngine.clearDrxCache(appContext) }
     tweaksManager.performSmartBoost(telemetryMonitor, config, activity, isIndo)
     prefs.recordBoost(System.currentTimeMillis())
+
+    pendingLaunchContext =
+      PendingLaunchContext(
+        game = game,
+        gameProfile = gameProfile,
+        automation = automation,
+        config = config,
+        activityRef = WeakReference(activity),
+      )
+  }
+
+  private suspend fun commitLaunchedSession(game: GameEntity) {
+    val prepared = pendingLaunchContext?.takeIf { it.game.packageName == game.packageName }
+    pendingLaunchContext = null
+
+    val currentPrefs = userPrefs.value
+    val gameProfile =
+      prepared?.gameProfile
+        ?: GamingProfile.entries.find { it.id == game.profileName }
+        ?: currentPrefs.activeProfile
+    val config = prepared?.config ?: currentPrefs.resolveProfileConfig(gameProfile)
+    val automation = prepared?.automation
+    val activity = prepared?.activityRef?.get()
+    val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
 
     if (automation != null && automation.enabled) {
       applyGameProfileAutomation(automation, activity)
@@ -754,6 +869,10 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     lastTimelineMemoryWarnAtMs = 0L
     lastTimelineFpsDropAtMs = 0L
 
+    dismissedSessionGuardTypes.clear()
+    sessionGuardBreakSnoozeUntilMs = 0L
+    lastEvaluatedGuardSessionId = sessionId
+
     _activeSession.value =
       ActiveGameSession(
         packageName = game.packageName,
@@ -764,6 +883,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
         peakTempC = safeTemp,
         sessionId = sessionId,
       )
+    _sessionGuardAlert.value = null
 
     withContext(Dispatchers.IO) {
       runCatching {
@@ -808,15 +928,25 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun completePendingLaunch() {
+    if (launchCommitJob?.isActive == true) return
     val state = _launchState.value as? GameLaunchState.Launching ?: return
-    executeActualGameLaunch(state.game)
+    launchCommitJob =
+      viewModelScope.launch {
+        launchPrepJob?.join()
+        val latest = _launchState.value as? GameLaunchState.Launching ?: return@launch
+        if (latest.game.packageName == state.game.packageName) {
+          executeActualGameLaunch(latest.game)
+        }
+      }
   }
 
-  private fun executeActualGameLaunch(game: GameEntity) {
+  private suspend fun executeActualGameLaunch(game: GameEntity) {
     val launched = tweaksManager.launchApp(game.packageName)
     if (launched) {
+      commitLaunchedSession(game)
       _launchState.value = null
     } else {
+      pendingLaunchContext = null
       val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
       val msg =
         if (isIndo) {
@@ -829,12 +959,19 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun dismissLaunchError() {
+    launchPrepJob?.cancel()
+    launchCommitJob?.cancel()
+    pendingLaunchContext = null
     _launchState.value = null
   }
 
   fun stopAndSaveActiveSession() {
     val active = _activeSession.value ?: return
     _activeSession.value = null
+    _sessionGuardAlert.value = null
+    dismissedSessionGuardTypes.clear()
+    sessionGuardBreakSnoozeUntilMs = 0L
+    lastEvaluatedGuardSessionId = null
     val endedAt = System.currentTimeMillis()
     val durationMs = (endedAt - active.startedAtMs).coerceAtLeast(1000L)
     val snap = _telemetry.value
@@ -1056,6 +1193,10 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   fun dismissBoostAnimation() {
     _boostAnimationVisible.value = false
+  }
+
+  fun setGamingModeActive(active: Boolean) {
+    viewModelScope.launch { prefs.setGamingModeActive(active) }
   }
 
   fun dismissBoostReport() {
@@ -1517,6 +1658,105 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  private fun refreshSessionGuardEvaluation(
+    snap: SystemTelemetry,
+    currentSession: ActiveGameSession?,
+    currentPrefs: DrxUserPrefs,
+    nowMs: Long,
+  ) {
+    if (currentSession == null) {
+      if (lastEvaluatedGuardSessionId != null) {
+        dismissedSessionGuardTypes.clear()
+        sessionGuardBreakSnoozeUntilMs = 0L
+        lastEvaluatedGuardSessionId = null
+      }
+      _sessionGuardAlert.value = null
+      return
+    }
+    if (lastEvaluatedGuardSessionId != currentSession.sessionId) {
+      dismissedSessionGuardTypes.clear()
+      sessionGuardBreakSnoozeUntilMs = 0L
+      lastEvaluatedGuardSessionId = currentSession.sessionId
+    }
+    val status =
+      SessionGuardEvaluator.evaluate(
+        activeSession = currentSession,
+        telemetry = snap,
+        prefs = currentPrefs,
+        nowMs = nowMs,
+        dismissedTypes = dismissedSessionGuardTypes.toSet(),
+        breakSnoozedUntilMs = sessionGuardBreakSnoozeUntilMs,
+        isIndo = currentPrefs.language == LanguageMode.INDONESIAN,
+      )
+    _sessionGuardAlert.value = status.activeAlert
+  }
+
+  fun computeSessionGuardStatus(
+    nowMs: Long = System.currentTimeMillis(),
+  ): SessionGuardStatus {
+    val currentPrefs = userPrefs.value
+    return SessionGuardEvaluator.evaluate(
+      activeSession = _activeSession.value,
+      telemetry = _telemetry.value,
+      prefs = currentPrefs,
+      nowMs = nowMs,
+      dismissedTypes = dismissedSessionGuardTypes.toSet(),
+      breakSnoozedUntilMs = sessionGuardBreakSnoozeUntilMs,
+      isIndo = currentPrefs.language == LanguageMode.INDONESIAN,
+    )
+  }
+
+  fun dismissSessionGuardAlert() {
+    val current = _sessionGuardAlert.value ?: return
+    dismissedSessionGuardTypes.add(current.type)
+    refreshSessionGuardEvaluation(
+      snap = _telemetry.value,
+      currentSession = _activeSession.value,
+      currentPrefs = userPrefs.value,
+      nowMs = System.currentTimeMillis(),
+    )
+  }
+
+  fun snoozeSessionGuardBreak(minutes: Int = 15) {
+    val snoozeMs = minutes.coerceIn(5, 60) * 60_000L
+    sessionGuardBreakSnoozeUntilMs = System.currentTimeMillis() + snoozeMs
+    refreshSessionGuardEvaluation(
+      snap = _telemetry.value,
+      currentSession = _activeSession.value,
+      currentPrefs = userPrefs.value,
+      nowMs = System.currentTimeMillis(),
+    )
+  }
+
+  fun updateSessionGuardConfig(
+    enabled: Boolean? = null,
+    breakEnabled: Boolean? = null,
+    breakMinutes: Int? = null,
+    batteryEnabled: Boolean? = null,
+    batteryLowPct: Int? = null,
+    thermalEnabled: Boolean? = null,
+    thermalC: Float? = null,
+  ) {
+    viewModelScope.launch {
+      prefs.setSessionGuardConfig(
+        enabled = enabled,
+        breakEnabled = breakEnabled,
+        breakMinutes = breakMinutes,
+        batteryEnabled = batteryEnabled,
+        batteryLowPct = batteryLowPct,
+        thermalEnabled = thermalEnabled,
+        thermalC = thermalC,
+      )
+      val updated = prefs.prefsFlow.first()
+      refreshSessionGuardEvaluation(
+        snap = _telemetry.value,
+        currentSession = _activeSession.value,
+        currentPrefs = updated,
+        nowMs = System.currentTimeMillis(),
+      )
+    }
+  }
+
   fun setLaunchAnimationEnabled(enabled: Boolean) {
     viewModelScope.launch { prefs.setLaunchAnimationEnabled(enabled) }
   }
@@ -1638,31 +1878,37 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch { prefs.toggleAnnouncementCategory(categoryId) }
   }
 
-  fun sendPreviewAnnouncement() {
+  fun sendPreviewAnnouncement(onResult: (Boolean) -> Unit = {}) {
     viewModelScope.launch(Dispatchers.IO) {
-      try {
-        val current = prefs.prefsFlow.first()
-        val picked =
-          AnnouncementSchedulePlanner.pickNonDuplicateMessage(
-            enabledCategoryIds = current.enabledAnnouncementCategories,
-            recentIds = current.recentAnnouncementIds,
-            lastCategoryId = current.lastAnnouncementCategoryId,
-          )
-        val posted = AnnouncementNotifier.postNotification(appContext, picked, current)
-        if (posted) {
-          prefs.recordSentAnnouncement(picked.id, picked.category.id)
-          repository.insertAnnouncement(
-            AnnouncementHistoryEntity(
-              messageId = picked.id,
-              categoryId = picked.category.id,
-              title = picked.category.notificationTitle,
-              body = picked.body,
-              targetRoute = picked.targetRoute,
-              deliveredAt = System.currentTimeMillis(),
+      val posted =
+        try {
+          val current = prefs.prefsFlow.first()
+          val picked =
+            AnnouncementSchedulePlanner.pickNonDuplicateMessage(
+              enabledCategoryIds = current.enabledAnnouncementCategories,
+              recentIds = current.recentAnnouncementIds,
+              lastCategoryId = current.lastAnnouncementCategoryId,
             )
-          )
+          val ok = AnnouncementNotifier.postNotification(appContext, picked, current)
+          if (ok) {
+            prefs.recordSentAnnouncement(picked.id, picked.category.id)
+            repository.insertAnnouncement(
+              AnnouncementHistoryEntity(
+                messageId = picked.id,
+                categoryId = picked.category.id,
+                title = picked.category.notificationTitle,
+                body = picked.body,
+                targetRoute = picked.targetRoute,
+                deliveredAt = System.currentTimeMillis(),
+              )
+            )
+          }
+          ok
+        } catch (_: Throwable) {
+          false
         }
-      } catch (_: Throwable) {
+      withContext(Dispatchers.Main) {
+        onResult(posted)
       }
     }
   }
@@ -1685,18 +1931,27 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch { prefs.setCustomAccentArgb(argb) }
   }
 
-  fun updateCustomWallpaperFromUri(uri: Uri) {
+  fun updateCustomWallpaperFromUri(uri: Uri, onResult: (Boolean) -> Unit = {}) {
     viewModelScope.launch(Dispatchers.IO) {
-      try {
-        appContext.filesDir.listFiles { f -> f.name.startsWith("drx_wallpaper_") }?.forEach { it.delete() }
-        val target = File(appContext.filesDir, "drx_wallpaper_${System.currentTimeMillis()}.bin")
-        appContext.contentResolver.openInputStream(uri)?.use { input ->
-          target.outputStream().use { output -> input.copyTo(output) }
+      val saved =
+        try {
+          appContext.filesDir.listFiles { f -> f.name.startsWith("drx_wallpaper_") }?.forEach { it.delete() }
+          val target = File(appContext.filesDir, "drx_wallpaper_${System.currentTimeMillis()}.bin")
+          appContext.contentResolver.openInputStream(uri)?.use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+          }
+          if (target.exists() && target.length() > 0L) {
+            prefs.setCustomWallpaperPath(target.absolutePath)
+            true
+          } else {
+            target.delete()
+            false
+          }
+        } catch (_: Throwable) {
+          false
         }
-        if (target.exists() && target.length() > 0L) {
-          prefs.setCustomWallpaperPath(target.absolutePath)
-        }
-      } catch (_: Throwable) {
+      withContext(Dispatchers.Main) {
+        onResult(saved)
       }
     }
   }

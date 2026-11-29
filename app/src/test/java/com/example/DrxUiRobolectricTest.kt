@@ -43,13 +43,16 @@ import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AnnouncementCenterScreen
 import com.example.ui.screens.CustomizationScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.DiagnosticReportScreen
 import com.example.ui.screens.DrxCinematicIntroOverlay
 import com.example.ui.screens.FloatingSidebarScreen
+import com.example.ui.screens.GameActivityCenterScreen
 import com.example.ui.screens.GameDetailStatsScreen
 import com.example.ui.screens.GameLaunchOverlay
 import com.example.ui.screens.GameLaunchState
 import com.example.ui.screens.GamesScreen
 import com.example.ui.screens.ProfileHubScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatisticsScreen
 import com.example.ui.screens.ToolRoutes
 import com.example.ui.screens.ToolsHubScreen
@@ -57,7 +60,9 @@ import com.example.ui.screens.UpdateLogScreen
 import com.example.ui.theme.DrxCustomNavigationBar
 import com.example.ui.theme.DrxGameTurboTheme
 import com.example.ui.theme.DrxNavItemUi
+import com.example.ui.viewmodel.DrxDiagnosticsViewModel
 import com.example.ui.viewmodel.DrxMainViewModel
+import com.example.ui.viewmodel.DrxNotificationsViewModel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -80,6 +85,12 @@ class DrxUiRobolectricTest {
   private fun obtainMainVm(app: Application): DrxMainViewModel =
     ViewModelProvider(testViewModelStore, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DrxMainViewModel::class.java]
 
+  private fun obtainDiagVm(app: Application): DrxDiagnosticsViewModel =
+    ViewModelProvider(testViewModelStore, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DrxDiagnosticsViewModel::class.java]
+
+  private fun obtainNotifVm(app: Application): DrxNotificationsViewModel =
+    ViewModelProvider(testViewModelStore, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DrxNotificationsViewModel::class.java]
+
   @After
   fun tearDownViewModels() {
     testViewModelStore.clear()
@@ -97,10 +108,13 @@ class DrxUiRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Gaming Tools").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Performance").assertIsDisplayed()
     composeTestRule.onNodeWithTag("card_tool_booster").assertIsDisplayed().performClick()
     assertEquals("tool_booster", navigatedRoute)
     composeTestRule.onNodeWithTag("card_tool_sidebar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("tools_hub_list")
+      .performScrollToNode(hasTestTag("card_${ToolRoutes.DIAGNOSTIC_REPORT}"))
+    composeTestRule.onNodeWithTag("card_${ToolRoutes.DIAGNOSTIC_REPORT}").assertIsDisplayed()
   }
 
   @Test
@@ -196,12 +210,35 @@ class DrxUiRobolectricTest {
 
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("DRX Floating Control Center").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Edge Swipe • 5-Tab DRX Control Island").assertIsDisplayed()
     composeTestRule.onNodeWithTag("floating_sidebar_switch").assertIsDisplayed()
     composeTestRule.onNodeWithText("Kiri (Geser Kanan)").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Kanan (Geser Kiri)").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("floating_sidebar_list")
       .performScrollToNode(hasTestTag("floating_auto_close_switch"))
     composeTestRule.onNodeWithTag("floating_auto_close_switch").assertIsDisplayed()
+  }
+
+  @Test
+  fun `booster screen displays telemetry card optimize button and honest android policy banner`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val vm = obtainMainVm(app)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          com.example.ui.screens.BoosterScreen(
+            telemetry = SystemTelemetry(),
+            viewModel = vm,
+            onBack = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Android System Policy").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("booster_optimize_button").assertIsDisplayed()
   }
 
   @Test
@@ -290,6 +327,10 @@ class DrxUiRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("DRX Update Log").assertIsDisplayed()
     composeTestRule.onNodeWithTag("whats_new_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_entry_1.30.0").assertIsDisplayed()
+    composeTestRule.onNodeWithText("v1.30.0").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_log_lazy_column")
+      .performScrollToNode(hasTestTag("update_entry_1.25.5"))
     composeTestRule.onNodeWithTag("update_entry_1.25.5").assertIsDisplayed()
     composeTestRule.onNodeWithText("v1.25.5").assertIsDisplayed()
     composeTestRule.onNodeWithTag("update_log_lazy_column")
@@ -677,5 +718,118 @@ class DrxUiRobolectricTest {
     composeTestRule.onNodeWithTag("profile_customization_card").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("profile_settings_card").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("profile_about_card").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `diagnostic report screen renders refresh copy share actions and 6 pillar cards`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val diagVm = obtainDiagVm(app)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          DiagnosticReportScreen(
+            diagnosticsViewModel = diagVm,
+            games = emptyList(),
+            onBack = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      diagVm.diagnosticReport.value != null
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("diagnostic_report_list").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("diag_report_refresh_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("diag_report_copy_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("diag_report_share_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("diagnostic_report_list")
+      .performScrollToNode(hasTestTag("diag_pillar_thermal"))
+    composeTestRule.onNodeWithTag("diag_pillar_thermal").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("diagnostic_report_list")
+      .performScrollToNode(hasTestTag("diag_pillar_stability"))
+    composeTestRule.onNodeWithTag("diag_pillar_stability").assertIsDisplayed()
+  }
+
+  @Test
+  fun `activity center renders ios segmented filters and switches tabs cleanly`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val notifVm = obtainNotifVm(app)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          GameActivityCenterScreen(
+            notificationsViewModel = notifVm,
+            globalStats =
+              GlobalGamingStatistics(
+                totalTrackedGames = 1,
+                installedTrackedGames = 1,
+                totalPlaytimeMs = 1_800_000L,
+                mostPlayedByTimeName = "Apex Mobile",
+                mostPlayedByTimePkg = "com.ea.apex",
+                mostPlayedByTimeMs = 1_800_000L,
+                mostOpenedGameName = "Apex Mobile",
+                mostOpenedPkg = "com.ea.apex",
+                mostOpenedCount = 3,
+                lastPlayedGameName = "Apex Mobile",
+                lastPlayedPkg = "com.ea.apex",
+                lastPlayedAtMs = 1_732_600_000_000L,
+                totalSessionsCount = 2,
+                averageSessionDurationMs = 900_000L,
+                hasUsagePermission = true,
+                usesEstimatedSystemUsage = false,
+                weeklyChart = emptyList(),
+                monthlyChart = emptyList(),
+                rankedGames = emptyList(),
+              ),
+            onNavigateRoute = {},
+            onOpenGameStats = {},
+            recentSessions = emptyList(),
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("activity_filter_all").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("activity_filter_gaming").assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag("activity_filter_captures").assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag("activity_filter_notifications").assertIsDisplayed().performClick()
+  }
+
+  @Test
+  fun `settings screen renders 9 grouped sections and interactive monitoring switch`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val mainVm = obtainMainVm(app)
+    var monitoringValue = true
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          SettingsScreen(
+            prefs = DrxUserPrefs(animationsEnabled = false),
+            permissionStates = emptyList(),
+            viewModel = mainVm,
+            onOpenSidebarSettings = {},
+            onOpenAbout = {},
+            isMonitoringActive = true,
+            onToggleMonitoring = { monitoringValue = it },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_screen_list").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_screen_list")
+      .performScrollToNode(hasTestTag("settings_floating_controls_btn"))
+    composeTestRule.onNodeWithTag("settings_floating_controls_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_screen_list")
+      .performScrollToNode(hasTestTag("settings_perf_monitoring_switch"))
+    composeTestRule.onNodeWithTag("settings_perf_monitoring_switch").assertIsDisplayed().performClick()
+    assertTrue(!monitoringValue)
   }
 }

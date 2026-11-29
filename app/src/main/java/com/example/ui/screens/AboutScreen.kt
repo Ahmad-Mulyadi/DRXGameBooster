@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
@@ -49,6 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,11 +75,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.model.DrxUpdateCatalog
+import com.example.data.model.LanguageMode
 import com.example.data.prefs.DrxUserPrefs
 import com.example.data.remote.SocialLinks
 import com.example.data.remote.SocialStatsState
 import com.example.i18n.LocalStrings
 import com.example.ui.theme.DrxHairlineDivider
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSectionHeader
 import com.example.ui.theme.DrxStatusPill
@@ -102,9 +106,11 @@ fun AboutScreen(
   val drxColors = LocalDrxColors.current
   val context = LocalContext.current
   val socialStats by viewModel.socialStats.collectAsStateWithLifecycle()
+  val isIndo = prefs.language == LanguageMode.INDONESIAN
 
   var activeModal by remember { mutableStateOf<AboutModalType?>(null) }
   var visibleStage by remember { mutableStateOf(false) }
+  var aboutBanner by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
   LaunchedEffect(Unit) {
     visibleStage = true
@@ -115,17 +121,31 @@ fun AboutScreen(
 
   val copyText: (String) -> Unit = { value ->
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    cm?.setPrimaryClip(ClipData.newPlainText("DRX", value))
-    Toast.makeText(context, "${strings.copiedToClipboardLabel}: $value", Toast.LENGTH_SHORT).show()
+    if (cm != null) {
+      runCatching { cm.setPrimaryClip(ClipData.newPlainText("DRX", value)) }
+        .onSuccess { aboutBanner = "${strings.copiedToClipboardLabel}: $value" to false }
+        .onFailure {
+          aboutBanner =
+            (if (isIndo) "Gagal menyalin ke clipboard." else "Unable to copy to clipboard.") to true
+        }
+    } else {
+      aboutBanner =
+        (if (isIndo) "Layanan clipboard tidak tersedia." else "Clipboard service unavailable.") to true
+    }
+  }
+
+  val onExternalError: (String) -> Unit = { url ->
+    aboutBanner =
+      (if (isIndo) "Tidak ada aplikasi untuk membuka tautan: $url" else "No app available to open link: $url") to true
   }
 
   LazyColumn(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("about_lazy_column"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {
     // HEADER
@@ -135,6 +155,19 @@ fun AboutScreen(
         subtitle = strings.aboutSubtitle,
         onBack = onBack,
       )
+    }
+
+    aboutBanner?.let { (message, isError) ->
+      item {
+        DrxNotificationBanner(
+          title = strings.aboutTitle,
+          body = message,
+          accentColor = if (isError) drxColors.alertCrimson else drxColors.optimalGreen,
+          icon = if (isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+          onDismiss = { aboutBanner = null },
+          modifier = Modifier.testTag("about_status_banner"),
+        )
+      }
     }
 
     // DEVELOPER PROFILE — DERREX
@@ -151,10 +184,16 @@ fun AboutScreen(
               .clip(cardShape)
               .background(
                 Brush.verticalGradient(
-                  listOf(drxColors.elevatedSurface, drxColors.cardSurface)
+                  listOf(drxColors.elevatedSurface.copy(alpha = 0.94f), drxColors.cardSurface.copy(alpha = 0.88f))
                 )
               )
-              .border(1.dp, drxColors.glassBorder, cardShape)
+              .border(
+                1.dp,
+                Brush.linearGradient(
+                  listOf(drxColors.neonCyan.copy(alpha = 0.42f), drxColors.glassBorder)
+                ),
+                cardShape,
+              )
               .padding(20.dp)
               .testTag("about_developer_card"),
         ) {
@@ -223,7 +262,7 @@ fun AboutScreen(
           ctaLabel = "Visit Channel",
           accentColor = Color(0xFFFF0033),
           iconContent = { YouTubeBrandIcon() },
-          onOpenLink = { openExternalUrl(context, SocialLinks.YOUTUBE_URL) },
+          onOpenLink = { openExternalUrl(context, SocialLinks.YOUTUBE_URL, onError = onExternalError) },
           onCopyHandle = { copyText(SocialLinks.YOUTUBE_HANDLE) },
           modifier = Modifier.testTag("social_youtube_card"),
         )
@@ -241,7 +280,7 @@ fun AboutScreen(
           ctaLabel = "Visit Profile",
           accentColor = Color(0xFF25F4EE),
           iconContent = { TikTokBrandIcon() },
-          onOpenLink = { openExternalUrl(context, SocialLinks.TIKTOK_URL) },
+          onOpenLink = { openExternalUrl(context, SocialLinks.TIKTOK_URL, onError = onExternalError) },
           onCopyHandle = { copyText(SocialLinks.TIKTOK_USERNAME) },
           modifier = Modifier.testTag("social_tiktok_card"),
         )
@@ -254,7 +293,7 @@ fun AboutScreen(
           ctaLabel = "Join Channel",
           accentColor = Color(0xFF25D366),
           iconContent = { WhatsAppBrandIcon() },
-          onOpenLink = { openExternalUrl(context, SocialLinks.WHATSAPP_URL) },
+          onOpenLink = { openExternalUrl(context, SocialLinks.WHATSAPP_URL, onError = onExternalError) },
           onCopyHandle = { copyText(SocialLinks.WHATSAPP_URL) },
           modifier = Modifier.testTag("social_whatsapp_card"),
         )
@@ -278,10 +317,16 @@ fun AboutScreen(
               .clip(supporterShape)
               .background(
                 Brush.verticalGradient(
-                  listOf(drxColors.elevatedSurface, drxColors.cardSurface)
+                  listOf(drxColors.elevatedSurface.copy(alpha = 0.94f), drxColors.cardSurface.copy(alpha = 0.88f))
                 )
               )
-              .border(1.dp, drxColors.electricBlue.copy(alpha = 0.28f), supporterShape)
+              .border(
+                1.dp,
+                Brush.linearGradient(
+                  listOf(drxColors.electricBlue.copy(alpha = 0.45f), drxColors.glassBorder)
+                ),
+                supporterShape,
+              )
               .padding(20.dp)
               .testTag("about_supporter_card"),
         ) {
@@ -317,9 +362,10 @@ fun AboutScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier =
                   Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(6.dp))
                     .clickable { copyText(SocialLinks.SUPPORTER_TIKTOK) }
-                    .padding(vertical = 2.dp),
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
               ) {
                 Text(
                   text = SocialLinks.SUPPORTER_TIKTOK,
@@ -349,7 +395,7 @@ fun AboutScreen(
             label = "Visit TikTok",
             gradient = Brush.horizontalGradient(listOf(drxColors.electricBlueDeep, drxColors.electricBlue)),
             icon = Icons.AutoMirrored.Filled.OpenInNew,
-            onClick = { openExternalUrl(context, SocialLinks.SUPPORTER_URL) },
+            onClick = { openExternalUrl(context, SocialLinks.SUPPORTER_URL, onError = onExternalError) },
             modifier = Modifier.fillMaxWidth().testTag("visit_supporter_tiktok_button"),
           )
         }
@@ -370,7 +416,7 @@ fun AboutScreen(
             shape = RoundedCornerShape(12.dp),
             color = drxColors.elevatedSurface,
             border = BorderStroke(1.dp, drxColors.glassBorder),
-            modifier = Modifier.height(36.dp).testTag("refresh_social_stats_button"),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("refresh_social_stats_button"),
           ) {
             Row(
               modifier = Modifier.padding(horizontal = 12.dp),
@@ -633,6 +679,7 @@ fun AboutScreen(
     AboutDetailModal(
       modalType = modal,
       context = context,
+      onExternalError = onExternalError,
       onDismiss = { activeModal = null },
     )
   }
@@ -691,7 +738,7 @@ private fun SocialConnectionCard(
       }
       IconButton(
         onClick = onCopyHandle,
-        modifier = Modifier.size(44.dp),
+        modifier = Modifier.size(48.dp),
       ) {
         Icon(
           imageVector = Icons.Default.ContentCopy,
@@ -736,7 +783,7 @@ private fun GradientActionButton(
   Box(
     modifier =
       modifier
-        .height(46.dp)
+        .heightIn(min = 48.dp)
         .scale(scale)
         .clip(RoundedCornerShape(14.dp))
         .background(gradient)
@@ -861,11 +908,12 @@ private fun ActionLinkRow(
     modifier =
       Modifier
         .fillMaxWidth()
+        .minimumInteractiveComponentSize()
         .clip(RoundedCornerShape(14.dp))
         .background(drxColors.elevatedSurface)
         .border(1.dp, drxColors.glassBorder, RoundedCornerShape(14.dp))
         .clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 12.dp)
+        .padding(horizontal = 14.dp, vertical = 14.dp)
         .testTag(testTag),
     verticalAlignment = Alignment.CenterVertically,
   ) {

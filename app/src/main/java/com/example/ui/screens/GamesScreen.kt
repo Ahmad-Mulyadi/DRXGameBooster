@@ -172,17 +172,16 @@ fun GamesScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
         .padding(horizontal = 16.dp, vertical = 14.dp)
   ) {
     DrxScreenHeader(
       title = strings.gameLibraryTitle,
-      subtitle = "${games.size} Titles • Launcher",
+      subtitle = "${games.size} Titles • DRX Aether Library",
       trailing = {
         Row(verticalAlignment = Alignment.CenterVertically) {
           IconButton(
             onClick = { viewModel.setGamesGridView(!isGridView) },
-            modifier = Modifier.size(44.dp).testTag("toggle_games_layout_button"),
+            modifier = Modifier.size(48.dp).testTag("toggle_games_layout_button"),
           ) {
             Icon(
               imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
@@ -192,7 +191,7 @@ fun GamesScreen(
           }
           IconButton(
             onClick = { viewModel.scanInstalledGames(autoSeed = true) },
-            modifier = Modifier.size(44.dp).testTag("scan_games_button"),
+            modifier = Modifier.size(48.dp).testTag("scan_games_button"),
           ) {
             if (isScanning) {
               CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = drxColors.neonCyan)
@@ -208,7 +207,7 @@ fun GamesScreen(
               viewModel.scanInstalledGames(autoSeed = false)
               showAddModal = true
             },
-            modifier = Modifier.height(42.dp).testTag("add_game_manual_button"),
+            modifier = Modifier.height(48.dp).testTag("add_game_manual_button"),
           )
         }
       },
@@ -218,15 +217,15 @@ fun GamesScreen(
       value = searchQuery,
       onValueChange = { searchQuery = it },
       placeholder = { Text(strings.searchGamesPlaceholder) },
-      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = drxColors.electricBlue) },
+      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = drxColors.neonCyan) },
       singleLine = true,
-      shape = RoundedCornerShape(16.dp),
+      shape = RoundedCornerShape(50),
       colors =
         OutlinedTextFieldDefaults.colors(
-          focusedBorderColor = drxColors.electricBlue,
+          focusedBorderColor = drxColors.neonCyan,
           unfocusedBorderColor = drxColors.glassBorder,
-          focusedContainerColor = drxColors.cardSurface,
-          unfocusedContainerColor = drxColors.cardSurface,
+          focusedContainerColor = drxColors.elevatedSurface.copy(alpha = 0.85f),
+          unfocusedContainerColor = drxColors.cardSurface.copy(alpha = 0.88f),
         ),
       modifier = Modifier.fillMaxWidth().testTag("search_games_input"),
     )
@@ -595,15 +594,21 @@ fun DrxFilterPill(
   Surface(
     onClick = onClick,
     shape = RoundedCornerShape(50),
-    color = if (selected) drxColors.electricBlue.copy(alpha = 0.22f) else drxColors.secondaryBg,
-    border = BorderStroke(1.dp, if (selected) drxColors.neonCyan else drxColors.glassBorder),
+    color =
+      if (selected) drxColors.electricBlue.copy(alpha = 0.24f)
+      else drxColors.secondaryBg.copy(alpha = 0.85f),
+    border =
+      BorderStroke(
+        1.dp,
+        if (selected) drxColors.neonCyan.copy(alpha = 0.72f) else drxColors.glassBorder,
+      ),
     modifier = modifier.height(36.dp),
   ) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
       Text(
         text = label,
         style = MaterialTheme.typography.labelMedium,
-        color = if (selected) drxColors.neonCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (selected) drxColors.iceBlue else MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
       )
     }
@@ -700,7 +705,7 @@ private fun GameListCard(
       label = strings.playBtn,
       icon = Icons.Default.PlayArrow,
       onClick = onPlay,
-      modifier = Modifier.fillMaxWidth().height(42.dp).testTag("play_game_${game.packageName}"),
+      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("play_game_${game.packageName}"),
     )
   }
 }

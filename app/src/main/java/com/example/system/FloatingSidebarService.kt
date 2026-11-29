@@ -11,6 +11,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.animation.ValueAnimator
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -31,6 +34,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -61,6 +65,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal object DrxOverlayFonts {
   @Volatile private var cachedInterReg: Typeface? = null
@@ -136,6 +141,8 @@ class FloatingSidebarService : Service() {
 
   private var activeTab = SidebarTab.HUD
   private var isExpanded = false
+  @Volatile private var suppressHandleVisibilityForScreenshot = false
+  private var restoreHandleRunnable: Runnable? = null
   @Volatile private var currentPrefs = DrxUserPrefs()
   @Volatile private var cachedShortcuts: List<FloatingAppShortcut> = emptyList()
 
@@ -158,6 +165,8 @@ class FloatingSidebarService : Service() {
   private var leftGameTicks: Int = 0
 
   // Dynamic view references for adaptive ticker refresh
+  private var headerParticleView: DrxIslandHeaderParticleView? = null
+  private var compactHudStripView: TextView? = null
   private var statusPillView: TextView? = null
   private var homeTimerView: TextView? = null
   private var homeBoostStatusView: TextView? = null
@@ -185,13 +194,14 @@ class FloatingSidebarService : Service() {
             elapsedSeconds = (timerAccumulatedMs / 1000L).coerceAtLeast(0L)
           }
           val recState = ScreenRecorderStateHolder.state.value
+          val monActive = currentPrefs.deviceMonitoringActive
           val needsFastRefresh =
             isExpanded ||
-              miniWindowManager.isLiveHudShowing ||
+              (miniWindowManager.isLiveHudShowing && monActive) ||
               recState.isRecording ||
               recState.countdownRemainingSec > 0 ||
               timerRunning
-          if (needsFastRefresh || pollCycleCount % 2 == 0) {
+          if (needsFastRefresh || (monActive && pollCycleCount % 2 == 0)) {
             updateLiveMetrics()
             miniWindowManager.updateLiveMetrics()
           }
@@ -267,6 +277,14 @@ class FloatingSidebarService : Service() {
             serviceScope.launch { prefs.setMiniWindowBounds(x, y, w, h, alpha) }
           },
           onSaveHudConfig = { mode, alpha, x, y, enabled ->
+            currentPrefs =
+              currentPrefs.copy(
+                hudOverlayEnabled = enabled ?: currentPrefs.hudOverlayEnabled,
+                hudMode = mode ?: currentPrefs.hudMode,
+                hudOpacity = alpha ?: currentPrefs.hudOpacity,
+                hudPosX = x ?: currentPrefs.hudPosX,
+                hudPosY = y ?: currentPrefs.hudPosY,
+              )
             serviceScope.launch {
               prefs.setHudOverlayConfig(
                 enabled = enabled,
@@ -275,9 +293,6 @@ class FloatingSidebarService : Service() {
                 posX = x,
                 posY = y,
               )
-              if (enabled == false) {
-                currentPrefs = currentPrefs.copy(hudOverlayEnabled = false)
-              }
             }
           },
           onToggleTimer = {
@@ -363,6 +378,11 @@ class FloatingSidebarService : Service() {
     val sideChanged = currentPrefs.floatingEdgeSide != p.floatingEdgeSide
     currentPrefs = p
     miniWindowManager.animationsEnabled = p.animationsEnabled
+    if (p.deviceMonitoringActive) {
+      telemetryMonitor.startFpsMonitoring()
+    } else {
+      telemetryMonitor.stopFpsMonitoring()
+    }
     serviceScope.launch(Dispatchers.IO) {
       try {
         cachedShortcuts = tweaksManager.resolveFloatingAppShortcuts(p.floatingPinnedApps)
@@ -384,6 +404,11 @@ class FloatingSidebarService : Service() {
       panelCard?.alpha = p.floatingAlpha
       panelCard?.scaleX = p.floatingScale
       panelCard?.scaleY = p.floatingScale
+      if (activeTab == SidebarTab.MONITOR) {
+        rebuildTabContent()
+      } else {
+        updateLiveMetrics()
+      }
     }
 
     val isIndo = p.language.code == "id"
@@ -396,6 +421,7 @@ class FloatingSidebarService : Service() {
           y = p.hudPosY,
           alpha = p.hudOpacity,
           autoHide = p.hudAutoHide,
+          monitoringActive = p.deviceMonitoringActive,
         )
       } else {
         miniWindowManager.updateHudStyle(
@@ -403,6 +429,7 @@ class FloatingSidebarService : Service() {
           alpha = p.hudOpacity,
           autoHide = p.hudAutoHide,
           isIndo = isIndo,
+          monitoringActive = p.deviceMonitoringActive,
         )
       }
     } else if (!p.hudOverlayEnabled && miniWindowManager.isLiveHudShowing) {
@@ -436,9 +463,9 @@ class FloatingSidebarService : Service() {
 
     val handleBg =
       GradientDrawable().apply {
-        setColor("#EB090D14".toColorInt())
-        setStroke(1, "#33087BFF".toColorInt())
-        val r = dp(14).toFloat()
+        setColor("#EB090D15".toColorInt())
+        setStroke(1, "#5512D9FF".toColorInt())
+        val r = dp(16).toFloat()
         cornerRadii =
           if (isRight) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
           else floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
@@ -449,9 +476,9 @@ class FloatingSidebarService : Service() {
         background =
           GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf("#15D9FF".toColorInt(), "#087BFF".toColorInt()),
+            intArrayOf("#9AEAFF".toColorInt(), "#12D9FF".toColorInt(), "#087BFF".toColorInt()),
           ).apply { cornerRadius = dp(4).toFloat() }
-        layoutParams = LinearLayout.LayoutParams(dp(4), dp(46))
+        layoutParams = LinearLayout.LayoutParams(dp(4), dp(48))
       }
     handleBarStrip = strip
 
@@ -565,7 +592,7 @@ class FloatingSidebarService : Service() {
 
   private fun scheduleAutoHide() {
     handler.removeCallbacks(autoHideRunnable)
-    if (currentPrefs.floatingAutoHide && !isExpanded) {
+    if (currentPrefs.floatingAutoHide && !isExpanded && !suppressHandleVisibilityForScreenshot) {
       handler.postDelayed(autoHideRunnable, 3400L)
     }
   }
@@ -592,15 +619,15 @@ class FloatingSidebarService : Service() {
     // Full-screen translucent click-outside backdrop so tapping anywhere outside closes cleanly
     val backdrop =
       FrameLayout(this).apply {
-        setBackgroundColor("#70050609".toColorInt())
+        setBackgroundColor("#7805060A".toColorInt())
         alpha = 0f
         setOnClickListener { collapseControlCenter() }
       }
 
     val panelBg =
       GradientDrawable().apply {
-        setColor("#F4090D14".toColorInt())
-        setStroke(dp(1), "#26FFFFFF".toColorInt())
+        setColor("#F4090D15".toColorInt())
+        setStroke(dp(1), "#4012D9FF".toColorInt())
         cornerRadius = dp(28).toFloat()
       }
 
@@ -635,7 +662,36 @@ class FloatingSidebarService : Service() {
       }
     }
 
-    // Header Row: Authentic DRX Logo + Title + Settings + Close
+    // Header Wrapper: Optional lightweight particle mist + Authentic DRX Logo + Title + Settings + Close
+    val headerShell =
+      FrameLayout(this).apply {
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          )
+      }
+
+    val allowHeaderParticles =
+      currentPrefs.animationsEnabled &&
+        telemetryMonitor.readThermalStatus() < 2 &&
+        telemetryMonitor.readMemoryInfo().usedPercent < 85f
+    if (allowHeaderParticles) {
+      val particleOverlay =
+        DrxIslandHeaderParticleView(this).apply {
+          isClickable = false
+          isFocusable = false
+          layoutParams =
+            FrameLayout.LayoutParams(
+              FrameLayout.LayoutParams.MATCH_PARENT,
+              dp(46),
+            )
+        }
+      headerParticleView = particleOverlay
+      headerShell.addView(particleOverlay)
+      particleOverlay.startParticles()
+    }
+
     val headerRow =
       LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -665,7 +721,7 @@ class FloatingSidebarService : Service() {
       }
     val titleTxt =
       TextView(this).apply {
-        text = "DRX Control Center"
+        text = "DRX Control Island"
         setTextColor("#F5F8FF".toColorInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         typeface = DrxOverlayFonts.manropeSemiBold(this@FloatingSidebarService)
@@ -697,6 +753,38 @@ class FloatingSidebarService : Service() {
         collapseControlCenter()
       }
     )
+    headerShell.addView(headerRow)
+
+    // Compact Live Telemetry HUD Strip (FPS • CPU • RAM • Bat • Temp • Net)
+    val compactStrip =
+      TextView(this).apply {
+        setTextColor("#DCE5F2".toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = DrxOverlayFonts.interMedium(this@FloatingSidebarService)
+        fontFeatureSettings = "tnum"
+        setLineSpacing(dp(2).toFloat(), 1f)
+        background =
+          GradientDrawable().apply {
+            setColor("#101722".toColorInt())
+            setStroke(1, "#3312D9FF".toColorInt())
+            cornerRadius = dp(14).toFloat()
+          }
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply { topMargin = dp(8) }
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        setOnClickListener {
+          triggerHaptic(10L)
+          if (activeTab != SidebarTab.MONITOR) {
+            activeTab = SidebarTab.MONITOR
+            rebuildTabBar()
+            rebuildTabContent()
+          }
+        }
+      }
+    compactHudStripView = compactStrip
 
     // 5-Tab Bar: HOME | APPS | VOICE | TOOLS | MONITOR
     val tabBar =
@@ -723,7 +811,8 @@ class FloatingSidebarService : Service() {
     tabContentContainer = contentBox
     scroll.addView(contentBox)
 
-    card.addView(headerRow)
+    card.addView(headerShell)
+    card.addView(compactStrip)
     card.addView(tabBar)
     card.addView(scroll)
 
@@ -781,16 +870,32 @@ class FloatingSidebarService : Service() {
     }
   }
 
-  private fun collapseControlCenter() {
-    if (!isExpanded) return
+  private fun collapseControlCenter(immediate: Boolean = false) {
+    if (!isExpanded) {
+      if (isRunning && !suppressHandleVisibilityForScreenshot) {
+        handleView?.visibility = View.VISIBLE
+        scheduleAutoHide()
+      }
+      return
+    }
     isExpanded = false
+    headerParticleView?.stopParticles()
+    headerParticleView = null
+    compactHudStripView = null
+    statusPillView = null
+    homeTimerView = null
+    homeBoostStatusView = null
+    monitorDetailsView = null
+    toolsStatusView = null
+    voiceStatusView = null
+    recordStatusView = null
     val backdrop = panelBackdrop
     val card = panelCard
     val isRight = currentPrefs.floatingEdgeSide == 1
     val slideOut = if (isRight) dp(64).toFloat() else -dp(64).toFloat()
 
     if (backdrop != null && card != null) {
-      if (currentPrefs.animationsEnabled) {
+      if (currentPrefs.animationsEnabled && !immediate) {
         backdrop.animate().alpha(0f).setDuration(150L).start()
         card.animate()
           .translationX(slideOut)
@@ -804,25 +909,27 @@ class FloatingSidebarService : Service() {
             tabBarContainer = null
             tabContentScroll = null
             tabContentContainer = null
-            if (isRunning) {
+            if (isRunning && !suppressHandleVisibilityForScreenshot) {
               handleView?.visibility = View.VISIBLE
               scheduleAutoHide()
             }
           }
           .start()
       } else {
+        backdrop.animate().cancel()
+        card.animate().cancel()
         safeRemoveView(backdrop)
         panelBackdrop = null
         panelCard = null
         tabBarContainer = null
         tabContentScroll = null
         tabContentContainer = null
-        if (isRunning) {
+        if (isRunning && !suppressHandleVisibilityForScreenshot) {
           handleView?.visibility = View.VISIBLE
           scheduleAutoHide()
         }
       }
-    } else {
+    } else if (isRunning && !suppressHandleVisibilityForScreenshot) {
       handleView?.visibility = View.VISIBLE
       scheduleAutoHide()
     }
@@ -907,7 +1014,7 @@ class FloatingSidebarService : Service() {
   private fun buildHudTab(container: LinearLayout, isIndo: Boolean) {
     // Live Performance HUD Floating Capsule Controls
     val hudCard = createSectionBox()
-    hudCard.addView(sectionTitle(if (isIndo) "Live Performance HUD" else "Live Performance HUD"))
+    hudCard.addView(sectionTitle(if (isIndo) "HUD Performa Langsung" else "Live Performance HUD"))
     val hudActive = miniWindowManager.isLiveHudShowing || currentPrefs.hudOverlayEnabled
     val hudToggleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(6)) }
     hudToggleRow.addView(
@@ -989,22 +1096,71 @@ class FloatingSidebarService : Service() {
     val boostBtn =
       createPrimaryActionBtn("⚡ BOOST NOW", "#087BFF") {
         triggerHaptic(24L)
-        System.gc()
-        val mem = telemetryMonitor.readMemoryInfo()
-        val freeMb = mem.availBytes / (1024L * 1024L)
         boostStatusText =
-          if (isIndo) "Optimasi selesai • RAM Bebas ${freeMb} MB"
-          else "Boost done • ${freeMb} MB Free RAM"
+          if (isIndo) "Mengoptimalkan DRX..." else "Optimizing DRX..."
         boostLabel.text = boostStatusText
-        serviceScope.launch { prefs.recordBoost(System.currentTimeMillis()) }
+        serviceScope.launch {
+          val freedCacheBytes = withContext(Dispatchers.IO) {
+            SmartStorageInspectorEngine.clearDrxCache(this@FloatingSidebarService)
+          }
+          val report = withContext(Dispatchers.IO) {
+            tweaksManager.performSmartBoost(
+              telemetryMonitor = telemetryMonitor,
+              profileConfig = currentPrefs.resolveProfileConfig(),
+              activity = null,
+              isIndonesian = isIndo,
+            )
+          }
+          prefs.recordBoost(report.timestampMs)
+          val freedKb = freedCacheBytes / 1024L
+          val appliedCount = report.actionsApplied.size
+          boostStatusText =
+            if (isIndo) {
+              "Boost selesai • Cache ${freedKb}KB • RAM Bebas ${report.ramAfterAvailMb}MB ($appliedCount aksi)"
+            } else {
+              "Boost done • Cache ${freedKb}KB • ${report.ramAfterAvailMb}MB Free ($appliedCount actions)"
+            }
+          homeBoostStatusView?.text = boostStatusText
+        }
       }
     boostCard.addView(boostLabel)
     boostCard.addView(boostBtn)
+
+    val quickCaptureRow =
+      LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(8), 0, 0)
+      }
+    quickCaptureRow.addView(
+      createGridBtn(if (isIndo) "📸 Tangkap Layar" else "📸 Screenshot", "#151E2B") {
+        launchCaptureConsentFromOverlay(ScreenRecordConsentActivity.MODE_SCREENSHOT, countdownSec = 0)
+      }
+    )
+    val recActive = ScreenRecorderStateHolder.state.value.isRecording
+    quickCaptureRow.addView(
+      createGridBtn(
+        if (recActive) "⏹ Stop Rec" else (if (isIndo) "● Rekam Layar" else "● Screen Rec"),
+        if (recActive) "#FF5C70" else "#151E2B",
+        recActive,
+      ) {
+        if (ScreenRecorderStateHolder.state.value.isRecording || ScreenRecorderStateHolder.state.value.countdownRemainingSec > 0) {
+          ScreenRecorderService.stopRecording(this)
+          rebuildTabContent()
+        } else {
+          collapseControlCenter()
+          launchCaptureConsentFromOverlay(
+            ScreenRecordConsentActivity.MODE_RECORD,
+            countdownSec = currentPrefs.recorderCountdownSec,
+          )
+        }
+      }
+    )
+    boostCard.addView(quickCaptureRow)
     container.addView(boostCard)
 
     // Quick Overlay Profile Switcher (4 modes)
     val qProfCard = createSectionBox()
-    qProfCard.addView(sectionTitle(if (isIndo) "DRX Quick Profile" else "DRX Quick Profile"))
+    qProfCard.addView(sectionTitle(if (isIndo) "Profil Cepat DRX" else "DRX Quick Profile"))
     val qProfRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(5)) }
     val qProfRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     QuickOverlayProfile.entries.forEachIndexed { idx, qp ->
@@ -1060,7 +1216,22 @@ class FloatingSidebarService : Service() {
         createGridBtn(label, if (active) "#087BFF" else "#151E2B", active) {
           serviceScope.launch {
             prefs.setActiveProfile(prof)
-            currentPrefs = currentPrefs.copy(activeProfile = prof)
+            val updatedPrefs = currentPrefs.copy(activeProfile = prof)
+            currentPrefs = updatedPrefs
+            val report = withContext(Dispatchers.IO) {
+              tweaksManager.performSmartBoost(
+                telemetryMonitor = telemetryMonitor,
+                profileConfig = updatedPrefs.resolveProfileConfig(prof),
+                activity = null,
+                isIndonesian = isIndo,
+              )
+            }
+            boostStatusText =
+              if (isIndo) {
+                "Profil $label diterapkan (${report.actionsApplied.size} penyesuaian)"
+              } else {
+                "$label profile applied (${report.actionsApplied.size} tweaks)"
+              }
             rebuildTabContent()
           }
         }
@@ -1409,7 +1580,6 @@ class FloatingSidebarService : Service() {
       createGridBtn("Screenshot", "#151E2B") {
         val ok = launchCaptureConsentFromOverlay(ScreenRecordConsentActivity.MODE_SCREENSHOT, countdownSec = 0)
         feedback.text = if (ok) "Capturing DRX Screenshot..." else "Unable to capture screenshot"
-        if (ok) collapseControlCenter()
       }
     )
     val isRecording = ScreenRecorderStateHolder.state.value.isRecording
@@ -1496,14 +1666,26 @@ class FloatingSidebarService : Service() {
     val avRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(5)) }
     avRow.addView(
       createGridBtn("Brt -", "#090D14") {
-        tweaksManager.setSystemBrightness((curBrt - 15).coerceAtLeast(5), false, null)
-        rebuildTabContent()
+        val ok = tweaksManager.setSystemBrightness((curBrt - 15).coerceAtLeast(5), false, null)
+        if (ok) {
+          rebuildTabContent()
+        } else {
+          toolsStatusView?.text =
+            if (isIndo) "Berikan izin Ubah Setelan Sistem untuk atur kecerahan"
+            else "Grant Write Settings permission to adjust brightness"
+        }
       }
     )
     avRow.addView(
       createGridBtn("Brt +", "#090D14") {
-        tweaksManager.setSystemBrightness((curBrt + 15).coerceAtMost(100), false, null)
-        rebuildTabContent()
+        val ok = tweaksManager.setSystemBrightness((curBrt + 15).coerceAtMost(100), false, null)
+        if (ok) {
+          rebuildTabContent()
+        } else {
+          toolsStatusView?.text =
+            if (isIndo) "Berikan izin Ubah Setelan Sistem untuk atur kecerahan"
+            else "Grant Write Settings permission to adjust brightness"
+        }
       }
     )
     avRow.addView(
@@ -1519,6 +1701,17 @@ class FloatingSidebarService : Service() {
       }
     )
     avCard.addView(avRow)
+    if (!tweaksManager.canWriteSystemSettings()) {
+      avCard.addView(
+        createGridBtn(
+          if (isIndo) "Izin Ubah Kecerahan Sistem" else "Grant Write Settings",
+          "#151E2B",
+        ) {
+          collapseControlCenter()
+          tweaksManager.openWriteSettingsPermission()
+        }
+      )
+    }
 
     // Media Controls
     val mediaRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(5)) }
@@ -1615,7 +1808,6 @@ class FloatingSidebarService : Service() {
       )
       ctrlRow.addView(
         createGridBtn("Screenshot", "#151E2B") {
-          collapseControlCenter()
           launchCaptureConsentFromOverlay(
             ScreenRecordConsentActivity.MODE_SCREENSHOT,
             countdownSec = 0,
@@ -1698,7 +1890,7 @@ class FloatingSidebarService : Service() {
 
     val deepRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     deepRow.addView(
-      createGridBtn(if (isIndo) "Full Recorder" else "Full Recorder", "#090D14") {
+      createGridBtn(if (isIndo) "Perekam Penuh" else "Full Recorder", "#090D14") {
         collapseControlCenter()
         safeStartActivity(
           Intent(this, MainActivity::class.java)
@@ -1734,6 +1926,38 @@ class FloatingSidebarService : Service() {
       }
     monitorDetailsView = monTxt
     monCard.addView(monTxt)
+
+    val monActionRow =
+      LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(8), 0, dp(6))
+      }
+    val monActive = currentPrefs.deviceMonitoringActive
+    monActionRow.addView(
+      createGridBtn(
+        if (monActive) (if (isIndo) "⏸ Jeda Monitor" else "⏸ Pause Monitor")
+        else (if (isIndo) "▶ Lanjut Monitor" else "▶ Resume Monitor"),
+        if (monActive) "#151E2B" else "#39D98A",
+        !monActive,
+      ) {
+        val next = !currentPrefs.deviceMonitoringActive
+        currentPrefs = currentPrefs.copy(deviceMonitoringActive = next)
+        if (next) telemetryMonitor.startFpsMonitoring() else telemetryMonitor.stopFpsMonitoring()
+        serviceScope.launch {
+          prefs.setDeviceMonitoringActive(next)
+          miniWindowManager.updateHudStyle(
+            mode = currentPrefs.hudMode,
+            alpha = currentPrefs.hudOpacity,
+            autoHide = currentPrefs.hudAutoHide,
+            isIndo = isIndo,
+            monitoringActive = next,
+          )
+          rebuildTabContent()
+        }
+      }
+    )
+    monCard.addView(monActionRow)
+
     monCard.addView(
       createPrimaryActionBtn(if (isIndo) "Pin Live HUD Capsule di Layar" else "Pin Live HUD Capsule", "#087BFF") {
         collapseControlCenter()
@@ -1747,6 +1971,7 @@ class FloatingSidebarService : Service() {
             y = currentPrefs.hudPosY,
             alpha = currentPrefs.hudOpacity,
             autoHide = currentPrefs.hudAutoHide,
+            monitoringActive = currentPrefs.deviceMonitoringActive,
           )
         }
       }
@@ -1755,6 +1980,22 @@ class FloatingSidebarService : Service() {
   }
 
   private fun openMiniWindow(type: MiniWindowType, isIndo: Boolean) {
+    if (type == MiniWindowType.MONITOR) {
+      serviceScope.launch {
+        prefs.setHudOverlayConfig(enabled = true)
+        currentPrefs = currentPrefs.copy(hudOverlayEnabled = true)
+        miniWindowManager.showLiveHud(
+          mode = currentPrefs.hudMode,
+          isIndo = isIndo,
+          x = currentPrefs.hudPosX,
+          y = currentPrefs.hudPosY,
+          alpha = currentPrefs.hudOpacity,
+          autoHide = currentPrefs.hudAutoHide,
+          monitoringActive = currentPrefs.deviceMonitoringActive,
+        )
+      }
+      return
+    }
     miniWindowManager.show(
       type = type,
       isIndo = isIndo,
@@ -1769,9 +2010,14 @@ class FloatingSidebarService : Service() {
   private fun updateLiveMetrics() {
     val snap = telemetryMonitor.readSnapshot()
     val rec = ScreenRecorderStateHolder.state.value
+    val isIndo = currentPrefs.language.code == "id"
+    val monActive = currentPrefs.deviceMonitoringActive
     val availMb = snap.memoryInfo.availBytes / (1024L * 1024L)
     val totalMb = snap.memoryInfo.totalBytes / (1024L * 1024L)
+    val usedPct = snap.memoryInfo.usedPercent.safeRoundToInt()
     val freeSto = TimeAndSizeFormatters.formatBytesAuto(snap.storageInfo.freeBytes)
+    val tempC = snap.batteryInfo.temperatureC.sanitizeFinite(30f)
+    val uiFpsInt = snap.uiFps.safeRoundToInt(60)
     val mins = elapsedSeconds / 60
     val secs = elapsedSeconds % 60
     val timerFormatted = String.format(Locale.US, "%02d:%02d%s", mins, secs, if (timerRunning) " •" else "")
@@ -1780,11 +2026,45 @@ class FloatingSidebarService : Service() {
       text =
         when {
           rec.isRecording -> "● REC ${ScreenRecorderService.formatDuration(rec.elapsedSeconds)} • ${currentPrefs.activeProfile.name}"
+          !monActive -> "● MONITOR PAUSED • ${currentPrefs.activeProfile.name}"
           currentPrefs.gamingModeActive -> "● GAMING ACTIVE • ${currentPrefs.activeProfile.name}"
           else -> "● STANDBY • ${currentPrefs.activeProfile.name}"
         }
-      setTextColor((if (rec.isRecording) "#FF5C70" else if (currentPrefs.gamingModeActive) "#39D98A" else "#15D9FF").toColorInt())
+      setTextColor(
+        (
+          when {
+            rec.isRecording -> "#FF5C70"
+            !monActive -> "#FFB020"
+            currentPrefs.gamingModeActive -> "#39D98A"
+            else -> "#15D9FF"
+          }
+          ).toColorInt()
+      )
     }
+
+    compactHudStripView?.apply {
+      val fpsTag = if (monActive) "UI ${uiFpsInt} FPS" else "FPS PAUSED"
+      val cpuTag =
+        snap.cpuInfo.usagePercent?.let { "CPU ${it.safeRoundToInt()}%" }
+          ?: snap.cpuInfo.currentFreqMhz?.let { "${it}MHz" }
+          ?: "${snap.cpuInfo.cores}C"
+      val netTag =
+        if (snap.networkSnapshot.isConnected) snap.networkSnapshot.transportType
+        else if (isIndo) "Offline" else "Offline"
+      text =
+        String.format(
+          Locale.US,
+          "%s • %s • RAM %d%% (%dMB free)\nBat %d%% • %.1f°C • Net %s",
+          fpsTag,
+          cpuTag,
+          usedPct,
+          availMb,
+          snap.batteryInfo.levelPercent,
+          tempC,
+          netTag,
+        )
+    }
+
     homeTimerView?.text = timerFormatted
 
     recordStatusView?.apply {
@@ -1799,13 +2079,27 @@ class FloatingSidebarService : Service() {
       setTextColor((if (rec.isRecording || rec.countdownRemainingSec > 0) "#FF5C70" else "#15D9FF").toColorInt())
     }
 
+    val cpuDetail =
+      snap.cpuInfo.usagePercent?.let { "${it.safeRoundToInt()}%" }
+        ?: snap.cpuInfo.currentFreqMhz?.let { "$it MHz" }
+        ?: (if (isIndo) "Dibatasi OS" else "OS Restricted")
+    val netDetail =
+      if (!snap.networkSnapshot.isConnected) {
+        if (isIndo) "Offline (Terputus)" else "Offline (Disconnected)"
+      } else {
+        "${snap.networkSnapshot.transportType} • ${snap.networkSnapshot.linkSpeedMbps?.let { "$it Mbps" } ?: snap.networkSnapshot.networkSubType}"
+      }
+    val fpsLine =
+      if (monActive) "${snap.displayInfo.refreshRateHz.safeRoundToInt(60)} Hz • DRX UI $uiFpsInt FPS"
+      else "${snap.displayInfo.refreshRateHz.safeRoundToInt(60)} Hz • FPS PAUSED"
+
     monitorDetailsView?.text =
-      "CPU     : ${snap.cpuInfo.cores} Cores • ${snap.cpuInfo.currentFreqMhz?.let { "$it MHz" } ?: "OS Restricted"}\n" +
-        "RAM     : ${availMb} MB Free / ${totalMb} MB (${snap.memoryInfo.usedPercent.safeRoundToInt()}%)\n" +
-        "BATTERY : ${snap.batteryInfo.levelPercent}% • ${String.format(Locale.US, "%.1f", snap.batteryInfo.temperatureC.sanitizeFinite(30f))}°C (${snap.batteryInfo.chargeSource})\n" +
+      "CPU     : ${snap.cpuInfo.cores} Cores • $cpuDetail\n" +
+        "RAM     : $availMb MB Free / $totalMb MB ($usedPct%)\n" +
+        "BATTERY : ${snap.batteryInfo.levelPercent}% • ${String.format(Locale.US, "%.1f", tempC)}°C (${snap.batteryInfo.chargeSource})\n" +
         "STORAGE : $freeSto Free\n" +
-        "NETWORK : ${snap.networkSnapshot.transportType} • ${snap.networkSnapshot.linkSpeedMbps?.let { "$it Mbps" } ?: snap.networkSnapshot.networkSubType}\n" +
-        "DISPLAY : ${snap.displayInfo.refreshRateHz.safeRoundToInt(60)} Hz • DRX UI ${snap.uiFps.safeRoundToInt(60)} FPS\n" +
+        "NETWORK : $netDetail\n" +
+        "DISPLAY : $fpsLine\n" +
         "SESSION : $timerFormatted"
   }
 
@@ -1837,6 +2131,34 @@ class FloatingSidebarService : Service() {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         .putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, mode)
         .putExtra(ScreenRecordConsentActivity.EXTRA_COUNTDOWN_SEC, countdownSec)
+
+    if (mode == ScreenRecordConsentActivity.MODE_SCREENSHOT) {
+      suppressHandleVisibilityForScreenshot = true
+      handler.removeCallbacks(autoHideRunnable)
+      restoreHandleRunnable?.let { handler.removeCallbacks(it) }
+      handleView?.animate()?.cancel()
+      handleView?.visibility = View.INVISIBLE
+      collapseControlCenter(immediate = true)
+
+      handler.postDelayed(
+        {
+          safeStartActivity(intent)
+        },
+        180L,
+      )
+      val restore =
+        Runnable {
+          suppressHandleVisibilityForScreenshot = false
+          if (isRunning && !isExpanded) {
+            handleView?.visibility = View.VISIBLE
+            scheduleAutoHide()
+          }
+        }
+      restoreHandleRunnable = restore
+      handler.postDelayed(restore, 2500L)
+      return true
+    }
+
     return safeStartActivity(intent)
   }
 
@@ -1914,15 +2236,15 @@ class FloatingSidebarService : Service() {
       text = label
       gravity = Gravity.CENTER
       setTextColor(textHex.toColorInt())
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
       typeface = DrxOverlayFonts.interSemiBold(this@FloatingSidebarService)
       background =
         GradientDrawable().apply {
           setColor(bgHex.toColorInt())
           setStroke(1, "#1AFFFFFF".toColorInt())
-          cornerRadius = dp(17).toFloat()
+          cornerRadius = dp(20).toFloat()
         }
-      layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) }
+      layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(6) }
       setOnClickListener { onClick() }
     }
   }
@@ -1934,13 +2256,14 @@ class FloatingSidebarService : Service() {
       setTextColor("#F5F8FF".toColorInt())
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
       typeface = DrxOverlayFonts.interSemiBold(this@FloatingSidebarService)
+      minHeight = dp(48)
       background =
         GradientDrawable().apply {
           setColor(bgHex.toColorInt())
           setStroke(1, "#6615D9FF".toColorInt())
           cornerRadius = dp(50).toFloat()
         }
-      setPadding(dp(14), dp(11), dp(14), dp(11))
+      setPadding(dp(14), dp(12), dp(14), dp(12))
       attachPressScaleFeedback(this)
       setOnClickListener { onClick() }
     }
@@ -1958,6 +2281,7 @@ class FloatingSidebarService : Service() {
       maxLines = 1
       setTextColor("#F5F8FF".toColorInt())
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+      minHeight = dp(42)
       typeface =
         if (highlighted) DrxOverlayFonts.interSemiBold(this@FloatingSidebarService)
         else DrxOverlayFonts.interMedium(this@FloatingSidebarService)
@@ -1971,7 +2295,7 @@ class FloatingSidebarService : Service() {
         LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
           marginEnd = dp(5)
         }
-      setPadding(dp(6), dp(9), dp(6), dp(9))
+      setPadding(dp(6), dp(10), dp(6), dp(10))
       attachPressScaleFeedback(this)
       setOnClickListener {
         triggerHaptic(10L)
@@ -2016,7 +2340,7 @@ class FloatingSidebarService : Service() {
       NotificationCompat.Builder(this, CHANNEL_ID)
         .setSmallIcon(R.mipmap.ic_launcher)
         .setContentTitle("DRX GAME TURBO PRO")
-        .setContentText("Edge Floating Control Center active")
+        .setContentText("DRX Control Island active")
         .setOngoing(true)
         .setContentIntent(openIntent)
         .addAction(0, "Hide", stopIntent)
@@ -2082,6 +2406,8 @@ class FloatingSidebarService : Service() {
     isRunning = false
     handler.removeCallbacks(ticker)
     handler.removeCallbacks(autoHideRunnable)
+    headerParticleView?.stopParticles()
+    headerParticleView = null
     voiceEngine.stopAll()
     telemetryMonitor.stopFpsMonitoring()
     miniWindowManager.dismissAll()
@@ -2090,10 +2416,71 @@ class FloatingSidebarService : Service() {
     panelBackdrop?.let { safeRemoveView(it) }
     panelBackdrop = null
     panelCard = null
+    compactHudStripView = null
     removeEdgeHandle()
     serviceScope.cancel()
     super.onDestroy()
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
+
+  private class DrxIslandHeaderParticleView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var animator: ValueAnimator? = null
+    private var phase: Float = 0f
+
+    private data class Speck(val xFrac: Float, val yFrac: Float, val speed: Float, val radiusDp: Float, val cyan: Boolean)
+
+    private val specks =
+      listOf(
+        Speck(0.14f, 0.25f, 1.0f, 1.8f, true),
+        Speck(0.28f, 0.70f, 0.7f, 1.4f, false),
+        Speck(0.45f, 0.35f, 1.2f, 2.0f, true),
+        Speck(0.62f, 0.65f, 0.85f, 1.5f, false),
+        Speck(0.76f, 0.28f, 1.1f, 1.7f, true),
+        Speck(0.89f, 0.58f, 0.9f, 1.3f, true),
+      )
+
+    fun startParticles() {
+      if (animator != null) return
+      animator =
+        ValueAnimator.ofFloat(0f, 1f).apply {
+          duration = 3800L
+          repeatCount = ValueAnimator.INFINITE
+          interpolator = LinearInterpolator()
+          addUpdateListener {
+            phase = it.animatedFraction
+            invalidate()
+          }
+          start()
+        }
+    }
+
+    fun stopParticles() {
+      animator?.cancel()
+      animator = null
+    }
+
+    override fun onDetachedFromWindow() {
+      stopParticles()
+      super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+      super.onDraw(canvas)
+      val w = width.toFloat()
+      val h = height.toFloat()
+      if (w <= 0f || h <= 0f) return
+      val density = resources.displayMetrics.density
+      specks.forEach { s ->
+        val t = (phase * s.speed + s.xFrac) % 1f
+        val cx = w * ((s.xFrac + t * 0.14f) % 1f)
+        val cy = h * ((s.yFrac + kotlin.math.sin((t * 6.283f).toDouble()).toFloat() * 0.12f).coerceIn(0.1f, 0.9f))
+        val alpha = (0.16f + 0.18f * kotlin.math.sin((t * 6.283f).toDouble()).toFloat().coerceAtLeast(0f))
+        paint.color = (if (s.cyan) "#12D9FF" else "#087BFF").toColorInt()
+        paint.alpha = (alpha * 255f).toInt().coerceIn(18, 96)
+        canvas.drawCircle(cx, cy, s.radiusDp * density, paint)
+      }
+    }
+  }
 }

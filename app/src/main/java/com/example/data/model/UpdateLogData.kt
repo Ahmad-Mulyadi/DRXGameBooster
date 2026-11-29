@@ -24,6 +24,38 @@ object DrxUpdateCatalog {
   val entries: List<AppUpdateEntry> =
     listOf(
       AppUpdateEntry(
+        versionNumber = "1.30.0",
+        releaseDate = "2026-11-26",
+        title = "DRX Aether Reconstruction — iOS-Inspired Futuristic Gaming Ecosystem",
+        badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.SECURITY),
+        newFeatures =
+          listOf(
+            "Meluncurkan bahasa desain DRX AETHER (#05060A, #090D15, #101722, #151E2B, Electric Blue #087BFF, Neon Cyan #12D9FF, Ice Blue #9AEAFF) dengan partikel latar dinamis, border rim kaca berlapis, dan kapsul navigasi mengambang yang menghormati Reduce Motion.",
+            "Menghadirkan DRX Unified Diagnostic Report Engine yang menggabungkan Thermal, Memory, Storage, Network, Battery, dan Stabilitas Aplikasi ke dalam satu laporan siap salin & bagikan.",
+            "Menata ulang Tools Hub menjadi 6 modul kategori terstruktur (Performance, Capture, Audio, Diagnostics, Utilities, Gaming Intelligence) lengkap dengan pill status langsung (READY/ACTIVE/REC/NEW).",
+            "Menghadirkan DRX Activity Center bersegmen ala iOS (All, Gaming, Captures, Notifications) dengan feed kronologis terpadu dan pintasan laporan diagnostik.",
+            "Menyelaraskan DRX Control Island (Floating Edge Control Center) dengan panel kaca semi-transparan dan strip tepi Ice-Blue/Cyan/Electric-Blue.",
+          ),
+        improvements =
+          listOf(
+            "Merekonstruksi Home Dashboard sebagai Aether Performance Center dengan cincin kesiapan (DrxAetherPerformanceRing), grid telemetri 6-KPI, Quick Profile, dan 6 kartu cepat.",
+            "Mengorganisasi Settings menjadi 9 grup terstruktur ala iOS (Appearance, Floating Controls, Gaming Tools, Notifications, Capture Settings, Performance Monitoring terhubung live, Permissions, Storage & Privacy, dan About).",
+            "Menyatukan seluruh layar lain (Games, Game Detail, Profiles, Utilities, Statistics, About, dan Cinematic/Boost/Launch overlays) ke atmosfer DRX Aether transparan.",
+          ),
+        bugFixes =
+          listOf(
+            "Memperbaiki struktur kurung dan keterbacaan tata letak pada Settings serta menghapus impor ganda di modul Utilities/Profile.",
+            "Menyelesaikan audit mendalam Kelompok 1–8: sinkronisasi izin ON_RESUME di Settings, Focus Mode, Pre-Game Check, Crash/Compatibility/Storage/Profile, konfirmasi hapus & reset aman, pengisian banner status interaktif tanpa Toast blocking, serta konsistensi target sentuh minimal 48dp di seluruh layar.",
+            "Memperkuat keandalan Capture & Diagnostics: pengosongan session orphan saat gagal meluncurkan game, penundaan MediaProjection blank-frame, SessionGuard snooze/dismiss sync, Network & Update error handling, dan validasi lampiran wallpaper/SAF.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Menggunakan parameter spring terpadu (SpringSnappy & SpringBouncy) dengan bypass otomatis saat Reduce Motion OS atau penghemat animasi aktif.",
+          ),
+        additionalNotes =
+          "Tetap 100% mempertahankan fitur, profil supporter read-only NANAY, jalur MediaStore Screenshot & ScreenRecorder, serta kejujuran metrik OS Android.",
+      ),
+      AppUpdateEntry(
         versionNumber = "1.25.5",
         releaseDate = "2026-11-25",
         title = "DRX Elite Blue Overhaul, Screenshot Studio Fix & Gaming Intelligence Suite",
@@ -32,18 +64,18 @@ object DrxUpdateCatalog {
           listOf(
             "Menghadirkan DRX Screenshot Studio dengan 2 mode tangkapan nyata: Mode 1 App Window (PixelCopy/Canvas) & Mode 2 Full Screen Capture (MediaProjection) dalam format PNG atau JPEG, efek flash, pratinjau layar penuh, Share, Rename, Delete, dan Capture Again.",
             "Mengintegrasikan animasi GIF Reveal DRX borderless (berlatar #000000 tanpa bingkai kotak) ke dalam App Intro, Dedicated Boost Overlay, dan Game Launch Overlay dengan kontrol Skip serta dukungan Reduce Motion.",
-            "Menghadirkan suite fitur Gaming Intelligence lengkap: DRX Session & Lag Timeline (MEMORY_PRESSURE, RECORDING_STARTED, FPS_DROP + korelasi), Live Network Stability Monitor, DRX Thermal Guard, DRX Session Recap otomatis setelah sesi selesai, DRX Smart Storage Inspector, dan DRX Game Compatibility Check.",
+            "Menghadirkan suite fitur Gaming Intelligence lengkap: DRX Session & Lag Timeline (MEMORY_PRESSURE, RECORDING_STARTED, FPS_DROP + korelasi), Live Network Stability Monitor, DRX Thermal Guard, DRX Session Guard (pengingat istirahat, baterai rendah, thermal & durasi sesi), DRX Session Recap otomatis setelah sesi selesai, DRX Smart Storage Inspector, dan DRX Game Compatibility Check.",
             "Melengkapi DRX Resource Report, Game Profile Automation, Pre-Game Check, Touch Response Test 5 mode, Display Intelligence (pemilih Display.Mode), Gaming Focus Mode (Priority DND aman untuk alarm), serta indikator DevicePerformanceState nyata di Dashboard.",
             "Menyelaraskan palet DRX ELITE BLUE (#050609, #090D14, #101722, #151E2B, #087BFF, #15D9FF) di seluruh layar dan Floating Control Center.",
           ),
         improvements =
           listOf(
             "Mengonsolidasikan Floating Edge Control Center menjadi 5 tab ringkas (Home, Apps, Voice, Tools, Monitor) serta memperbarui akses cepat Screenshot di Dashboard menuju DRX Screenshot Studio.",
-            "Menambahkan dukungan NetworkCallback langsung pada Network Monitor untuk memantau transisi jaringan dan gangguan koneksi beserta disclaimer host diagnostik TCP yang transparan.",
+            "Menambahkan pencarian cepat, pinch/double-tap zoom pada pratinjau DRX Media Hub & Screenshot Studio, serta dukungan NetworkCallback langsung pada Network Monitor.",
           ),
         bugFixes =
           listOf(
-            "Memperbaiki sistem Screenshot agar membuang frame hitam/kosong saat warm-up VirtualDisplay, memotong rowStride/pixelStride ImageReader secara presisi, membuat nama file unik anti-tabrakan, dan menangani surface dilindungi FLAG_SECURE secara jujur.",
+            "Memperbaiki sistem Screenshot agar membuang frame hitam/kosong saat warm-up VirtualDisplay, menyembunyikan tombol Floating Edge sementara sebelum tangkapan layar agar tidak ikut terekam, memotong rowStride/pixelStride ImageReader secara presisi, dan menangani surface FLAG_SECURE secara jujur.",
             "Memperkuat migrasi Room Database v6 (MIGRATION_5_6) untuk tabel session_timeline_events dan game_profile_automations.",
           ),
         performanceImprovements =

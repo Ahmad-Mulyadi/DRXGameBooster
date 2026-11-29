@@ -21,10 +21,12 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,10 +34,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.db.GameEntity
 import com.example.data.model.LanguageMode
@@ -67,8 +75,10 @@ fun SmartStorageInspectorScreen(
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val prefs by diagnosticsViewModel.userPrefs.collectAsStateWithLifecycle()
   val snapshot by diagnosticsViewModel.smartStorage.collectAsStateWithLifecycle()
+  val isRefreshing by diagnosticsViewModel.isRefreshingStorage.collectAsStateWithLifecycle()
   val isClearing by diagnosticsViewModel.isClearingCache.collectAsStateWithLifecycle()
   val actionBanner by diagnosticsViewModel.actionBanner.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
@@ -79,13 +89,24 @@ fun SmartStorageInspectorScreen(
     diagnosticsViewModel.refreshSmartStorage(games)
   }
 
+  DisposableEffect(lifecycleOwner, games) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          diagnosticsViewModel.refreshSmartStorage(games)
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   LazyColumn(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("storage_inspector_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -109,7 +130,23 @@ fun SmartStorageInspectorScreen(
     }
 
     val snap = snapshot
-    if (snap != null) {
+    if (snap == null) {
+      item {
+        DrxGlassCard(accentColor = drxColors.electricBlue) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            CircularProgressIndicator(strokeWidth = 2.5.dp, color = drxColors.neonCyan)
+            Text(
+              text = if (isIndo) "Memindai penyimpanan perangkat & cache DRX..." else "Inspecting device storage & DRX cache...",
+              style = MaterialTheme.typography.bodyMedium,
+            )
+          }
+        }
+      }
+    } else {
       val usedFraction =
         if (snap.deviceTotalBytes > 0L) (snap.deviceUsedBytes.toFloat() / snap.deviceTotalBytes.toFloat()).coerceIn(0f, 1f)
         else 0f
@@ -182,13 +219,14 @@ fun SmartStorageInspectorScreen(
             DrxPrimaryButton(
               label = if (isIndo) "Bersihkan Cache DRX" else "Clear DRX Cache",
               icon = Icons.Default.CleaningServices,
-              enabled = !isClearing,
+              enabled = !isClearing && !isRefreshing,
               onClick = { confirmClearCache = true },
               modifier = Modifier.weight(1f).testTag("storage_clear_cache_button"),
             )
             DrxSecondaryButton(
-              label = if (isIndo) "Refresh" else "Refresh",
+              label = if (isRefreshing) (if (isIndo) "Memindai..." else "Scanning...") else "Refresh",
               icon = Icons.Default.Refresh,
+              enabled = !isRefreshing && !isClearing,
               onClick = { diagnosticsViewModel.refreshSmartStorage(games) },
               modifier = Modifier.weight(0.65f),
             )
@@ -215,6 +253,11 @@ fun SmartStorageInspectorScreen(
               runCatching {
                 context.startActivity(
                   Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+              }.onFailure { err ->
+                diagnosticsViewModel.postActionBanner(
+                  if (isIndo) "Tidak dapat membuka pengaturan penyimpanan: ${err.message ?: "Error"}"
+                  else "Unable to open OS storage settings: ${err.message ?: "Error"}"
                 )
               }
             },
@@ -286,8 +329,27 @@ fun SmartStorageInspectorScreen(
 
 @Composable
 private fun StorageRow(label: String, value: String) {
-  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-    Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(value, style = MaterialTheme.typography.titleSmall, color = LocalDrxColors.current.neonCyan)
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+    Spacer(Modifier.width(12.dp))
+    Text(
+      text = value,
+      style = MaterialTheme.typography.titleSmall,
+      color = LocalDrxColors.current.neonCyan,
+      textAlign = TextAlign.End,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
   }
 }

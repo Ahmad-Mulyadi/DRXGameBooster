@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +68,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.db.GameEntity
 import com.example.data.db.GameSessionEntity
@@ -80,6 +85,8 @@ import com.example.i18n.LocalStrings
 import com.example.system.DrxMediaStorageManager
 import com.example.system.GameStatsCollector
 import com.example.system.TimeAndSizeFormatters
+import com.example.ui.theme.DrxCustomModal
+import com.example.ui.theme.DrxDangerButton
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxHairlineDivider
 import com.example.ui.theme.DrxInfoTooltipIcon
@@ -122,6 +129,19 @@ fun GameDetailStatsScreen(
 
   var is30DaysChart by remember { mutableStateOf(false) }
   var historyFilter by remember { mutableStateOf(StatsTimeFilter.ALL) }
+  var showClearConfirm by remember { mutableStateOf(false) }
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner, packageName) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          viewModel.loadGameDetailStatistics(packageName)
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   LaunchedEffect(packageName, sessions.size) {
     viewModel.loadGameDetailStatistics(packageName)
@@ -147,7 +167,10 @@ fun GameDetailStatsScreen(
     }
 
   val drxGame = remember(games, packageName) { games.find { it.packageName == packageName } }
-  val iconBmp = remember(packageName) { viewModel.loadAppIcon(packageName) }
+  val iconBmp by
+    produceState<ImageBitmap?>(initialValue = null, key1 = packageName) {
+      value = withContext(Dispatchers.IO) { viewModel.loadAppIcon(packageName) }
+    }
   val recentMedia by
     produceState<List<MediaGalleryItem>>(initialValue = emptyList(), key1 = packageName) {
       value =
@@ -160,9 +183,9 @@ fun GameDetailStatsScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("game_detail_stats_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -229,11 +252,11 @@ fun GameDetailStatsScreen(
       }
     }
 
-    // 1. HERO GAME HEADER CARD (Artwork-Framed Banner)
+    // 1. HERO GAME HEADER CARD (Editorial Aether Artwork-Framed Banner)
     item {
       val info = stats.gameInfo
       DrxStaggeredEntrance(index = 0, animationsEnabled = prefs.animationsEnabled) {
-        val bannerShape = RoundedCornerShape(24.dp)
+        val bannerShape = RoundedCornerShape(28.dp)
         Box(
           modifier =
             Modifier
@@ -242,13 +265,17 @@ fun GameDetailStatsScreen(
               .background(
                 Brush.linearGradient(
                   listOf(
-                    drxColors.electricBlue.copy(alpha = 0.20f),
-                    drxColors.elevatedSurface,
-                    drxColors.cardSurface,
+                    drxColors.electricBlue.copy(alpha = 0.24f),
+                    drxColors.elevatedSurface.copy(alpha = 0.94f),
+                    drxColors.cardSurface.copy(alpha = 0.96f),
                   )
                 )
               )
-              .border(1.dp, drxColors.electricBlue.copy(alpha = 0.38f), bannerShape)
+              .border(
+                1.dp,
+                Brush.verticalGradient(listOf(drxColors.iceBlue.copy(alpha = 0.34f), drxColors.glassBorder)),
+                bannerShape,
+              )
               .padding(18.dp),
         ) {
           Column(modifier = Modifier.fillMaxWidth()) {
@@ -256,9 +283,10 @@ fun GameDetailStatsScreen(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              if (iconBmp != null) {
+              val bmp = iconBmp
+              if (bmp != null) {
                 Image(
-                  bitmap = iconBmp,
+                  bitmap = bmp,
                   contentDescription = info.appName,
                   modifier =
                     Modifier
@@ -737,8 +765,8 @@ fun GameDetailStatsScreen(
             DrxSecondaryButton(
               label = strings.clearHistoryBtn,
               icon = Icons.Default.DeleteSweep,
-              onClick = { viewModel.clearHistory() },
-              modifier = Modifier.height(38.dp).testTag("clear_game_sessions_btn"),
+              onClick = { showClearConfirm = true },
+              modifier = Modifier.testTag("clear_game_sessions_btn"),
             )
           }
         }
@@ -770,6 +798,14 @@ fun GameDetailStatsScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+          if (historyFilter != StatsTimeFilter.ALL) {
+            Spacer(Modifier.height(10.dp))
+            DrxSecondaryButton(
+              label = if (isIndo) "Tampilkan Semua" else "Show All",
+              onClick = { historyFilter = StatsTimeFilter.ALL },
+              modifier = Modifier.fillMaxWidth().testTag("detail_sessions_reset_filter_btn"),
+            )
+          }
         }
       }
     } else {
@@ -806,6 +842,37 @@ fun GameDetailStatsScreen(
             )
           }
         }
+      }
+    }
+  }
+
+  if (showClearConfirm) {
+    DrxCustomModal(
+      title = strings.clearHistoryBtn,
+      onDismiss = { showClearConfirm = false },
+    ) {
+      Text(
+        text =
+          if (isIndo) "Tindakan ini akan menghapus seluruh riwayat sesi & statistik diagnostik yang tersimpan di DRX."
+          else "This will permanently clear all saved DRX session history and diagnostic telemetry records.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(Modifier.height(14.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Batal" else "Cancel",
+          onClick = { showClearConfirm = false },
+          modifier = Modifier.weight(1f),
+        )
+        DrxDangerButton(
+          label = strings.clearHistoryBtn,
+          onClick = {
+            viewModel.clearHistory()
+            showClearConfirm = false
+          },
+          modifier = Modifier.weight(1f),
+        )
       }
     }
   }
@@ -853,6 +920,8 @@ fun DrxActivityBarChart(
             text = b.dayLabel,
             style = DrxTypographyTokens.caption,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
           )
         }
       }

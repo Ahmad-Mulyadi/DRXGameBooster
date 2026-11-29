@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -37,11 +39,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,6 +57,7 @@ import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxHairlineDivider
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
@@ -70,13 +76,21 @@ fun CustomizationScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
-  val context = LocalContext.current
   val isIndo = prefs.language == LanguageMode.INDONESIAN
+
+  var customizationBanner by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
   val wallpaperPicker =
     rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
       if (uri != null) {
-        viewModel.updateCustomWallpaperFromUri(uri)
+        viewModel.updateCustomWallpaperFromUri(uri) { ok ->
+          customizationBanner =
+            if (ok) {
+              (if (isIndo) "Wallpaper kustom diterapkan." else "Custom wallpaper applied.") to false
+            } else {
+              (if (isIndo) "Gagal memuat gambar wallpaper yang dipilih." else "Unable to read the selected wallpaper image.") to true
+            }
+        }
       }
     }
 
@@ -96,9 +110,9 @@ fun CustomizationScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("customization_screen_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -107,6 +121,18 @@ fun CustomizationScreen(
         subtitle = strings.customizationCenterSub,
         onBack = onBack,
       )
+    }
+
+    customizationBanner?.let { (message, isError) ->
+      item {
+        DrxNotificationBanner(
+          title = strings.wallpaperTitle,
+          body = message,
+          accentColor = if (isError) drxColors.alertCrimson else drxColors.optimalGreen,
+          icon = if (isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+          onDismiss = { customizationBanner = null },
+        )
+      }
     }
 
     // 7 DRX Theme Presets
@@ -181,7 +207,7 @@ fun CustomizationScreen(
               shape = RoundedCornerShape(50),
               color = if (selected) swatch.copy(alpha = 0.22f) else drxColors.elevatedSurface,
               border = BorderStroke(1.dp, if (selected) swatch else drxColors.glassBorder),
-              modifier = Modifier.height(40.dp).testTag("accent_option_${label.lowercase().replace(' ', '_')}"),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("accent_option_${label.lowercase().replace(' ', '_')}"),
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -231,16 +257,13 @@ fun CustomizationScreen(
             label = strings.chooseWallpaperBtn,
             icon = Icons.Default.Wallpaper,
             onClick = {
-              try {
+              runCatching {
                 wallpaperPicker.launch(
                   PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
-              } catch (_: Throwable) {
-                Toast.makeText(
-                  context,
-                  if (isIndo) "Pemilih gambar tidak tersedia di perangkat ini." else "Image picker is unavailable on this device.",
-                  Toast.LENGTH_SHORT,
-                ).show()
+              }.onFailure {
+                customizationBanner =
+                  (if (isIndo) "Pemilih gambar tidak tersedia di perangkat ini." else "Image picker is unavailable on this device.") to true
               }
             },
             modifier = Modifier.weight(1f).testTag("choose_wallpaper_btn"),
@@ -248,7 +271,11 @@ fun CustomizationScreen(
           DrxSecondaryButton(
             label = strings.resetWallpaperBtn,
             enabled = prefs.customWallpaperPath.isNotBlank(),
-            onClick = { viewModel.clearCustomWallpaper() },
+            onClick = {
+              viewModel.clearCustomWallpaper()
+              customizationBanner =
+                (if (isIndo) "Wallpaper dikembalikan ke latar tema DRX." else "Wallpaper reset to DRX theme background.") to false
+            },
             modifier = Modifier.weight(1f).testTag("reset_wallpaper_btn"),
           )
         }

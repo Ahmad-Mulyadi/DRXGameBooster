@@ -88,6 +88,7 @@ class FloatingMiniWindowManager(
   private var hudAlpha: Float = 0.90f
   private var hudAutoHide: Boolean = false
   private var hudIsIndo: Boolean = false
+  @Volatile private var hudMonitoringActive: Boolean = true
   private var hudPollTick: Int = 0
   private var cachedStorageFreeText: String = "-"
   private val hudHandler = Handler(Looper.getMainLooper())
@@ -110,6 +111,7 @@ class FloatingMiniWindowManager(
     y: Int,
     alpha: Float,
     autoHide: Boolean,
+    monitoringActive: Boolean = hudMonitoringActive,
   ) {
     dismissLiveHud(notifyCallback = false)
     if (!Settings.canDrawOverlays(context)) return
@@ -117,6 +119,7 @@ class FloatingMiniWindowManager(
     hudIsIndo = isIndo
     hudAlpha = alpha.sanitizeFinite(0.90f).coerceIn(0.35f, 1.0f)
     hudAutoHide = autoHide
+    hudMonitoringActive = monitoringActive
     hudPollTick = 0
 
     val overlayType =
@@ -143,8 +146,8 @@ class FloatingMiniWindowManager(
 
     val bg =
       GradientDrawable().apply {
-        setColor("#EB090D14".toColorInt())
-        setStroke(dp(1), "#3815D9FF".toColorInt())
+        setColor("#EB090D15".toColorInt())
+        setStroke(dp(1), "#5512D9FF".toColorInt())
         cornerRadius = dp(22).toFloat()
       }
 
@@ -165,7 +168,7 @@ class FloatingMiniWindowManager(
     val titleView =
       TextView(context).apply {
         text = "DRX HUD"
-        setTextColor("#15D9FF".toColorInt())
+        setTextColor("#12D9FF".toColorInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         typeface = DrxOverlayFonts.manropeSemiBold(context)
         setPadding(0, 0, dp(8), 0)
@@ -339,9 +342,16 @@ class FloatingMiniWindowManager(
     }
   }
 
-  fun updateHudStyle(mode: HudDisplayMode, alpha: Float, autoHide: Boolean, isIndo: Boolean) {
+  fun updateHudStyle(
+    mode: HudDisplayMode,
+    alpha: Float,
+    autoHide: Boolean,
+    isIndo: Boolean,
+    monitoringActive: Boolean = hudMonitoringActive,
+  ) {
     hudIsIndo = isIndo
     hudAutoHide = autoHide
+    hudMonitoringActive = monitoringActive
     hudAlpha = alpha.sanitizeFinite(0.90f).coerceIn(0.35f, 1.0f)
     if (hudDisplayMode != mode) {
       hudDisplayMode = mode
@@ -349,8 +359,13 @@ class FloatingMiniWindowManager(
     }
     hudContainer?.alpha = hudAlpha
     hudHonestNote?.text =
-      if (hudIsIndo) "Game FPS dibatasi OS • Menampilkan UI FPS & telemetri asli"
-      else "Game FPS unavailable on this device • Live UI FPS & telemetry"
+      if (!hudMonitoringActive) {
+        if (hudIsIndo) "Pemantauan telemetri dijeda • Aktifkan lagi di Device Monitor"
+        else "Telemetry monitoring paused • Resume in Device Monitor"
+      } else {
+        if (hudIsIndo) "Game FPS dibatasi OS • Menampilkan UI FPS & telemetri asli"
+        else "Game FPS unavailable on this device • Live UI FPS & telemetry"
+      }
     updateLiveHudMetrics(forceHeavyRefresh = true)
     scheduleHudAutoHide()
   }
@@ -411,17 +426,44 @@ class FloatingMiniWindowManager(
         else -> ""
       }
 
+    val pauseBadge =
+      if (!hudMonitoringActive && !rec.isRecording) {
+        if (hudIsIndo) " • JEDA" else " • PAUSED"
+      } else {
+        ""
+      }
+
     hudHeaderTitle?.text =
-      if (rec.isRecording) "DRX HUD$recBadge" else "DRX HUD (${hudDisplayMode.label})"
+      if (recBadge.isNotEmpty() || pauseBadge.isNotEmpty()) "DRX HUD$recBadge$pauseBadge"
+      else "DRX HUD (${hudDisplayMode.label})"
 
     hudPrimaryLine?.text =
-      String.format(
-        Locale.US,
-        "UI %d FPS • %.1f°C • RAM %d MB",
-        uiFps,
-        tempC,
-        freeMb,
-      )
+      if (!hudMonitoringActive) {
+        String.format(
+          Locale.US,
+          "%s • %.1f°C • RAM %d MB",
+          if (hudIsIndo) "FPS DIJEDA" else "FPS PAUSED",
+          tempC,
+          freeMb,
+        )
+      } else {
+        String.format(
+          Locale.US,
+          "UI %d FPS • %.1f°C • RAM %d MB",
+          uiFps,
+          tempC,
+          freeMb,
+        )
+      }
+
+    hudHonestNote?.text =
+      if (!hudMonitoringActive) {
+        if (hudIsIndo) "Pemantauan telemetri dijeda • Aktifkan lagi di Device Monitor"
+        else "Telemetry monitoring paused • Resume in Device Monitor"
+      } else {
+        if (hudIsIndo) "Game FPS dibatasi OS • Menampilkan UI FPS & telemetri asli"
+        else "Game FPS unavailable on this device • Live UI FPS & telemetry"
+      }
 
     if (hudDisplayMode == HudDisplayMode.STANDARD) {
       val cpuLabel =
@@ -433,7 +475,9 @@ class FloatingMiniWindowManager(
           "RAM Used: $usedPct% ($freeMb/$totalMb MB) • Sto Free: $cachedStorageFreeText"
     } else if (hudDisplayMode == HudDisplayMode.FULL) {
       val cpuFreq = snap.cpuInfo.currentFreqMhz?.let { "${it}MHz" } ?: "${snap.cpuInfo.cores} Cores"
-      val cpuPct = snap.cpuInfo.usagePercent?.let { "${it.safeRoundToInt()}%" } ?: "OS Restricted"
+      val cpuPct =
+        snap.cpuInfo.usagePercent?.let { "${it.safeRoundToInt()}%" }
+          ?: (if (hudIsIndo) "Dibatasi OS" else "OS Restricted")
       val thermalLabel =
         when (snap.thermalStatusCode) {
           PowerManager.THERMAL_STATUS_NONE -> "None"
@@ -443,9 +487,17 @@ class FloatingMiniWindowManager(
           PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
           else -> "Normal"
         }
-      val link = snap.networkSnapshot.linkSpeedMbps?.let { "$it Mbps" } ?: snap.networkSnapshot.networkSubType
+      val link =
+        if (!snap.networkSnapshot.isConnected) {
+          if (hudIsIndo) "Terputus" else "Disconnected"
+        } else {
+          snap.networkSnapshot.linkSpeedMbps?.let { "$it Mbps" } ?: snap.networkSnapshot.networkSubType
+        }
+      val frameLabel =
+        if (!hudMonitoringActive) (if (hudIsIndo) "Dijeda" else "Paused")
+        else "${String.format(Locale.US, "%.1f", snap.frameTimeMs.sanitizeFinite(16.6f))} ms"
       hudSecondaryLine?.text =
-        "CPU: $cpuFreq ($cpuPct) • Frame: ${String.format(Locale.US, "%.1f", snap.frameTimeMs.sanitizeFinite(16.6f))} ms\n" +
+        "CPU: $cpuFreq ($cpuPct) • Frame: $frameLabel\n" +
           "RAM: $usedPct% ($freeMb/${totalMb} MB Free) • Sto: $cachedStorageFreeText\n" +
           "Bat: ${snap.batteryInfo.levelPercent}% (${snap.batteryInfo.chargeSource}) • Thermal: $thermalLabel\n" +
           "Net: ${snap.networkSnapshot.transportType} ($link) • Screen ${refreshHz}Hz"
@@ -529,8 +581,8 @@ class FloatingMiniWindowManager(
 
     val bg =
       GradientDrawable().apply {
-        setColor("#F4101722".toColorInt())
-        setStroke(dp(1), "#38087BFF".toColorInt())
+        setColor("#F4090D15".toColorInt())
+        setStroke(dp(1), "#4012D9FF".toColorInt())
         cornerRadius = dp(24).toFloat()
       }
 
@@ -722,7 +774,7 @@ class FloatingMiniWindowManager(
       TextView(context).apply {
         text = calcDisplay
         gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        setTextColor("#15D9FF".toColorInt())
+        setTextColor("#12D9FF".toColorInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
         typeface = DrxOverlayFonts.manropeBold(context)
         fontFeatureSettings = "tnum"
@@ -970,7 +1022,7 @@ class FloatingMiniWindowManager(
   private fun buildTimerBody(parent: LinearLayout) {
     val label =
       TextView(context).apply {
-        setTextColor("#15D9FF".toColorInt())
+        setTextColor("#12D9FF".toColorInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
         typeface = DrxOverlayFonts.manropeBold(context)
         fontFeatureSettings = "tnum"
@@ -1034,8 +1086,9 @@ class FloatingMiniWindowManager(
       text = label
       gravity = Gravity.CENTER
       setTextColor(textHex.toColorInt())
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
       typeface = DrxOverlayFonts.interSemiBold(context)
+      minHeight = dp(32)
       background =
         GradientDrawable().apply {
           setColor(bgHex.toColorInt())
@@ -1047,7 +1100,7 @@ class FloatingMiniWindowManager(
           LinearLayout.LayoutParams.WRAP_CONTENT,
           LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply { marginStart = dp(4) }
-      setPadding(dp(8), dp(3), dp(8), dp(3))
+      setPadding(dp(10), dp(6), dp(10), dp(6))
       setOnClickListener { onClick() }
     }
   }

@@ -33,16 +33,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.db.GameSessionEntity
 import com.example.data.model.AppUsageSummary
@@ -57,7 +62,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxCustomSlider
+import com.example.ui.theme.DrxDangerButton
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxGroupedCard
 import com.example.ui.theme.DrxHairlineDivider
@@ -90,6 +97,18 @@ fun ProfileHubScreen(
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   val activity = LocalActivity.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          viewModel.refreshSystemStates()
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   val totalMinutes = sessions.sumOf { it.durationMs } / 60_000L
   val mostPlayed =
@@ -99,8 +118,8 @@ fun ProfileHubScreen(
       ?.key ?: "-"
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 108.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -130,7 +149,6 @@ fun ProfileHubScreen(
           DrxSecondaryButton(
             label = strings.selectProfile,
             onClick = onOpenAllProfiles,
-            modifier = Modifier.height(38.dp),
           )
         }
         Spacer(Modifier.height(12.dp))
@@ -183,7 +201,6 @@ fun ProfileHubScreen(
           DrxPrimaryButton(
             label = strings.grantPermission,
             onClick = { viewModel.tweaksManager.openUsageAccessSettings() },
-            modifier = Modifier.height(40.dp),
           )
         } else {
           appUsage.take(5).forEachIndexed { idx, app ->
@@ -321,8 +338,8 @@ fun ProfilesScreen(
   val activity = LocalActivity.current
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 108.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item { DrxScreenHeader(title = strings.profilesTitle, onBack = onBack) }
@@ -399,6 +416,7 @@ fun UtilitiesScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
+  val isIndo = strings.navSettings == "Setelan"
 
   val swMs by toolsViewModel.stopwatchMs.collectAsStateWithLifecycle()
   val swRunning by toolsViewModel.stopwatchRunning.collectAsStateWithLifecycle()
@@ -410,6 +428,7 @@ fun UtilitiesScreen(
 
   var noteTitle by remember { mutableStateOf("") }
   var noteBody by remember { mutableStateOf("") }
+  var noteFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
   var killsInput by remember { mutableStateOf("12") }
   var deathsInput by remember { mutableStateOf("3") }
@@ -417,8 +436,8 @@ fun UtilitiesScreen(
   var sensInput by remember { mutableStateOf("1.5") }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 108.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item { DrxScreenHeader(title = strings.utilitiesTitle, onBack = onBack) }
@@ -572,7 +591,10 @@ fun UtilitiesScreen(
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
           value = noteTitle,
-          onValueChange = { noteTitle = it },
+          onValueChange = {
+            noteTitle = it
+            if (noteFeedback != null) noteFeedback = null
+          },
           label = { Text("Title / Game") },
           singleLine = true,
           shape = RoundedCornerShape(12.dp),
@@ -582,19 +604,37 @@ fun UtilitiesScreen(
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
           value = noteBody,
-          onValueChange = { noteBody = it },
+          onValueChange = {
+            noteBody = it
+            if (noteFeedback != null) noteFeedback = null
+          },
           label = { Text("Loadout / Sensi / Strategy Notes") },
           shape = RoundedCornerShape(12.dp),
           colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = drxColors.glassBorder),
           modifier = Modifier.fillMaxWidth(),
         )
+        noteFeedback?.let { (msg, isError) ->
+          Spacer(Modifier.height(8.dp))
+          Text(
+            text = msg,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isError) drxColors.alertCrimson else drxColors.optimalGreen,
+          )
+        }
         Spacer(Modifier.height(10.dp))
         DrxPrimaryButton(
           label = strings.addNote,
           onClick = {
-            toolsViewModel.saveNote(noteTitle, noteBody, "")
-            noteTitle = ""
-            noteBody = ""
+            if (noteTitle.isBlank() && noteBody.isBlank()) {
+              noteFeedback =
+                (if (isIndo) "Isi judul atau catatan taktis sebelum menyimpan."
+                else "Enter a title or strategy note before saving.") to true
+            } else {
+              toolsViewModel.saveNote(noteTitle, noteBody, "")
+              noteTitle = ""
+              noteBody = ""
+              noteFeedback = (if (isIndo) "Catatan taktis tersimpan." else "Tactical note saved.") to false
+            }
           },
           modifier = Modifier.fillMaxWidth().testTag("save_note_button"),
         )
@@ -612,7 +652,7 @@ fun UtilitiesScreen(
             Text(note.title, style = MaterialTheme.typography.titleMedium)
             Text(note.content, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           }
-          IconButton(onClick = { toolsViewModel.deleteNote(note.id) }, modifier = Modifier.size(44.dp)) {
+          IconButton(onClick = { toolsViewModel.deleteNote(note.id) }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Note", tint = drxColors.silver)
           }
         }
@@ -629,6 +669,7 @@ fun StatisticsScreen(
   onOpenGameStats: (String) -> Unit = {},
   onGrantUsageAccess: () -> Unit = {},
   onClearHistory: () -> Unit = {},
+  onRefreshStats: () -> Unit = {},
 ) {
   if (onBack != null) {
     BackHandler(onBack = onBack)
@@ -637,9 +678,22 @@ fun StatisticsScreen(
   val drxColors = LocalDrxColors.current
   val isIndo = strings.navSettings == "Setelan"
 
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          onRefreshStats()
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   var isMonthlyChart by remember { mutableStateOf(false) }
   var timeFilter by remember { mutableStateOf(StatsTimeFilter.ALL) }
   var selectedGameFilterPkg by remember { mutableStateOf<String?>(null) }
+  var showClearAllConfirm by remember { mutableStateOf(false) }
 
   val totalMs = globalStats?.totalPlaytimeMs ?: sessions.sumOf { it.durationMs }
   val totalSessionCount = globalStats?.totalSessionsCount ?: sessions.size
@@ -694,9 +748,9 @@ fun StatisticsScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("global_stats_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 108.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item {
@@ -934,8 +988,8 @@ fun StatisticsScreen(
             DrxSecondaryButton(
               label = strings.clearHistoryBtn,
               icon = Icons.Default.DeleteSweep,
-              onClick = onClearHistory,
-              modifier = Modifier.height(38.dp).testTag("clear_all_sessions_btn"),
+              onClick = { showClearAllConfirm = true },
+              modifier = Modifier.testTag("clear_all_sessions_btn"),
             )
           }
         }
@@ -983,6 +1037,17 @@ fun StatisticsScreen(
       item {
         DrxGlassCard {
           Text(strings.noSessionsYet, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          if (timeFilter != StatsTimeFilter.ALL || selectedGameFilterPkg != null) {
+            Spacer(Modifier.height(10.dp))
+            DrxSecondaryButton(
+              label = if (isIndo) "Reset Filter" else "Reset Filter",
+              onClick = {
+                timeFilter = StatsTimeFilter.ALL
+                selectedGameFilterPkg = null
+              },
+              modifier = Modifier.fillMaxWidth().testTag("global_stats_reset_filter_btn"),
+            )
+          }
         }
       }
     } else {
@@ -1012,6 +1077,37 @@ fun StatisticsScreen(
             )
           }
         }
+      }
+    }
+  }
+
+  if (showClearAllConfirm) {
+    DrxCustomModal(
+      title = strings.clearHistoryBtn,
+      onDismiss = { showClearAllConfirm = false },
+    ) {
+      Text(
+        text =
+          if (isIndo) "Seluruh riwayat sesi bermain dan catatan diagnostik yang tersimpan di DRX akan dihapus."
+          else "All saved gaming session history and diagnostic records in DRX will be permanently cleared.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(Modifier.height(14.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Batal" else "Cancel",
+          onClick = { showClearAllConfirm = false },
+          modifier = Modifier.weight(1f),
+        )
+        DrxDangerButton(
+          label = strings.clearHistoryBtn,
+          onClick = {
+            onClearHistory()
+            showClearAllConfirm = false
+          },
+          modifier = Modifier.weight(1f),
+        )
       }
     }
   }

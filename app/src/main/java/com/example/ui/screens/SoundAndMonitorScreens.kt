@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.PlayArrow
@@ -75,8 +78,8 @@ fun SoundCenterScreen(
   val isPlayingTest by toolsViewModel.isPlayingAudioTest.collectAsStateWithLifecycle()
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("sound_center_list"),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item { DrxScreenHeader(title = strings.soundCenterTitle, subtitle = "5-Band EQ • Spatial Test", onBack = onBack) }
@@ -200,7 +203,10 @@ fun DeviceMonitorScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
+  val context = androidx.compose.ui.platform.LocalContext.current
+  val isIndo = strings.closeLabel == "Tutup"
   var showReportModal by remember { mutableStateOf(false) }
+  var reportCopied by remember { mutableStateOf(false) }
 
   val bat = telemetry.batteryInfo
   val mem = telemetry.memoryInfo
@@ -208,6 +214,8 @@ fun DeviceMonitorScreen(
   val cpu = telemetry.cpuInfo
   val disp = telemetry.displayInfo
   val net = telemetry.networkSnapshot
+  val uiFpsInt = telemetry.uiFps.safeRoundToInt(60)
+  val refreshHz = disp.refreshRateHz.safeRoundToInt(60).coerceAtLeast(30)
 
   val healthText =
     when (bat.healthCode) {
@@ -233,14 +241,16 @@ fun DeviceMonitorScreen(
     }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("device_monitor_list"),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item {
       DrxScreenHeader(
         title = strings.deviceMonitorTitle,
-        subtitle = "Thermal: $thermalText • ${telemetry.uiFps.safeRoundToInt(60)} FPS",
+        subtitle =
+          if (isMonitoringActive) "Thermal: $thermalText • $uiFpsInt FPS"
+          else "Thermal: $thermalText • ${if (isIndo) "Dijeda" else "Paused"}",
         onBack = onBack,
         trailing = {
           DrxStatusPill(
@@ -249,6 +259,22 @@ fun DeviceMonitorScreen(
           )
         },
       )
+    }
+
+    if (!isMonitoringActive) {
+      item {
+        com.example.ui.theme.DrxNotificationBanner(
+          title = if (isIndo) "Pemantauan Performa Dijeda" else "Performance Monitoring Paused",
+          body =
+            if (isIndo) {
+              "Polling telemetri & Choreographer UI FPS dihentikan sementara untuk menghemat daya."
+            } else {
+              "Live telemetry polling & Choreographer UI FPS sampling are paused to save power."
+            },
+          accentColor = drxColors.warningAmber,
+          icon = Icons.Default.Stop,
+        )
+      }
     }
 
     item {
@@ -261,14 +287,54 @@ fun DeviceMonitorScreen(
           icon = if (isMonitoringActive) Icons.Default.Stop else Icons.Default.PlayArrow,
           accentColor = if (isMonitoringActive) drxColors.warningAmber else drxColors.optimalGreen,
           onClick = { onToggleMonitoring(!isMonitoringActive) },
-          modifier = Modifier.weight(1f).testTag("toggle_device_monitoring_btn"),
+          modifier = Modifier.weight(1f).height(48.dp).testTag("toggle_device_monitoring_btn"),
         )
         DrxSecondaryButton(
           label = strings.performanceReportBtn,
           icon = Icons.Default.Assessment,
-          onClick = { showReportModal = true },
-          modifier = Modifier.weight(1f).testTag("performance_report_btn"),
+          onClick = {
+            reportCopied = false
+            showReportModal = true
+          },
+          modifier = Modifier.weight(1f).height(48.dp).testTag("performance_report_btn"),
         )
+      }
+    }
+
+    item {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        MonitorChartCard(
+          title = "UI FPS",
+          value = if (isMonitoringActive) "$uiFpsInt FPS" else "PAUSED",
+          detail = "${String.format(Locale.US, "%.1f", telemetry.frameTimeMs.sanitizeFinite(16.6f))} ms • ${refreshHz} Hz",
+          samples = history.fpsSamples,
+          minVal = 0f,
+          maxVal = refreshHz.toFloat().coerceAtLeast(60f),
+          lineColor = if (isMonitoringActive) drxColors.neonCyan else drxColors.warningAmber,
+          isMonitoringActive = isMonitoringActive,
+          isIndo = isIndo,
+          modifier = Modifier.weight(1f),
+        )
+        DrxGlassCard(modifier = Modifier.weight(1f)) {
+          Text(
+            if (isIndo) "Layar & Sinkron" else "Display & Frame",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(2.dp))
+          Text("$refreshHz Hz", style = DrxTypographyTokens.statNumberCompact)
+          Text(
+            if (isIndo) "UI App • Game FPS dibatasi OS" else "App UI • Game FPS OS-restricted",
+            style = DrxTypographyTokens.caption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(14.dp))
+          DrxCustomProgressBar(
+            progress = (telemetry.uiFps.sanitizeFinite(60f) / refreshHz.toFloat()).coerceIn(0f, 1f),
+            startColor = drxColors.electricBlue,
+            endColor = drxColors.neonCyan,
+          )
+        }
       }
     }
 
@@ -280,14 +346,23 @@ fun DeviceMonitorScreen(
           detail = "${mem.usedBytes / (1024L * 1024L)} / ${mem.totalBytes / (1024L * 1024L)} MB",
           samples = history.ramSamples,
           lineColor = drxColors.electricBlue,
+          isMonitoringActive = isMonitoringActive,
+          isIndo = isIndo,
           modifier = Modifier.weight(1f),
         )
         MonitorChartCard(
           title = strings.cpuLabel,
           value = cpu.usagePercent?.let { "${it.safeRoundToInt()}%" } ?: "${cpu.cores} Cores",
-          detail = cpu.currentFreqMhz?.let { "$it MHz" } ?: strings.cpuRestrictedNote,
+          detail =
+            when {
+              cpu.currentFreqMhz != null && cpu.isUsageRestricted -> "${cpu.currentFreqMhz} MHz • ${strings.cpuRestrictedNote}"
+              cpu.currentFreqMhz != null -> "${cpu.currentFreqMhz} MHz"
+              else -> strings.cpuRestrictedNote
+            },
           samples = history.cpuSamples,
           lineColor = drxColors.neonCyan,
+          isMonitoringActive = isMonitoringActive,
+          isIndo = isIndo,
           modifier = Modifier.weight(1f),
         )
       }
@@ -301,6 +376,8 @@ fun DeviceMonitorScreen(
           detail = if (bat.isCharging) bat.chargeSource else healthText,
           samples = history.batterySamples,
           lineColor = drxColors.optimalGreen,
+          isMonitoringActive = isMonitoringActive,
+          isIndo = isIndo,
           modifier = Modifier.weight(1f),
         )
         MonitorChartCard(
@@ -311,6 +388,8 @@ fun DeviceMonitorScreen(
           minVal = 20f,
           maxVal = 55f,
           lineColor = if (bat.temperatureC >= 40f) drxColors.warningAmber else drxColors.neonCyan,
+          isMonitoringActive = isMonitoringActive,
+          isIndo = isIndo,
           modifier = Modifier.weight(1f),
         )
       }
@@ -334,9 +413,13 @@ fun DeviceMonitorScreen(
         MonitorChartCard(
           title = strings.networkLabel,
           value = if (net.isConnected) net.transportType else "Offline",
-          detail = net.linkSpeedMbps?.let { "$it Mbps" } ?: net.networkSubType,
+          detail =
+            if (!net.isConnected) (if (isIndo) "Terputus" else "Disconnected")
+            else net.linkSpeedMbps?.let { "$it Mbps" } ?: net.networkSubType,
           samples = history.networkQualitySamples,
           lineColor = if (net.isConnected) drxColors.electricBlue else drxColors.alertCrimson,
+          isMonitoringActive = isMonitoringActive,
+          isIndo = isIndo,
           modifier = Modifier.weight(1f),
         )
       }
@@ -359,7 +442,27 @@ fun DeviceMonitorScreen(
         SpecRow("Battery Voltage", "${bat.voltageMv} mV")
         bat.currentMa?.let { SpecRow("Battery Current", "$it mA") }
         SpecRow("Display", "${disp.widthPx}×${disp.heightPx} @ ${disp.refreshRateHz.safeRoundToInt(60)} Hz")
-        SpecRow("UI Frame", "${telemetry.uiFps.safeRoundToInt(60)} FPS (${String.format(Locale.US, "%.1f", telemetry.frameTimeMs.sanitizeFinite(16.6f))} ms)")
+        SpecRow(
+          "UI Frame",
+          if (isMonitoringActive) {
+            "$uiFpsInt FPS (${String.format(Locale.US, "%.1f", telemetry.frameTimeMs.sanitizeFinite(16.6f))} ms)"
+          } else {
+            if (isIndo) "Dijeda" else "Paused"
+          },
+        )
+        if (cpu.isUsageRestricted) {
+          Spacer(Modifier.height(6.dp))
+          Text(
+            text =
+              if (isIndo) {
+                "Catatan OS: Android 8+ membatasi pembacaan /proc/stat CPU global untuk aplikasi non-root. DRX menampilkan frekuensi CPU yang terbaca & metrik nyata lainnya."
+              } else {
+                "OS Notice: Android 8+ restricts global /proc/stat CPU load for non-root apps. DRX reports readable clock frequencies & real telemetry."
+              },
+            style = DrxTypographyTokens.caption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
     }
   }
@@ -369,18 +472,67 @@ fun DeviceMonitorScreen(
     val peakRam = history.ramSamples.maxOrNull() ?: mem.usedPercent.sanitizeFinite(0f)
     val avgTemp = if (history.tempSamples.isNotEmpty()) history.tempSamples.average() else bat.temperatureC.sanitizeFinite(30f).toDouble()
     val peakTemp = history.tempSamples.maxOrNull() ?: bat.temperatureC.sanitizeFinite(30f)
+    val avgFps = if (history.fpsSamples.isNotEmpty()) history.fpsSamples.average() else telemetry.uiFps.sanitizeFinite(60f).toDouble()
+    val minFps = history.fpsSamples.minOrNull() ?: telemetry.uiFps.sanitizeFinite(60f)
+    val cpuReport =
+      cpu.usagePercent?.let { "${it.safeRoundToInt()}%" }
+        ?: cpu.currentFreqMhz?.let { "${it} MHz (${cpu.cores}C)" }
+        ?: "${cpu.cores} Cores (${strings.cpuRestrictedNote})"
+    val netReport = if (net.isConnected) "${net.transportType} (${net.networkSubType})" else "Offline"
+
     DrxCustomModal(
       title = strings.performanceReportBtn,
       onDismiss = { showReportModal = false },
     ) {
-      SpecRow("Samples Collected", "${history.ramSamples.size}")
-      SpecRow("Avg RAM Usage", String.format(Locale.US, "%.1f%%", avgRam))
-      SpecRow("Peak RAM Usage", String.format(Locale.US, "%.1f%%", peakRam))
-      SpecRow("Avg Battery Temp", String.format(Locale.US, "%.1f°C", avgTemp))
-      SpecRow("Peak Battery Temp", String.format(Locale.US, "%.1f°C", peakTemp))
-      SpecRow("Thermal State", thermalText)
-      SpecRow("Current UI FPS", "${telemetry.uiFps.safeRoundToInt(60)} FPS")
-      SpecRow("Network State", if (net.isConnected) "${net.transportType} (${net.networkSubType})" else "Offline")
+      Column(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+      ) {
+        SpecRow("Samples Collected", "${history.ramSamples.size}")
+        SpecRow("UI FPS (Avg / Min)", String.format(Locale.US, "%.0f / %.0f FPS", avgFps, minFps))
+        SpecRow("CPU Status", cpuReport)
+        SpecRow("Avg RAM Usage", String.format(Locale.US, "%.1f%%", avgRam))
+        SpecRow("Peak RAM Usage", String.format(Locale.US, "%.1f%%", peakRam))
+        SpecRow("Avg Battery Temp", String.format(Locale.US, "%.1f°C", avgTemp))
+        SpecRow("Peak Battery Temp", String.format(Locale.US, "%.1f°C", peakTemp))
+        SpecRow("Thermal State", thermalText)
+        SpecRow("Network State", netReport)
+      }
+
+      Spacer(Modifier.height(12.dp))
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        DrxSecondaryButton(
+          label =
+            if (reportCopied) (if (isIndo) "Tersalin!" else "Copied!")
+            else (if (isIndo) "Salin Laporan" else "Copy Report"),
+          onClick = {
+            val summary =
+              buildString {
+                appendLine("DRX GAME TURBO PRO — Performance Report")
+                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
+                appendLine("Samples: ${history.ramSamples.size} | State: ${if (isMonitoringActive) "LIVE" else "PAUSED"}")
+                appendLine(String.format(Locale.US, "UI FPS (Avg/Min): %.0f / %.0f FPS (%d Hz)", avgFps, minFps, refreshHz))
+                appendLine("CPU: $cpuReport")
+                appendLine(String.format(Locale.US, "RAM (Avg/Peak): %.1f%% / %.1f%%", avgRam, peakRam))
+                appendLine(String.format(Locale.US, "Battery Temp (Avg/Peak): %.1f°C / %.1f°C | Thermal: %s", avgTemp, peakTemp, thermalText))
+                appendLine("Network: $netReport")
+              }
+            runCatching {
+              val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+              cm.setPrimaryClip(android.content.ClipData.newPlainText("DRX Performance Report", summary))
+              reportCopied = true
+            }
+          },
+          modifier = Modifier.weight(1f).height(48.dp).testTag("copy_performance_report_btn"),
+        )
+        DrxPrimaryButton(
+          label = strings.closeLabel,
+          onClick = { showReportModal = false },
+          modifier = Modifier.weight(1f).height(48.dp).testTag("close_performance_report_btn"),
+        )
+      }
     }
   }
 }
@@ -394,6 +546,8 @@ private fun MonitorChartCard(
   lineColor: Color,
   minVal: Float = 0f,
   maxVal: Float = 100f,
+  isMonitoringActive: Boolean = true,
+  isIndo: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   DrxGlassCard(modifier = modifier) {
@@ -408,6 +562,16 @@ private fun MonitorChartCard(
       minVal = minVal,
       maxVal = maxVal,
     )
+    if (samples.size < 2) {
+      Spacer(Modifier.height(4.dp))
+      Text(
+        text =
+          if (!isMonitoringActive) (if (isIndo) "Dijeda" else "Paused")
+          else (if (isIndo) "Mengumpulkan sampel..." else "Collecting samples..."),
+        style = DrxTypographyTokens.caption,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
   }
 }
 

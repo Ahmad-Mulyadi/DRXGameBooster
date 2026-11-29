@@ -13,14 +13,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.BatteryAlert
@@ -69,6 +72,7 @@ import com.example.system.TimeAndSizeFormatters
 import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxDangerButton
 import com.example.ui.theme.DrxGlassCard
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
@@ -103,10 +107,14 @@ fun SessionTimelineScreen(
         .sortedByDescending { entry -> entry.value.maxOfOrNull { it.timestampMs } ?: 0L }
     }
 
-  var selectedSessionId by remember(groupedSessions) {
-    mutableStateOf(groupedSessions.firstOrNull()?.key)
-  }
+  var selectedSessionIdState by remember { mutableStateOf<String?>(null) }
+  val selectedSessionId =
+    selectedSessionIdState?.takeIf { sid -> groupedSessions.any { it.key == sid } }
+      ?: groupedSessions.firstOrNull()?.key
   var showCompareModal by remember { mutableStateOf(false) }
+  var pendingDeleteSessionId by remember { mutableStateOf<String?>(null) }
+  var showClearAllConfirm by remember { mutableStateOf(false) }
+  var actionBanner by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
   val selectedEvents =
     remember(groupedSessions, selectedSessionId) {
@@ -116,8 +124,8 @@ fun SessionTimelineScreen(
   val dateFmt = remember { SimpleDateFormat("dd MMM HH:mm", Locale.US) }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("session_timeline_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("session_timeline_list"),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -126,6 +134,18 @@ fun SessionTimelineScreen(
         subtitle = strings.sessionTimelineSub,
         onBack = onBack,
       )
+    }
+
+    actionBanner?.let { (msg, isError) ->
+      item {
+        DrxNotificationBanner(
+          title = strings.sessionTimelineTitle,
+          body = msg,
+          accentColor = if (isError) drxColors.alertCrimson else drxColors.optimalGreen,
+          icon = Icons.Default.Timeline,
+          onDismiss = { actionBanner = null },
+        )
+      }
     }
 
     if (groupedSessions.isEmpty()) {
@@ -166,7 +186,7 @@ fun SessionTimelineScreen(
             DrxFilterPill(
               label = label,
               selected = entry.key == selectedSessionId,
-              onClick = { selectedSessionId = entry.key },
+              onClick = { selectedSessionIdState = entry.key },
               modifier = Modifier.testTag("timeline_session_chip_${entry.key}"),
             )
           }
@@ -188,6 +208,10 @@ fun SessionTimelineScreen(
                   putExtra(Intent.EXTRA_TEXT, exportTxt)
                 }
               runCatching { context.startActivity(Intent.createChooser(send, "Export Timeline (.txt)")) }
+                .onFailure {
+                  actionBanner =
+                    (if (isIndo) "Gagal membuka menu berbagi timeline." else "Failed to open share chooser for timeline.") to true
+                }
             },
             modifier = Modifier.weight(1f).testTag("timeline_export_btn"),
           )
@@ -226,7 +250,7 @@ fun SessionTimelineScreen(
               }
               IconButton(
                 onClick = {
-                  selectedSessionId?.let { sid -> viewModel.deleteTimelineSession(sid) }
+                  selectedSessionId?.let { sid -> pendingDeleteSessionId = sid }
                 },
                 modifier = Modifier.testTag("timeline_delete_session_btn"),
               ) {
@@ -339,36 +363,106 @@ fun SessionTimelineScreen(
         DrxDangerButton(
           label = if (isIndo) "Hapus Semua Riwayat Timeline" else "Clear All Timeline History",
           icon = Icons.Default.DeleteOutline,
-          onClick = { viewModel.clearTimelineEvents() },
+          onClick = { showClearAllConfirm = true },
           modifier = Modifier.fillMaxWidth().testTag("timeline_clear_all_btn"),
         )
       }
     }
   }
 
+  pendingDeleteSessionId?.let { sid ->
+    DrxCustomModal(
+      title = if (isIndo) "Hapus Timeline Sesi?" else "Delete Session Timeline?",
+      onDismiss = { pendingDeleteSessionId = null },
+    ) {
+      Text(
+        text =
+          if (isIndo) "Seluruh event timeline untuk sesi yang dipilih akan dihapus permanen."
+          else "All recorded timeline events for the selected session will be permanently deleted.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(Modifier.height(14.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Batal" else "Cancel",
+          onClick = { pendingDeleteSessionId = null },
+          modifier = Modifier.weight(1f),
+        )
+        DrxDangerButton(
+          label = if (isIndo) "Hapus" else "Delete",
+          onClick = {
+            viewModel.deleteTimelineSession(sid)
+            pendingDeleteSessionId = null
+            actionBanner = (if (isIndo) "Timeline sesi dihapus." else "Session timeline deleted.") to false
+          },
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+
+  if (showClearAllConfirm) {
+    DrxCustomModal(
+      title = if (isIndo) "Hapus Semua Timeline?" else "Clear All Timelines?",
+      onDismiss = { showClearAllConfirm = false },
+    ) {
+      Text(
+        text =
+          if (isIndo) "Semua riwayat timeline sesi yang tersimpan di perangkat akan dihapus."
+          else "All saved session timeline history on this device will be permanently cleared.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(Modifier.height(14.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Batal" else "Cancel",
+          onClick = { showClearAllConfirm = false },
+          modifier = Modifier.weight(1f),
+        )
+        DrxDangerButton(
+          label = if (isIndo) "Hapus Semua" else "Clear All",
+          onClick = {
+            viewModel.clearTimelineEvents()
+            showClearAllConfirm = false
+            actionBanner = (if (isIndo) "Semua timeline berhasil dibersihkan." else "All session timelines cleared.") to false
+          },
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+
   if (showCompareModal && sessions.size >= 2) {
-    val left = sessions[0]
-    val right = sessions[1]
+    val sortedDesc = remember(sessions) { sessions.sortedByDescending { it.endedAt } }
+    val left = sortedDesc[0]
+    val right = sortedDesc[1]
     val metrics = remember(left, right) { viewModel.compareGameSessions(left, right) }
     DrxCustomModal(
       title = if (isIndo) "Bandingkan 2 Sesi Terakhir" else "Compare Recent 2 Sessions",
       onDismiss = { showCompareModal = false },
     ) {
-      Text(
-        text = "${left.gameName}  vs  ${right.gameName}",
-        style = MaterialTheme.typography.titleSmall,
-        color = drxColors.neonCyan,
-      )
-      Spacer(Modifier.height(10.dp))
-      metrics.forEach { m ->
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Text(m.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.2f))
-          Text(m.leftValue, style = DrxTypographyTokens.numericReadout, modifier = Modifier.weight(0.9f))
-          Text(m.rightValue, style = DrxTypographyTokens.numericReadout, modifier = Modifier.weight(0.9f))
-          Text(m.deltaText, style = MaterialTheme.typography.labelMedium, color = drxColors.electricBlue)
+      Column(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+      ) {
+        Text(
+          text = "${left.gameName}  vs  ${right.gameName}",
+          style = MaterialTheme.typography.titleSmall,
+          color = drxColors.neonCyan,
+        )
+        Spacer(Modifier.height(10.dp))
+        metrics.forEach { m ->
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(m.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.1f))
+            Text(m.leftValue, style = DrxTypographyTokens.numericReadout, modifier = Modifier.weight(0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(m.rightValue, style = DrxTypographyTokens.numericReadout, modifier = Modifier.weight(0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(m.deltaText, style = MaterialTheme.typography.labelMedium, color = drxColors.electricBlue, modifier = Modifier.weight(0.65f), maxLines = 1)
+          }
         }
       }
     }

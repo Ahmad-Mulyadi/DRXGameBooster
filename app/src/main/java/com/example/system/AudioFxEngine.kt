@@ -42,6 +42,8 @@ class AudioFxEngine {
   var eqSupported: Boolean = false
     private set
 
+  private val fallbackBandLevels = shortArrayOf(0, 0, 0, 0, 0)
+
   fun initializeSession(): List<EqualizerBandUi> {
     if (audioTrack != null && equalizer != null) {
       return readBands()
@@ -163,10 +165,14 @@ class AudioFxEngine {
 
   private fun defaultFallbackBands(): List<EqualizerBandUi> =
     listOf(60, 230, 910, 3600, 14000).mapIndexed { idx, hz ->
-      EqualizerBandUi(idx.toShort(), hz, 0, (-1500).toShort(), 1500.toShort())
+      EqualizerBandUi(idx.toShort(), hz, fallbackBandLevels.getOrElse(idx) { 0 }, (-1500).toShort(), 1500.toShort())
     }
 
   fun setBandLevel(bandIndex: Short, levelMb: Short) {
+    val idx = bandIndex.toInt()
+    if (idx in fallbackBandLevels.indices) {
+      fallbackBandLevels[idx] = levelMb.toInt().coerceIn(-1500, 1500).toShort()
+    }
     try {
       equalizer?.let { eq ->
         if (bandIndex < eq.numberOfBands) {

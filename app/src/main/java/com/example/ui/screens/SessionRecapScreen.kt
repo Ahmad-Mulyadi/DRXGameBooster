@@ -22,20 +22,27 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LanguageMode
+import com.example.data.model.MediaItemType
 import com.example.data.model.SessionRecapSummary
 import com.example.i18n.LocalStrings
+import com.example.system.DrxMediaStorageManager
 import com.example.system.TimeAndSizeFormatters
 import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxGlassCard
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
@@ -44,6 +51,8 @@ import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.LocalDrxColors
 import com.example.ui.viewmodel.DrxMainViewModel
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SessionRecapScreen(
@@ -63,18 +72,41 @@ fun SessionRecapScreen(
   val latestRecap by viewModel.latestSessionRecap.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
 
-  val recap =
+  val baseRecap =
     remember(latestRecap, sessions, timelineEvents, reports) {
       viewModel.buildLatestSessionRecapFallback(sessions, timelineEvents, reports)
     }
+  val sessionMediaCounts by
+    produceState<Pair<Int, Int>?>(initialValue = null, key1 = baseRecap?.sessionId, key2 = latestRecap) {
+      value =
+        if (baseRecap != null && latestRecap == null) {
+          withContext(Dispatchers.IO) {
+            val items =
+              runCatching { DrxMediaStorageManager.loadGalleryItems(context) }
+                .getOrDefault(emptyList())
+                .filter { it.timestampMs in baseRecap.startedAtMs..(baseRecap.endedAtMs + 10_000L) }
+            items.count { it.type == MediaItemType.VIDEO } to items.count { it.type == MediaItemType.SCREENSHOT }
+          }
+        } else null
+    }
+  val recap =
+    remember(baseRecap, sessionMediaCounts) {
+      val counts = sessionMediaCounts
+      if (baseRecap != null && counts != null) {
+        baseRecap.copy(recordingCount = counts.first, screenshotCount = counts.second)
+      } else {
+        baseRecap
+      }
+    }
+  var shareError by remember { mutableStateOf<String?>(null) }
 
   LazyColumn(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("session_recap_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -83,6 +115,18 @@ fun SessionRecapScreen(
         subtitle = strings.sessionRecapSub,
         onBack = onBack,
       )
+    }
+
+    shareError?.let { err ->
+      item {
+        DrxNotificationBanner(
+          title = strings.sessionRecapTitle,
+          body = err,
+          accentColor = drxColors.alertCrimson,
+          icon = Icons.Default.Share,
+          onDismiss = { shareError = null },
+        )
+      }
     }
 
     if (recap == null) {
@@ -128,7 +172,13 @@ fun SessionRecapScreen(
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)
               }
-            context.startActivity(Intent.createChooser(shareIntent, strings.sessionRecapTitle))
+            runCatching {
+              context.startActivity(Intent.createChooser(shareIntent, strings.sessionRecapTitle))
+            }.onFailure {
+              shareError =
+                if (isIndo) "Tidak ada aplikasi untuk membagikan ringkasan sesi."
+                else "No app available to share session recap."
+            }
           },
           modifier = Modifier.fillMaxWidth().testTag("session_recap_share_button"),
         )
@@ -147,30 +197,36 @@ fun SessionRecapModal(
 ) {
   val context = LocalContext.current
   val strings = LocalStrings.current
+  val drxColors = LocalDrxColors.current
+  var modalShareError by remember { mutableStateOf<String?>(null) }
   DrxCustomModal(
     title = strings.sessionRecapTitle,
     onDismiss = onDismiss,
   ) {
     SessionRecapContentCard(recap = recap, isIndo = isIndo)
+    modalShareError?.let { err ->
+      Spacer(Modifier.height(8.dp))
+      Text(text = err, style = DrxTypographyTokens.caption, color = drxColors.alertCrimson)
+    }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
       DrxSecondaryButton(
-        label = if (isIndo) "Timeline" else "Timeline",
+        label = "Timeline",
         icon = Icons.Default.Timeline,
         onClick = {
           onDismiss()
           onOpenTimeline()
         },
-        modifier = Modifier.weight(1f).height(42.dp),
+        modifier = Modifier.weight(1f),
       )
       DrxSecondaryButton(
-        label = if (isIndo) "Media" else "Media",
+        label = "Media",
         icon = Icons.Default.PhotoLibrary,
         onClick = {
           onDismiss()
           onOpenGallery()
         },
-        modifier = Modifier.weight(1f).height(42.dp),
+        modifier = Modifier.weight(1f),
       )
     }
     Spacer(Modifier.height(8.dp))
@@ -180,22 +236,27 @@ fun SessionRecapModal(
         icon = Icons.Default.Share,
         onClick = {
           val text = formatSessionRecapShareText(recap, isIndo)
-          context.startActivity(
-            Intent.createChooser(
-              Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
-              },
-              strings.sessionRecapTitle,
+          runCatching {
+            context.startActivity(
+              Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                  type = "text/plain"
+                  putExtra(Intent.EXTRA_TEXT, text)
+                },
+                strings.sessionRecapTitle,
+              )
             )
-          )
+          }.onFailure {
+            modalShareError =
+              if (isIndo) "Gagal membuka menu berbagi." else "Unable to open share menu."
+          }
         },
-        modifier = Modifier.weight(1f).height(44.dp),
+        modifier = Modifier.weight(1f),
       )
       DrxPrimaryButton(
         label = strings.closeLabel,
         onClick = onDismiss,
-        modifier = Modifier.weight(1f).height(44.dp),
+        modifier = Modifier.weight(1f),
       )
     }
   }

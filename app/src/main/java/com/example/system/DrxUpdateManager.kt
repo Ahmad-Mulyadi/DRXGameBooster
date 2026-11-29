@@ -780,11 +780,13 @@ class DrxUpdateManager(private val context: Context) {
     if (!apkFile.exists() || apkFile.length() <= 1024L) {
       return Result.failure(IllegalStateException("APK file not found."))
     }
+    var createdSessionId: Int? = null
     return try {
       val installer = context.packageManager.packageInstaller
       val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
       params.setSize(apkFile.length())
       val sessionId = installer.createSession(params)
+      createdSessionId = sessionId
       val session = installer.openSession(sessionId)
       session.use { s ->
         s.openWrite("drx_update_apk", 0, apkFile.length()).use { out ->
@@ -805,6 +807,9 @@ class DrxUpdateManager(private val context: Context) {
       }
       Result.success(Unit)
     } catch (t: Throwable) {
+      createdSessionId?.let { id ->
+        runCatching { context.packageManager.packageInstaller.abandonSession(id) }
+      }
       Result.failure(t)
     }
   }

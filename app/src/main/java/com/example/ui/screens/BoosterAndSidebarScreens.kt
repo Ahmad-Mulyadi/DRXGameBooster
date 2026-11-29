@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,6 +76,13 @@ fun BoosterScreen(
   val activity = LocalActivity.current
 
   val prefs by viewModel.userPrefs.collectAsStateWithLifecycle()
+  val permissionStates by viewModel.permissionStates.collectAsStateWithLifecycle()
+  val canWriteSettings =
+    permissionStates.find { it.key == "write_settings" }?.granted
+      ?: viewModel.tweaksManager.canWriteSystemSettings()
+  val dndGranted =
+    permissionStates.find { it.key == "dnd" }?.granted
+      ?: viewModel.tweaksManager.isDndPolicyGranted()
   val immersiveEnabled by viewModel.immersiveEnabled.collectAsStateWithLifecycle()
   val dndEnabled by viewModel.dndEnabled.collectAsStateWithLifecycle()
   val autoRotateEnabled by viewModel.autoRotateEnabled.collectAsStateWithLifecycle()
@@ -92,8 +100,8 @@ fun BoosterScreen(
   }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -156,11 +164,11 @@ fun BoosterScreen(
             Text(strings.brightnessControl, style = MaterialTheme.typography.titleSmall)
             Text("$brightnessPct%", style = DrxTypographyTokens.numericReadout, color = drxColors.neonCyan)
           }
-          if (!viewModel.tweaksManager.canWriteSystemSettings()) {
+          if (!canWriteSettings) {
             DrxSecondaryButton(
               label = strings.grantPermission,
               onClick = { viewModel.tweaksManager.openWriteSettingsPermission() },
-              modifier = Modifier.height(38.dp),
+              modifier = Modifier.height(48.dp),
             )
           }
         }
@@ -212,14 +220,14 @@ fun BoosterScreen(
             Spacer(Modifier.height(4.dp))
             DrxStatusPill(
               text =
-                if (viewModel.tweaksManager.isDndPolicyGranted()) strings.permissionGranted
+                if (dndGranted) strings.permissionGranted
                 else strings.grantPermission,
               color =
-                if (viewModel.tweaksManager.isDndPolicyGranted()) drxColors.optimalGreen
+                if (dndGranted) drxColors.optimalGreen
                 else drxColors.warningAmber,
             )
           }
-          if (viewModel.tweaksManager.isDndPolicyGranted()) {
+          if (dndGranted) {
             DrxCustomSwitch(
               checked = dndEnabled,
               onCheckedChange = { viewModel.toggleDoNotDisturb(it) },
@@ -228,7 +236,7 @@ fun BoosterScreen(
             DrxPrimaryButton(
               label = strings.grantPermission,
               onClick = { viewModel.tweaksManager.openDndPolicySettings() },
-              modifier = Modifier.height(40.dp),
+              modifier = Modifier.height(48.dp),
             )
           }
         }
@@ -298,21 +306,24 @@ fun FloatingSidebarScreen(
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
-  val hasOverlay = viewModel.tweaksManager.canDrawOverlays()
+  val permissionStates by viewModel.permissionStates.collectAsStateWithLifecycle()
+  val hasOverlay =
+    permissionStates.find { it.key == "overlay" }?.granted
+      ?: viewModel.tweaksManager.canDrawOverlays()
   val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
   val floatingShortcuts by viewModel.floatingShortcuts.collectAsStateWithLifecycle()
 
   var showPinModal by remember { mutableStateOf(false) }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("floating_sidebar_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("floating_sidebar_list"),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
       DrxScreenHeader(
         title = strings.sidebarControlTitle,
-        subtitle = "Edge Swipe • 6-Tab Control Center",
+        subtitle = "Edge Swipe • 5-Tab DRX Control Island",
         onBack = onBack,
       )
     }
@@ -335,7 +346,7 @@ fun FloatingSidebarScreen(
             DrxPrimaryButton(
               label = strings.grantPermission,
               onClick = { viewModel.tweaksManager.openOverlayPermissionSettings() },
-              modifier = Modifier.height(40.dp).testTag("grant_overlay_button"),
+              modifier = Modifier.height(48.dp).testTag("grant_overlay_button"),
             )
           }
         }
@@ -569,7 +580,12 @@ fun FloatingSidebarScreen(
           Column(modifier = Modifier.weight(1f)) {
             Text("DRX Live Performance HUD", style = MaterialTheme.typography.titleMedium)
             Text(
-              text = "Translucent draggable capsule showing real UI FPS, RAM, thermal & network",
+              text =
+                if (prefs.deviceMonitoringActive) {
+                  "Translucent draggable capsule showing real UI FPS, RAM, thermal & network"
+                } else {
+                  "Live monitoring is currently paused (HUD shows PAUSED until resumed)"
+                },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -637,7 +653,7 @@ fun FloatingSidebarScreen(
               viewModel.scanInstalledGames(autoSeed = false)
               showPinModal = true
             },
-            modifier = Modifier.height(38.dp).testTag("add_floating_app_button"),
+            modifier = Modifier.height(48.dp).testTag("add_floating_app_button"),
           )
         }
         Spacer(Modifier.height(8.dp))

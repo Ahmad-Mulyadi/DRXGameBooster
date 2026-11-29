@@ -19,14 +19,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -41,11 +45,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LanguageMode
@@ -56,6 +62,7 @@ import com.example.system.ScreenRecorderStateHolder
 import com.example.system.safeRoundToInt
 import com.example.ui.theme.DrxCustomProgressBar
 import com.example.ui.theme.DrxGlassCard
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
@@ -82,6 +89,7 @@ fun NetworkToolsScreen(
   val latestResult by toolsViewModel.latestNetworkResult.collectAsStateWithLifecycle()
   val history by toolsViewModel.networkHistory.collectAsStateWithLifecycle()
   val stability by toolsViewModel.networkStability.collectAsStateWithLifecycle()
+  val networkError by toolsViewModel.networkError.collectAsStateWithLifecycle()
   val isIndo = strings.navStats == "Statistik"
 
   LaunchedEffect(telemetry.networkSnapshot) {
@@ -92,11 +100,23 @@ fun NetworkToolsScreen(
   var includeSpeedTest by remember { mutableStateOf(true) }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("network_tools_list"),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item { DrxScreenHeader(title = strings.networkToolsTitle, subtitle = "TCP Probe • Jitter • Throughput", onBack = onBack) }
+
+    networkError?.let { errText ->
+      item {
+        DrxNotificationBanner(
+          title = if (isIndo) "Diagnostik Jaringan" else "Network Diagnostic Notice",
+          body = errText,
+          accentColor = drxColors.alertCrimson,
+          icon = Icons.Default.Warning,
+          onDismiss = { toolsViewModel.clearNetworkError() },
+        )
+      }
+    }
 
     item {
       DrxGlassCard(accentColor = drxColors.optimalGreen) {
@@ -228,7 +248,7 @@ fun NetworkToolsScreen(
             label = if (isIndo) "Reset Log Stabilitas" else "Reset Monitor Log",
             icon = Icons.Default.Refresh,
             onClick = { toolsViewModel.resetNetworkMonitorLog() },
-            modifier = Modifier.fillMaxWidth().height(40.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp),
           )
         }
       }
@@ -239,8 +259,16 @@ fun NetworkToolsScreen(
         OutlinedTextField(
           value = hostInput,
           onValueChange = { hostInput = it },
-          label = { Text("Target Host (1.1.1.1, 8.8.8.8)") },
+          label = { Text(if (isIndo) "Host Target (mis. 1.1.1.1, 8.8.8.8)" else "Target Host (e.g. 1.1.1.1, 8.8.8.8)") },
           singleLine = true,
+          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+          trailingIcon = {
+            if (hostInput.isNotEmpty()) {
+              IconButton(onClick = { hostInput = "" }) {
+                Icon(Icons.Default.Close, contentDescription = "Clear")
+              }
+            }
+          },
           shape = RoundedCornerShape(14.dp),
           colors =
             OutlinedTextFieldDefaults.colors(
@@ -379,9 +407,9 @@ fun DisplayTouchScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(Color.Transparent)
         .testTag("display_intelligence_screen"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {

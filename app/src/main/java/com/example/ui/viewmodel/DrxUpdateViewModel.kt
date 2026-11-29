@@ -140,6 +140,7 @@ class DrxUpdateViewModel(application: Application) : AndroidViewModel(applicatio
       _uiState.value.copy(
         pipelineState = DrxUpdatePipelineState.CHECKING,
         errorMessage = null,
+        developerWarningMessage = null,
         isOffline = false,
         manifestSourceLabel = "assets/update-manifest.json",
       )
@@ -175,6 +176,7 @@ class DrxUpdateViewModel(application: Application) : AndroidViewModel(applicatio
       _uiState.value.copy(
         pipelineState = DrxUpdatePipelineState.CHECKING,
         errorMessage = null,
+        developerWarningMessage = null,
         manifestSourceLabel = url,
       )
 
@@ -265,6 +267,7 @@ class DrxUpdateViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.value.copy(
           pipelineState = DrxUpdatePipelineState.CHECKING,
           errorMessage = null,
+          developerWarningMessage = null,
           manifestSourceLabel = sourceLabel,
         )
       val parsed = runCatching { UpdatePolicyEngine.parseManifestJson(rawJson) }.getOrNull().orEmpty()
@@ -418,6 +421,8 @@ class DrxUpdateViewModel(application: Application) : AndroidViewModel(applicatio
   }
 
   fun startDownloadAndVerify() {
+    val stateNow = _uiState.value.pipelineState
+    if (stateNow == DrxUpdatePipelineState.DOWNLOADING || stateNow == DrxUpdatePipelineState.VERIFYING) return
     val manifest = _uiState.value.selectedManifest ?: return
     val eval =
       UpdatePolicyEngine.evaluateManifestAgainstInstalled(
@@ -668,6 +673,12 @@ class DrxUpdateViewModel(application: Application) : AndroidViewModel(applicatio
         false
       }
     }
+    _uiState.value =
+      _uiState.value.copy(
+        pipelineState = DrxUpdatePipelineState.FAILED,
+        errorMessage = sessionResult.exceptionOrNull()?.message ?: "Unable to prepare APK installation.",
+        statusMessage = sessionResult.exceptionOrNull()?.message ?: "Unable to prepare APK installation.",
+      )
     return false
   }
 
@@ -705,6 +716,10 @@ class DrxUpdateViewModel(application: Application) : AndroidViewModel(applicatio
     if (_uiState.value.policyState != UpdateOfferPolicyState.MANDATORY_REQUIRED) {
       _uiState.value = _uiState.value.copy(dialogDismissedThisSession = true)
     }
+  }
+
+  fun clearErrorMessage() {
+    _uiState.value = _uiState.value.copy(errorMessage = null)
   }
 
   fun clearInstallEvent() {

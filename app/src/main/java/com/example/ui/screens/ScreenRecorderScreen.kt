@@ -47,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -68,18 +70,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.BitrateTier
 import com.example.data.model.LanguageMode
+import com.example.data.model.MediaGalleryItem
+import com.example.data.model.MediaItemType
 import com.example.data.model.RecordingResolution
 import com.example.system.DrxMediaStorageManager
+import com.example.system.RecordedVideoInfo
 import com.example.system.ScreenRecordAudioMode
 import com.example.system.ScreenRecordConsentActivity
 import com.example.system.ScreenRecorderService
 import com.example.system.ScreenRecorderStateHolder
 import com.example.system.TimeAndSizeFormatters
 import com.example.system.safeRoundToInt
+import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxCustomSlider
+import com.example.ui.theme.DrxDangerButton
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxPrimaryButton
@@ -106,16 +116,18 @@ fun ScreenRecorderScreen(
 ) {
   BackHandler(onBack = onBack)
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val drxColors = LocalDrxColors.current
   val prefs by diagnosticsViewModel.userPrefs.collectAsStateWithLifecycle()
   val recState by ScreenRecorderStateHolder.state.collectAsStateWithLifecycle()
   val actionBanner by diagnosticsViewModel.actionBanner.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
   val animationsActive = rememberDrxAnimationsActive(prefs.animationsEnabled)
+  var pendingDeleteClip by remember { mutableStateOf<RecordedVideoInfo?>(null) }
 
   val capabilities = remember { ScreenRecorderService.querySupportedRecordingCapabilities() }
   val storageCheck =
-    remember(recState.isRecording, recState.recentVideos.size) {
+    remember(recState.isRecording, recState.recentVideos.size, recState.liveFileSizeBytes) {
       DrxMediaStorageManager.checkStorageCapacityForRecording(context)
     }
 
@@ -139,13 +151,24 @@ fun ScreenRecorderScreen(
     diagnosticsViewModel.refreshGallery()
   }
 
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          diagnosticsViewModel.refreshGallery()
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   val isCountingDown = !recState.isRecording && recState.countdownRemainingSec > 0
   val isPulsing = isCountingDown || (recState.isRecording && !recState.isPaused)
   val pulseAlpha = rememberDrxConditionalPulseAlpha(isPulsing = isPulsing, animationsEnabled = prefs.animationsEnabled)
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("screen_recorder_list"),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("screen_recorder_list"),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -160,7 +183,7 @@ fun ScreenRecorderScreen(
             label = if (isIndo) "Galeri" else "Gallery",
             icon = Icons.Default.PhotoLibrary,
             onClick = onOpenGallery,
-            modifier = Modifier.height(40.dp).testTag("recorder_open_gallery_button"),
+            modifier = Modifier.height(48.dp).testTag("recorder_open_gallery_button"),
           )
         },
       )
@@ -331,12 +354,19 @@ fun ScreenRecorderScreen(
                   icon = Icons.Default.FiberManualRecord,
                   enabled = storageCheck.first,
                   onClick = {
-                    context.startActivity(
-                      Intent(context, ScreenRecordConsentActivity::class.java).apply {
-                        putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, ScreenRecordConsentActivity.MODE_RECORD)
-                        putExtra(ScreenRecordConsentActivity.EXTRA_COUNTDOWN_SEC, prefs.recorderCountdownSec)
-                      }
-                    )
+                    runCatching {
+                      context.startActivity(
+                        Intent(context, ScreenRecordConsentActivity::class.java).apply {
+                          putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, ScreenRecordConsentActivity.MODE_RECORD)
+                          putExtra(ScreenRecordConsentActivity.EXTRA_COUNTDOWN_SEC, prefs.recorderCountdownSec)
+                        }
+                      )
+                    }.onFailure { err ->
+                      diagnosticsViewModel.postActionBanner(
+                        if (isIndo) "Gagal membuka dialog rekam layar: ${err.message ?: "Error"}"
+                        else "Unable to launch screen record prompt: ${err.message ?: "Error"}"
+                      )
+                    }
                   },
                   modifier = Modifier.weight(1.3f).testTag("recorder_start_button"),
                 )
@@ -344,11 +374,18 @@ fun ScreenRecorderScreen(
                   label = "Screenshot",
                   icon = Icons.Default.CameraAlt,
                   onClick = {
-                    context.startActivity(
-                      Intent(context, ScreenRecordConsentActivity::class.java).apply {
-                        putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, ScreenRecordConsentActivity.MODE_SCREENSHOT)
-                      }
-                    )
+                    runCatching {
+                      context.startActivity(
+                        Intent(context, ScreenRecordConsentActivity::class.java).apply {
+                          putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, ScreenRecordConsentActivity.MODE_SCREENSHOT)
+                        }
+                      )
+                    }.onFailure { err ->
+                      diagnosticsViewModel.postActionBanner(
+                        if (isIndo) "Gagal membuka dialog screenshot: ${err.message ?: "Error"}"
+                        else "Unable to launch screenshot prompt: ${err.message ?: "Error"}"
+                      )
+                    }
                   },
                   modifier = Modifier.weight(1f).testTag("recorder_screenshot_button"),
                 )
@@ -582,7 +619,14 @@ fun ScreenRecorderScreen(
                 if (isIndo) "Folder SAF Tersambung • Ganti" else "SAF Folder Linked • Change"
               },
             icon = Icons.Default.FolderOpen,
-            onClick = { safFolderPicker.launch(null) },
+            onClick = {
+              runCatching { safFolderPicker.launch(null) }.onFailure { err ->
+                diagnosticsViewModel.postActionBanner(
+                  if (isIndo) "Tidak dapat membuka pemilih folder SAF: ${err.message ?: "Error"}"
+                  else "Unable to open SAF folder picker: ${err.message ?: "Error"}"
+                )
+              }
+            },
             modifier = Modifier.fillMaxWidth().testTag("recorder_saf_picker_button"),
           )
         }
@@ -626,6 +670,11 @@ fun ScreenRecorderScreen(
                   addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
               )
+            }.onFailure { err ->
+              diagnosticsViewModel.postActionBanner(
+                if (isIndo) "Tidak ada pemutar video ditemukan: ${err.message ?: "Error"}"
+                else "Unable to open video player: ${err.message ?: "Error"}"
+              )
             }
           }) {
             Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = drxColors.neonCyan)
@@ -642,11 +691,16 @@ fun ScreenRecorderScreen(
                   "Share Video",
                 )
               )
+            }.onFailure { err ->
+              diagnosticsViewModel.postActionBanner(
+                if (isIndo) "Gagal membagikan video: ${err.message ?: "Error"}"
+                else "Unable to share video: ${err.message ?: "Error"}"
+              )
             }
           }) {
             Icon(Icons.Default.Share, contentDescription = "Share", tint = drxColors.electricBlue)
           }
-          IconButton(onClick = { ScreenRecorderService.deleteRecording(context, clip.uriString) }) {
+          IconButton(onClick = { pendingDeleteClip = clip }) {
             Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = drxColors.alertCrimson)
           }
         }
@@ -665,6 +719,48 @@ fun ScreenRecorderScreen(
         accentColor = drxColors.electricBlue,
         icon = Icons.Outlined.Info,
       )
+    }
+  }
+
+  pendingDeleteClip?.let { clip ->
+    DrxCustomModal(
+      title = if (isIndo) "Hapus Rekaman?" else "Delete Recording?",
+      onDismiss = { pendingDeleteClip = null },
+    ) {
+      Text(
+        text = clip.displayName,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(Modifier.height(14.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Batal" else "Cancel",
+          onClick = { pendingDeleteClip = null },
+          modifier = Modifier.weight(1f),
+        )
+        DrxDangerButton(
+          label = if (isIndo) "Hapus" else "Delete",
+          icon = Icons.Default.DeleteOutline,
+          onClick = {
+            diagnosticsViewModel.deleteMediaItems(
+              listOf(
+                MediaGalleryItem(
+                  uriString = clip.uriString,
+                  displayName = clip.displayName,
+                  type = MediaItemType.VIDEO,
+                  sizeBytes = clip.sizeBytes,
+                  timestampMs = clip.timestampMs,
+                  durationSec = clip.durationSec,
+                  folderLabel = DrxMediaStorageManager.MEDIASTORE_VIDEO_REL_PATH,
+                )
+              )
+            )
+            pendingDeleteClip = null
+          },
+          modifier = Modifier.weight(1f),
+        )
+      }
     }
   }
 }

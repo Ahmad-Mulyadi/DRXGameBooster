@@ -162,6 +162,11 @@ class SystemTweaksManager(private val context: Context) {
     }
 
     val waPkg = findByPackageOrKeyword(listOf("com.whatsapp", "com.whatsapp.w4b"), listOf("whatsapp"))?.packageName
+    val tgPkg =
+      findByPackageOrKeyword(
+        listOf("org.telegram.messenger", "org.telegram.messenger.web", "tw.nekomimi.nekogram"),
+        listOf("telegram"),
+      )?.packageName
     val browserPkg =
       resolveIntentPackage(Intent(Intent.ACTION_VIEW, "https://example.com".toUri()))
         ?: findByPackageOrKeyword(listOf("com.android.chrome", "org.mozilla.firefox"), listOf("browser", "chrome"))?.packageName
@@ -184,6 +189,7 @@ class SystemTweaksManager(private val context: Context) {
     val coreShortcuts =
       listOf(
         FloatingAppShortcut("whatsapp", "WhatsApp", waPkg, isBuiltInMiniWindow = false, supportsFreeform = freeformSupported),
+        FloatingAppShortcut("telegram", "Telegram", tgPkg, isBuiltInMiniWindow = false, supportsFreeform = freeformSupported),
         FloatingAppShortcut("calculator", "Calculator", calcPkg, isBuiltInMiniWindow = true, supportsFreeform = true),
         FloatingAppShortcut("browser", "Browser", browserPkg, isBuiltInMiniWindow = false, supportsFreeform = freeformSupported),
         FloatingAppShortcut("notes", "Notes", notesPkg, isBuiltInMiniWindow = true, supportsFreeform = true),
@@ -326,6 +332,14 @@ class SystemTweaksManager(private val context: Context) {
           }
         }
       bitmap.asImageBitmap().also { iconCache[packageName] = it }
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  fun loadAppIconDrawable(packageName: String): Drawable? {
+    return try {
+      context.packageManager.getApplicationIcon(packageName)
     } catch (_: Throwable) {
       null
     }

@@ -19,6 +19,9 @@ import com.example.data.model.LaunchAnimationQuality
 import com.example.data.model.ProfileConfig
 import com.example.data.model.QuickOverlayProfile
 import com.example.data.model.SoundPreset
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -50,7 +53,7 @@ data class DrxUserPrefs(
   val floatingHandleThicknessDp: Int = 12, // 8..22 dp
   val floatingHandleAlpha: Float = 0.72f, // 0.25..1.0
   val floatingAutoHide: Boolean = true,
-  val floatingAutoCloseOnExit: Boolean = true,
+  val floatingAutoCloseOnExit: Boolean = false,
   val floatingHapticsEnabled: Boolean = true,
   val floatingSwipeSensitivity: Float = 1.0f,
   val floatingPinnedApps: Set<String> = emptySet(),
@@ -77,7 +80,7 @@ data class DrxUserPrefs(
   val readUpdateVersions: Set<String> = emptySet(),
   val announcementsEnabled: Boolean = true,
   val announcementMinPerDay: Int = 1,
-  val announcementMaxPerDay: Int = 3,
+  val announcementMaxPerDay: Int = 4,
   val quietHoursStartHour: Int = 22,
   val quietHoursEndHour: Int = 7,
   val announcementSoundEnabled: Boolean = true,
@@ -87,15 +90,22 @@ data class DrxUserPrefs(
   val lastAnnouncementCategoryId: String = "",
   val scheduledSlotsSummary: String = "",
   val lastScheduleDateKey: String = "",
+  val lastNotificationDate: String = "",
+  val dailyNotificationCount: Int = 0,
+  val lastNotificationId: String = "",
+  val lastNotificationTimestamp: Long = 0L,
   // Customization Center & Theme System
   val themePreset: DrxThemePreset = DrxThemePreset.DRX_DEFAULT,
   val customAccentArgb: Long = 0L,
   val customWallpaperPath: String = "",
   val uiSoundsEnabled: Boolean = false,
   val hapticFeedbackEnabled: Boolean = true,
-  // Optional Manual Social Stats fallback
+  // Optional Manual Social Stats fallback & persistent live cache
   val manualYtSubscribers: String = "",
   val manualTtFollowers: String = "",
+  val cachedYtMetric: String = "",
+  val cachedTtMetric: String = "",
+  val cachedSocialTimestampMs: Long = 0L,
   // Live HUD Overlay & Diagnostics / Storage prefs
   val hudOverlayEnabled: Boolean = false,
   val hudMode: HudDisplayMode = HudDisplayMode.STANDARD,
@@ -248,6 +258,10 @@ class DrxPreferences(private val context: Context) {
     val LAST_ANNOUNCEMENT_CAT = stringPreferencesKey("last_announcement_cat")
     val SCHEDULED_SLOTS_SUMMARY = stringPreferencesKey("scheduled_slots_summary")
     val LAST_SCHEDULE_DATE_KEY = stringPreferencesKey("last_schedule_date_key")
+    val LAST_NOTIFICATION_DATE = stringPreferencesKey("last_notification_date")
+    val DAILY_NOTIFICATION_COUNT = intPreferencesKey("daily_notification_count")
+    val LAST_NOTIFICATION_ID = stringPreferencesKey("last_notification_id")
+    val LAST_NOTIFICATION_TIMESTAMP = longPreferencesKey("last_notification_timestamp")
     val THEME_PRESET = stringPreferencesKey("theme_preset")
     val CUSTOM_ACCENT_ARGB = longPreferencesKey("custom_accent_argb")
     val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
@@ -255,6 +269,9 @@ class DrxPreferences(private val context: Context) {
     val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
     val MANUAL_YT_SUBS = stringPreferencesKey("manual_yt_subs")
     val MANUAL_TT_FOLLOWERS = stringPreferencesKey("manual_tt_followers")
+    val CACHED_YT_METRIC = stringPreferencesKey("cached_yt_metric")
+    val CACHED_TT_METRIC = stringPreferencesKey("cached_tt_metric")
+    val CACHED_SOCIAL_TS_MS = longPreferencesKey("cached_social_ts_ms")
     val HUD_OVERLAY_ENABLED = booleanPreferencesKey("hud_overlay_enabled")
     val HUD_MODE = stringPreferencesKey("hud_mode")
     val HUD_OPACITY = floatPreferencesKey("hud_opacity")
@@ -327,7 +344,7 @@ class DrxPreferences(private val context: Context) {
         floatingHandleThicknessDp = p[Keys.FLOATING_HANDLE_THICKNESS] ?: 12,
         floatingHandleAlpha = p[Keys.FLOATING_HANDLE_ALPHA] ?: 0.72f,
         floatingAutoHide = p[Keys.FLOATING_AUTO_HIDE] ?: true,
-        floatingAutoCloseOnExit = p[Keys.FLOATING_AUTO_CLOSE_ON_EXIT] ?: true,
+        floatingAutoCloseOnExit = p[Keys.FLOATING_AUTO_CLOSE_ON_EXIT] ?: false,
         floatingHapticsEnabled = p[Keys.FLOATING_HAPTICS] ?: true,
         floatingSwipeSensitivity = p[Keys.FLOATING_SWIPE_SENS] ?: 1.0f,
         floatingPinnedApps = p[Keys.FLOATING_PINNED_APPS] ?: emptySet(),
@@ -350,8 +367,8 @@ class DrxPreferences(private val context: Context) {
         supporterAvatarPath = p[Keys.SUPPORTER_AVATAR_PATH] ?: "",
         readUpdateVersions = p[Keys.READ_UPDATE_VERSIONS] ?: emptySet(),
         announcementsEnabled = p[Keys.ANNOUNCEMENTS_ENABLED] ?: true,
-        announcementMinPerDay = (p[Keys.ANNOUNCEMENT_MIN_PER_DAY] ?: 1).coerceIn(1, 3),
-        announcementMaxPerDay = (p[Keys.ANNOUNCEMENT_MAX_PER_DAY] ?: 3).coerceIn(1, 3),
+        announcementMinPerDay = (p[Keys.ANNOUNCEMENT_MIN_PER_DAY] ?: 1).coerceIn(1, 4),
+        announcementMaxPerDay = (p[Keys.ANNOUNCEMENT_MAX_PER_DAY] ?: 4).coerceIn(1, 4),
         quietHoursStartHour = (p[Keys.QUIET_START_HOUR] ?: 22).coerceIn(0, 23),
         quietHoursEndHour = (p[Keys.QUIET_END_HOUR] ?: 7).coerceIn(0, 23),
         announcementSoundEnabled = p[Keys.ANNOUNCEMENT_SOUND] ?: true,
@@ -365,6 +382,10 @@ class DrxPreferences(private val context: Context) {
         lastAnnouncementCategoryId = p[Keys.LAST_ANNOUNCEMENT_CAT] ?: "",
         scheduledSlotsSummary = p[Keys.SCHEDULED_SLOTS_SUMMARY] ?: "",
         lastScheduleDateKey = p[Keys.LAST_SCHEDULE_DATE_KEY] ?: "",
+        lastNotificationDate = p[Keys.LAST_NOTIFICATION_DATE] ?: "",
+        dailyNotificationCount = (p[Keys.DAILY_NOTIFICATION_COUNT] ?: 0).coerceAtLeast(0),
+        lastNotificationId = p[Keys.LAST_NOTIFICATION_ID] ?: "",
+        lastNotificationTimestamp = p[Keys.LAST_NOTIFICATION_TIMESTAMP] ?: 0L,
         themePreset =
           DrxThemePreset.entries.find { it.id == p[Keys.THEME_PRESET] } ?: DrxThemePreset.DRX_DEFAULT,
         customAccentArgb = p[Keys.CUSTOM_ACCENT_ARGB] ?: 0L,
@@ -373,6 +394,9 @@ class DrxPreferences(private val context: Context) {
         hapticFeedbackEnabled = p[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
         manualYtSubscribers = p[Keys.MANUAL_YT_SUBS] ?: "",
         manualTtFollowers = p[Keys.MANUAL_TT_FOLLOWERS] ?: "",
+        cachedYtMetric = p[Keys.CACHED_YT_METRIC] ?: "",
+        cachedTtMetric = p[Keys.CACHED_TT_METRIC] ?: "",
+        cachedSocialTimestampMs = p[Keys.CACHED_SOCIAL_TS_MS] ?: 0L,
         hudOverlayEnabled = p[Keys.HUD_OVERLAY_ENABLED] ?: false,
         hudMode = HudDisplayMode.entries.find { it.id == p[Keys.HUD_MODE] } ?: HudDisplayMode.STANDARD,
         hudOpacity = (p[Keys.HUD_OPACITY] ?: 0.90f).coerceIn(0.35f, 1.0f),
@@ -579,8 +603,8 @@ class DrxPreferences(private val context: Context) {
   }
 
   suspend fun setAnnouncementFrequency(minPerDay: Int, maxPerDay: Int) {
-    val safeMin = minPerDay.coerceIn(1, 3)
-    val safeMax = maxPerDay.coerceIn(safeMin, 3)
+    val safeMin = minPerDay.coerceIn(1, 4)
+    val safeMax = maxPerDay.coerceIn(safeMin, 4)
     context.drxDataStore.edit {
       it[Keys.ANNOUNCEMENT_MIN_PER_DAY] = safeMin
       it[Keys.ANNOUNCEMENT_MAX_PER_DAY] = safeMax
@@ -626,7 +650,12 @@ class DrxPreferences(private val context: Context) {
     }
   }
 
-  suspend fun recordSentAnnouncement(messageId: String, categoryId: String) {
+  suspend fun recordSentAnnouncement(
+    messageId: String,
+    categoryId: String,
+    timestampMs: Long = System.currentTimeMillis(),
+    localDateKey: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestampMs)),
+  ) {
     context.drxDataStore.edit { prefs ->
       val list =
         (prefs[Keys.RECENT_ANNOUNCEMENT_IDS] ?: "")
@@ -638,6 +667,12 @@ class DrxPreferences(private val context: Context) {
       list.add(0, messageId)
       prefs[Keys.RECENT_ANNOUNCEMENT_IDS] = list.take(40).joinToString(",")
       prefs[Keys.LAST_ANNOUNCEMENT_CAT] = categoryId
+      val prevDate = prefs[Keys.LAST_NOTIFICATION_DATE] ?: ""
+      val prevCount = prefs[Keys.DAILY_NOTIFICATION_COUNT] ?: 0
+      prefs[Keys.LAST_NOTIFICATION_DATE] = localDateKey
+      prefs[Keys.DAILY_NOTIFICATION_COUNT] = if (prevDate == localDateKey) prevCount + 1 else 1
+      prefs[Keys.LAST_NOTIFICATION_ID] = messageId
+      prefs[Keys.LAST_NOTIFICATION_TIMESTAMP] = timestampMs
     }
   }
 
@@ -679,6 +714,14 @@ class DrxPreferences(private val context: Context) {
     context.drxDataStore.edit {
       it[Keys.MANUAL_YT_SUBS] = ytSubs.trim()
       it[Keys.MANUAL_TT_FOLLOWERS] = ttFollowers.trim()
+    }
+  }
+
+  suspend fun saveSocialMetricsCache(ytMetric: String, ttMetric: String, timestampMs: Long) {
+    context.drxDataStore.edit {
+      if (ytMetric.isNotBlank()) it[Keys.CACHED_YT_METRIC] = ytMetric.trim()
+      if (ttMetric.isNotBlank()) it[Keys.CACHED_TT_METRIC] = ttMetric.trim()
+      it[Keys.CACHED_SOCIAL_TS_MS] = timestampMs
     }
   }
 

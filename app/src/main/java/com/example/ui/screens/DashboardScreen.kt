@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.GraphicEq
@@ -93,6 +94,7 @@ import com.example.data.model.GlobalGamingStatistics
 import com.example.data.model.LanguageMode
 import com.example.data.model.QuickOverlayProfile
 import com.example.data.model.SystemTelemetry
+import com.example.data.model.UpdateOfferPolicyState
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
 import com.example.system.ScreenRecordConsentActivity
@@ -144,6 +146,7 @@ fun DashboardScreen(
   updateUiState: DrxUpdateUiState? = null,
   unreadGameNotifsCount: Int = 0,
   onDownloadUpdate: () -> Unit = {},
+  onLaterUpdate: () -> Unit = {},
 ) {
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
@@ -657,6 +660,22 @@ fun DashboardScreen(
               onClick = onDownloadUpdate,
               modifier = Modifier.weight(1f).height(48.dp).testTag("home_update_download_btn"),
             )
+          }
+          Spacer(Modifier.height(8.dp))
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DrxSecondaryButton(
+              label = strings.releaseNotesBtn,
+              icon = Icons.Default.Description,
+              onClick = { onNavigateTool(ToolRoutes.UPDATE_NEWS) },
+              modifier = Modifier.weight(1f).height(48.dp).testTag("home_update_release_notes_btn"),
+            )
+            if (updateUiState.policyState != UpdateOfferPolicyState.MANDATORY_REQUIRED) {
+              DrxSecondaryButton(
+                label = strings.updateLaterBtn,
+                onClick = onLaterUpdate,
+                modifier = Modifier.weight(1f).height(48.dp).testTag("home_update_later_btn"),
+              )
+            }
           }
         }
       }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -495,57 +496,115 @@ fun AboutScreen(
             Spacer(Modifier.height(10.dp))
           }
 
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            val ytApi = (socialStats as? SocialStatsState.Loaded)?.youtubeSubscribers?.displayMetric
-            val ytValue =
-              when (socialStats) {
-                is SocialStatsState.Loading -> "..."
-                is SocialStatsState.Loaded -> ytApi ?: strings.dataUnavailableLabel
-                is SocialStatsState.Error -> strings.dataUnavailableLabel
-              }
-            val ttApi = (socialStats as? SocialStatsState.Loaded)?.tiktokFollowers?.displayMetric
-            val ttValue =
-              when (socialStats) {
-                is SocialStatsState.Loading -> "..."
-                is SocialStatsState.Loaded -> ttApi ?: strings.dataUnavailableLabel
-                is SocialStatsState.Error -> strings.dataUnavailableLabel
-              }
-            val supValue =
-              when (val st = socialStats) {
-                is SocialStatsState.Loading -> "..."
-                is SocialStatsState.Loaded -> st.supporterProfile.profileDisplayName ?: SocialLinks.SUPPORTER_TIKTOK
-                is SocialStatsState.Error -> SocialLinks.SUPPORTER_TIKTOK
-              }
+          val loadedState = socialStats as? SocialStatsState.Loaded
+          val ytStatus = loadedState?.youtubeSubscribers
+          val ttStatus = loadedState?.tiktokFollowers
+          val supStatus = loadedState?.supporterProfile
 
-            CounterTile(
-              title = "YouTube",
-              value = ytValue,
-              sub = SocialLinks.YOUTUBE_HANDLE,
-              accent = Color(0xFFFF0033),
-              modifier = Modifier.weight(1f),
-            )
-            CounterTile(
-              title = "TikTok",
-              value = ttValue,
-              sub = SocialLinks.TIKTOK_USERNAME,
-              accent = Color(0xFF25F4EE),
-              modifier = Modifier.weight(1f),
-            )
-            CounterTile(
-              title = "Supporter",
-              value = supValue,
-              sub = SocialLinks.SUPPORTER_TIKTOK,
-              accent = drxColors.electricBlue,
-              modifier = Modifier.weight(1f),
+          val ytValue =
+            when (socialStats) {
+              is SocialStatsState.Loading -> "..."
+              is SocialStatsState.Loaded -> ytStatus?.displayMetric ?: strings.dataUnavailableLabel
+              is SocialStatsState.Error -> strings.dataUnavailableLabel
+            }
+          val ttValue =
+            when (socialStats) {
+              is SocialStatsState.Loading -> "..."
+              is SocialStatsState.Loaded -> ttStatus?.displayMetric ?: strings.dataUnavailableLabel
+              is SocialStatsState.Error -> strings.dataUnavailableLabel
+            }
+          val supValue =
+            when (val st = socialStats) {
+              is SocialStatsState.Loading -> "..."
+              is SocialStatsState.Loaded -> st.supporterProfile.profileDisplayName ?: SocialLinks.SUPPORTER_NAME
+              is SocialStatsState.Error -> SocialLinks.SUPPORTER_NAME
+            }
+
+          val ytBadge = ytStatus?.sourceBadge ?: if (socialStats is SocialStatsState.Loading) "SYNC" else "UNAVAILABLE"
+          val ttBadge = ttStatus?.sourceBadge ?: if (socialStats is SocialStatsState.Loading) "SYNC" else "UNAVAILABLE"
+          val supBadge = supStatus?.sourceBadge ?: "VERIFIED"
+
+          BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val useHorizontal = maxWidth >= 340.dp
+            if (useHorizontal) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                CounterTile(
+                  title = "YouTube",
+                  value = ytValue,
+                  sub = SocialLinks.YOUTUBE_HANDLE,
+                  badge = ytBadge,
+                  accent = Color(0xFFFF0033),
+                  modifier = Modifier.weight(1f),
+                )
+                CounterTile(
+                  title = "TikTok",
+                  value = ttValue,
+                  sub = SocialLinks.TIKTOK_USERNAME,
+                  badge = ttBadge,
+                  accent = Color(0xFF25F4EE),
+                  modifier = Modifier.weight(1f),
+                )
+                CounterTile(
+                  title = "Supporter",
+                  value = supValue,
+                  sub = SocialLinks.SUPPORTER_TIKTOK,
+                  badge = supBadge,
+                  accent = drxColors.electricBlue,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+            } else {
+              Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                CounterTile(
+                  title = "YouTube",
+                  value = ytValue,
+                  sub = SocialLinks.YOUTUBE_HANDLE,
+                  badge = ytBadge,
+                  accent = Color(0xFFFF0033),
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                CounterTile(
+                  title = "TikTok",
+                  value = ttValue,
+                  sub = SocialLinks.TIKTOK_USERNAME,
+                  badge = ttBadge,
+                  accent = Color(0xFF25F4EE),
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                CounterTile(
+                  title = "Supporter",
+                  value = supValue,
+                  sub = SocialLinks.SUPPORTER_TIKTOK,
+                  badge = supBadge,
+                  accent = drxColors.electricBlue,
+                  modifier = Modifier.fillMaxWidth(),
+                )
+              }
+            }
+          }
+
+          val metricNotes = listOfNotNull(
+            ytStatus?.note?.takeIf { ytStatus.displayMetric == null || ytStatus.isCachedFallback }?.let { "YouTube: $it" },
+            ttStatus?.note?.takeIf { ttStatus.displayMetric == null || ttStatus.isCachedFallback }?.let { "TikTok: $it" },
+          )
+          if (metricNotes.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+              text = metricNotes.joinToString(" • "),
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
 
           Spacer(Modifier.height(10.dp))
           Text(
-            text = "${strings.lastUpdatedLabel}: $formattedTime",
+            text = "${strings.lastUpdatedLabel}: $formattedTime${if (loadedState?.isUsingCache == true) " (Cached)" else ""}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -819,10 +878,18 @@ private fun CounterTile(
   title: String,
   value: String,
   sub: String,
+  badge: String,
   accent: Color,
   modifier: Modifier = Modifier,
 ) {
   val drxColors = LocalDrxColors.current
+  val badgeColor =
+    when (badge) {
+      "LIVE", "VERIFIED" -> drxColors.optimalGreen
+      "CACHED" -> drxColors.warningAmber
+      "SYNC" -> drxColors.neonCyan
+      else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
   Column(
     modifier =
       modifier
@@ -832,13 +899,25 @@ private fun CounterTile(
         .padding(10.dp),
     horizontalAlignment = Alignment.Start,
   ) {
-    Text(
-      text = title,
-      style = MaterialTheme.typography.labelMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = badge,
+        style = DrxTypographyTokens.caption.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+        color = badgeColor,
+        maxLines = 1,
+      )
+    }
     Spacer(Modifier.height(4.dp))
     Text(
       text = value,

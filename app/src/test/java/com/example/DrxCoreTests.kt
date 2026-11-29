@@ -88,7 +88,7 @@ class DrxCoreTests {
     assertEquals(0, defaults.floatingEdgeSide)
     assertEquals(12, defaults.floatingHandleThicknessDp)
     assertTrue(defaults.floatingAutoHide)
-    assertTrue(defaults.floatingAutoCloseOnExit)
+    assertFalse(defaults.floatingAutoCloseOnExit)
     assertTrue(defaults.floatingHapticsEnabled)
     assertEquals(1.0f, defaults.floatingSwipeSensitivity, 0.01f)
 

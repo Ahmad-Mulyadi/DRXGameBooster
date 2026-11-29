@@ -87,6 +87,9 @@ data class UpdateManifest(
   val appId: String = "com.derrex.gameturbo",
   val signingCertSha256: String = "",
   val developerWarning: String = "",
+  val bugFixes: List<String> = emptyList(),
+  val improvements: List<String> = emptyList(),
+  val releaseChannel: String = "stable",
 ) {
   val apkFileName: String
     get() = localFileName

@@ -397,6 +397,15 @@ interface AppStrings {
   val catDiagTools: String
   val catUtilityTools: String
   val catIntelligenceTools: String
+  val updateNewsTitle: String
+  val updateNewsSub: String
+  val releaseNotesBtn: String
+  val liveHudStatusTitle: String
+  val restartFloatingHudBtn: String
+  val batteryOptimizationTitle: String
+  val openBatterySettingsBtn: String
+  val batteryUnrestrictedLabel: String
+  val batteryRestrictedLabel: String
 
   fun profileName(profile: GamingProfile): String =
     when (profile) {
@@ -811,6 +820,15 @@ object IndonesianStrings : AppStrings {
   override val catDiagTools = "Diagnostics"
   override val catUtilityTools = "Utilities"
   override val catIntelligenceTools = "Gaming Intelligence"
+  override val updateNewsTitle = "DRX Update News"
+  override val updateNewsSub = "Catatan rilis terbaru, perbaikan bug, peningkatan & status OTA"
+  override val releaseNotesBtn = "Catatan Rilis"
+  override val liveHudStatusTitle = "Status Live Floating HUD"
+  override val restartFloatingHudBtn = "RESTART FLOATING HUD"
+  override val batteryOptimizationTitle = "Optimasi Baterai Android"
+  override val openBatterySettingsBtn = "Buka Pengaturan Baterai"
+  override val batteryUnrestrictedLabel = "Tidak Dibatasi"
+  override val batteryRestrictedLabel = "Dibatasi"
 }
 
 object EnglishStrings : AppStrings {
@@ -1196,6 +1214,15 @@ object EnglishStrings : AppStrings {
   override val catDiagTools = "Diagnostics"
   override val catUtilityTools = "Utilities"
   override val catIntelligenceTools = "Gaming Intelligence"
+  override val updateNewsTitle = "DRX Update News"
+  override val updateNewsSub = "Latest release notes, bug fixes, improvements & OTA status"
+  override val releaseNotesBtn = "Release Notes"
+  override val liveHudStatusTitle = "Live Floating HUD Status"
+  override val restartFloatingHudBtn = "RESTART FLOATING HUD"
+  override val batteryOptimizationTitle = "Android Battery Optimization"
+  override val openBatterySettingsBtn = "Open Battery Settings"
+  override val batteryUnrestrictedLabel = "Unrestricted"
+  override val batteryRestrictedLabel = "Optimized"
 }
 
 fun stringsFor(mode: LanguageMode): AppStrings =

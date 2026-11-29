@@ -103,6 +103,7 @@ object ToolRoutes {
   const val GAME_EVENTS = "tool_game_events"
   const val ACTIVITY_CENTER = "tool_activity_center"
   const val UPDATE_CENTER = "tool_update_center"
+  const val UPDATE_NEWS = "tool_update_news"
   const val SESSION_INTELLIGENCE = "tool_session_intelligence"
   const val STABILITY_WATCH = "tool_stability_watch"
   const val SESSION_TIMELINE = "tool_session_timeline"
@@ -374,6 +375,14 @@ fun ToolsHubScreen(
               strings.updateCenterSub,
               Icons.Default.SystemUpdate,
               "READY",
+            ),
+            ToolEntry(
+              ToolRoutes.UPDATE_NEWS,
+              strings.updateNewsTitle,
+              strings.updateNewsSub,
+              Icons.Default.Description,
+              "NEW",
+              true,
             ),
             ToolEntry(
               ToolRoutes.DOWNLOAD_CENTER,

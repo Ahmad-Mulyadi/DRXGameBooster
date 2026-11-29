@@ -8,8 +8,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.graphics.ImageBitmap
+import com.example.data.remote.SocialLinks
 import com.example.data.remote.SocialMetricsRepository
+import com.example.data.remote.SocialPlatformStatus
 import com.example.data.remote.SocialStatsState
+import com.example.system.FloatingOverlayStatus
+import com.example.system.FloatingOverlayStatusSnapshot
+import com.example.system.FloatingOverlayStatusTracker
 import java.io.File
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.AndroidViewModel
@@ -200,6 +205,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   private val _socialStats = MutableStateFlow<SocialStatsState>(SocialStatsState.Loading())
   val socialStats: StateFlow<SocialStatsState> = _socialStats.asStateFlow()
+
+  val floatingOverlayStatus: StateFlow<FloatingOverlayStatusSnapshot> =
+    FloatingOverlayStatusTracker.state
 
   private val _isDeviceMonitoringActive = MutableStateFlow(true)
   val isDeviceMonitoringActive: StateFlow<Boolean> = _isDeviceMonitoringActive.asStateFlow()
@@ -642,6 +650,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       _dndEnabled.value = tweaksManager.isDndEnabled()
       _autoRotateEnabled.value = tweaksManager.isSystemAutoRotationEnabled()
       _telemetry.value = telemetryMonitor.readSnapshot()
+      FloatingOverlayStatusTracker.refreshBatteryOptimization(appContext)
     } catch (_: Throwable) {
     }
     refreshUsageStats()
@@ -1268,6 +1277,40 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun restartFloatingHud() {
+    viewModelScope.launch {
+      if (!tweaksManager.canDrawOverlays()) {
+        FloatingOverlayStatusTracker.updateStatus(
+          FloatingOverlayStatus.PERMISSION_REQUIRED,
+          "SYSTEM_ALERT_WINDOW permission missing",
+        )
+        prefs.setFloatingEnabled(false)
+        return@launch
+      }
+      FloatingOverlayStatusTracker.updateStatus(
+        FloatingOverlayStatus.RECOVERING,
+        "Manual Floating HUD restart requested",
+        isRecovery = true,
+      )
+      FloatingOverlayStatusTracker.refreshBatteryOptimization(appContext)
+      val stopIntent =
+        Intent(appContext, FloatingSidebarService::class.java).apply {
+          action = FloatingSidebarService.ACTION_STOP
+        }
+      runCatching { appContext.stopService(stopIntent) }
+      delay(180L)
+      setFloatingSidebar(true)
+    }
+  }
+
+  fun refreshBatteryOptimizationState() {
+    FloatingOverlayStatusTracker.refreshBatteryOptimization(appContext)
+  }
+
+  fun openBatteryOptimizationSettings(): Boolean {
+    return FloatingOverlayStatusTracker.openBatteryOptimizationSettings(appContext)
+  }
+
   fun setFloatingAutoCloseOnExit(enabled: Boolean) {
     viewModelScope.launch {
       prefs.setFloatingAutoCloseOnExit(enabled)
@@ -1794,7 +1837,99 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       }
     _socialStats.value = SocialStatsState.Loading(lastUpdatedMs = prevUpdated)
     viewModelScope.launch {
-      _socialStats.value = socialRepository.fetchSocialMetrics()
+      val currentPrefs = runCatching { prefs.prefsFlow.first() }.getOrNull()
+      val fetched = socialRepository.fetchSocialMetrics()
+      when (fetched) {
+        is SocialStatsState.Loaded -> {
+          val liveYt = fetched.youtubeSubscribers.displayMetric?.takeIf { it.isNotBlank() }
+          val liveTt = fetched.tiktokFollowers.displayMetric?.takeIf { it.isNotBlank() }
+          val cachedYt = currentPrefs?.cachedYtMetric?.takeIf { it.isNotBlank() }
+          val cachedTt = currentPrefs?.cachedTtMetric?.takeIf { it.isNotBlank() }
+
+          if (liveYt != null || liveTt != null) {
+            prefs.saveSocialMetricsCache(
+              ytMetric = liveYt ?: cachedYt.orEmpty(),
+              ttMetric = liveTt ?: cachedTt.orEmpty(),
+              timestampMs = fetched.lastUpdatedMs,
+            )
+          }
+
+          val finalYt =
+            if (liveYt == null && cachedYt != null) {
+              fetched.youtubeSubscribers.copy(
+                displayMetric = cachedYt,
+                isCachedFallback = true,
+                sourceBadge = "CACHED",
+                note = "Showing last cached YouTube metric",
+              )
+            } else {
+              fetched.youtubeSubscribers
+            }
+          val finalTt =
+            if (liveTt == null && cachedTt != null) {
+              fetched.tiktokFollowers.copy(
+                displayMetric = cachedTt,
+                isCachedFallback = true,
+                sourceBadge = "CACHED",
+                note = "Showing last cached TikTok metric",
+              )
+            } else {
+              fetched.tiktokFollowers
+            }
+          _socialStats.value =
+            fetched.copy(
+              youtubeSubscribers = finalYt,
+              tiktokFollowers = finalTt,
+              isUsingCache = finalYt.isCachedFallback || finalTt.isCachedFallback,
+            )
+        }
+        is SocialStatsState.Error -> {
+          val cachedYt = currentPrefs?.cachedYtMetric?.takeIf { it.isNotBlank() }
+          val cachedTt = currentPrefs?.cachedTtMetric?.takeIf { it.isNotBlank() }
+          if (cachedYt != null || cachedTt != null) {
+            val cachedTs = currentPrefs.cachedSocialTimestampMs.takeIf { it > 0L }
+              ?: (fetched.lastUpdatedMs ?: System.currentTimeMillis())
+            _socialStats.value =
+              SocialStatsState.Loaded(
+                youtubeSubscribers =
+                  SocialPlatformStatus(
+                    platformKey = "youtube",
+                    displayMetric = cachedYt,
+                    isReachable = false,
+                    profileDisplayName = SocialLinks.YOUTUBE_NAME,
+                    note = if (cachedYt != null) "Cached (offline fallback)" else "Data unavailable offline",
+                    isCachedFallback = cachedYt != null,
+                    sourceBadge = if (cachedYt != null) "CACHED" else "UNAVAILABLE",
+                  ),
+                tiktokFollowers =
+                  SocialPlatformStatus(
+                    platformKey = "tiktok",
+                    displayMetric = cachedTt,
+                    isReachable = false,
+                    profileDisplayName = SocialLinks.TIKTOK_USERNAME,
+                    note = if (cachedTt != null) "Cached (offline fallback)" else "Official TikTok API access unavailable",
+                    isCachedFallback = cachedTt != null,
+                    sourceBadge = if (cachedTt != null) "CACHED" else "UNAVAILABLE",
+                  ),
+                supporterProfile =
+                  SocialPlatformStatus(
+                    platformKey = "supporter",
+                    displayMetric = null,
+                    isReachable = false,
+                    profileDisplayName = SocialLinks.SUPPORTER_NAME,
+                    note = "Official DRX Supporter",
+                    isCachedFallback = false,
+                    sourceBadge = "VERIFIED",
+                  ),
+                lastUpdatedMs = cachedTs,
+                isUsingCache = true,
+              )
+          } else {
+            _socialStats.value = fetched
+          }
+        }
+        is SocialStatsState.Loading -> _socialStats.value = fetched
+      }
     }
   }
 

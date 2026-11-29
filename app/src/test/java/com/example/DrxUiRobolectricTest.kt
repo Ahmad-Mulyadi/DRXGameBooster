@@ -220,7 +220,11 @@ class DrxUiRobolectricTest {
 
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("DRX Floating Control Center").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Edge Swipe • 5-Tab DRX Control Island").assertIsDisplayed()
+    composeTestRule.onNodeWithText("DRX Control Island 2.0 • Persistent Gaming HUD").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("live_floating_hud_status_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("restart_floating_hud_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("floating_sidebar_list")
+      .performScrollToNode(hasTestTag("floating_sidebar_switch"))
     composeTestRule.onNodeWithTag("floating_sidebar_switch").assertIsDisplayed()
     composeTestRule.onNodeWithText("Kiri (Geser Kanan)").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Kanan (Geser Kiri)").performScrollTo().assertIsDisplayed()

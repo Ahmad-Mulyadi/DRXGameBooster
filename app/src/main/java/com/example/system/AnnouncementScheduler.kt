@@ -35,7 +35,7 @@ object AnnouncementSchedulePlanner {
   }
 
   /**
-   * Generates 1–3 randomized notification times within the non-quiet hours of the remaining day
+   * Generates 1–4 randomized notification times within the non-quiet hours of the remaining day
    * (or next day if remaining active minutes are too short), spacing slots naturally apart so they
    * never fire back-to-back or at predictable fixed times.
    */
@@ -47,8 +47,8 @@ object AnnouncementSchedulePlanner {
     quietEndHour: Int,
     random: Random = Random.Default,
   ): List<Long> {
-    val safeMin = minPerDay.coerceIn(1, 3)
-    val safeMax = maxPerDay.coerceIn(safeMin, 3)
+    val safeMin = minPerDay.coerceIn(1, 4)
+    val safeMax = maxPerDay.coerceIn(safeMin, 4)
     val targetCount = if (safeMin == safeMax) safeMin else random.nextInt(safeMin, safeMax + 1)
 
     val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
@@ -91,7 +91,7 @@ object AnnouncementSchedulePlanner {
         else -> targetCount
       }
 
-    val minGapMinutes = (span / (effectiveCount + 1)).coerceIn(95, 210)
+    val minGapMinutes = (span / (effectiveCount + 1)).coerceIn(75, 210)
     val chosenMinutes = mutableListOf<Int>()
 
     val segmentSize = (span / effectiveCount).coerceAtLeast(1)

@@ -21,7 +21,10 @@ import com.example.data.db.DrxRepository
 import com.example.data.model.AnnouncementMessage
 import com.example.data.prefs.DrxPreferences
 import com.example.data.prefs.DrxUserPrefs
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.flow.first
 
 object AnnouncementNotifier {
@@ -140,16 +143,42 @@ class AnnouncementWorker(
         return Result.success()
       }
 
+      val nowMs = System.currentTimeMillis()
+      val localDateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+      val todayCount = if (prefs.lastNotificationDate == localDateKey) prefs.dailyNotificationCount else 0
+      val dailyCap = prefs.announcementMaxPerDay.coerceIn(1, 4)
+      if (todayCount >= dailyCap) {
+        return Result.success()
+      }
+
+      val minIntervalMs = 45L * 60_000L
+      if (prefs.lastNotificationDate == localDateKey &&
+        prefs.lastNotificationTimestamp > 0L &&
+        (nowMs - prefs.lastNotificationTimestamp) < minIntervalMs
+      ) {
+        return Result.success()
+      }
+
+      val recentWithLast =
+        (prefs.recentAnnouncementIds + prefs.lastNotificationId)
+          .filter { it.isNotBlank() }
+          .distinct()
+
       val picked =
         AnnouncementSchedulePlanner.pickNonDuplicateMessage(
           enabledCategoryIds = prefs.enabledAnnouncementCategories,
-          recentIds = prefs.recentAnnouncementIds,
+          recentIds = recentWithLast,
           lastCategoryId = prefs.lastAnnouncementCategoryId,
         )
 
       val posted = AnnouncementNotifier.postNotification(context, picked, prefs)
       if (posted) {
-        prefsStore.recordSentAnnouncement(picked.id, picked.category.id)
+        prefsStore.recordSentAnnouncement(
+          messageId = picked.id,
+          categoryId = picked.category.id,
+          timestampMs = nowMs,
+          localDateKey = localDateKey,
+        )
         val repository = DrxRepository(DrxDatabase.getInstance(context))
         repository.insertAnnouncement(
           AnnouncementHistoryEntity(
@@ -158,7 +187,7 @@ class AnnouncementWorker(
             title = picked.category.notificationTitle,
             body = picked.body,
             targetRoute = picked.targetRoute,
-            deliveredAt = System.currentTimeMillis(),
+            deliveredAt = nowMs,
           )
         )
       }

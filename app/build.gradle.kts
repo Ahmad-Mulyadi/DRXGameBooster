@@ -1,4 +1,5 @@
 import java.time.LocalDate
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -25,6 +26,22 @@ android {
         .trim()
         .replace("\"", "\\\"")
     buildConfigField("String", "DEFAULT_UPDATE_MANIFEST_URL", "\"$defaultUpdateUrl\"")
+
+    val dotEnvProps = Properties().apply {
+      val envFile = rootProject.file(".env")
+      if (envFile.exists()) {
+        runCatching { envFile.inputStream().use { stream -> load(stream) } }
+      }
+    }
+    fun resolveOptionalSecret(name: String): String =
+      (System.getenv(name)
+        ?: dotEnvProps.getProperty(name)
+        ?: project.findProperty(name)?.toString()
+        ?: "")
+        .trim()
+        .replace("\"", "\\\"")
+    buildConfigField("String", "YOUTUBE_API_KEY", "\"${resolveOptionalSecret("YOUTUBE_API_KEY")}\"")
+    buildConfigField("String", "YOUTUBE_CHANNEL_ID", "\"${resolveOptionalSecret("YOUTUBE_CHANNEL_ID")}\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -122,6 +139,8 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("YOUTUBE_API_KEY")
+  ignoreList.add("YOUTUBE_CHANNEL_ID")
 }
 
 // Some unused dependencies are commented out below instead of being removed.

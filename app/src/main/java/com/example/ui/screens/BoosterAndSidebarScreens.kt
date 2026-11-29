@@ -22,8 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,13 +41,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.HudDisplayMode
+import com.example.data.model.LanguageMode
 import com.example.data.model.SystemTelemetry
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
+import com.example.system.FloatingOverlayStatus
+import com.example.system.TimeAndSizeFormatters
 import com.example.system.safeRoundToInt
 import com.example.ui.theme.DrxBoostNowButton
 import com.example.ui.theme.DrxCustomModal
@@ -312,6 +320,13 @@ fun FloatingSidebarScreen(
       ?: viewModel.tweaksManager.canDrawOverlays()
   val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
   val floatingShortcuts by viewModel.floatingShortcuts.collectAsStateWithLifecycle()
+  val overlayStatus by viewModel.floatingOverlayStatus.collectAsStateWithLifecycle()
+  val isIndo = prefs.language == LanguageMode.INDONESIAN
+
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    viewModel.refreshBatteryOptimizationState()
+    viewModel.refreshSystemStates()
+  }
 
   var showPinModal by remember { mutableStateOf(false) }
 
@@ -323,7 +338,7 @@ fun FloatingSidebarScreen(
     item {
       DrxScreenHeader(
         title = strings.sidebarControlTitle,
-        subtitle = "Edge Swipe • 5-Tab DRX Control Island",
+        subtitle = "DRX Control Island 2.0 • Persistent Gaming HUD",
         onBack = onBack,
       )
     }
@@ -347,6 +362,129 @@ fun FloatingSidebarScreen(
               label = strings.grantPermission,
               onClick = { viewModel.tweaksManager.openOverlayPermissionSettings() },
               modifier = Modifier.height(48.dp).testTag("grant_overlay_button"),
+            )
+          }
+        }
+      }
+    }
+
+    // Live Floating HUD Status, Watchdog & Battery Optimization
+    item {
+      val hudStatusColor =
+        when (overlayStatus.status) {
+          FloatingOverlayStatus.RUNNING -> drxColors.optimalGreen
+          FloatingOverlayStatus.INITIALIZING,
+          FloatingOverlayStatus.RECOVERING -> drxColors.neonCyan
+          FloatingOverlayStatus.PERMISSION_REQUIRED -> drxColors.warningAmber
+          FloatingOverlayStatus.UNSUPPORTED,
+          FloatingOverlayStatus.STOPPED -> drxColors.alertCrimson
+        }
+      DrxGlassCard(
+        accentColor = hudStatusColor,
+        highlighted = overlayStatus.status == FloatingOverlayStatus.RUNNING,
+        modifier = Modifier.testTag("live_floating_hud_status_card"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = strings.liveHudStatusTitle,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+          )
+          DrxStatusPill(
+            text = overlayStatus.status.name,
+            color = hudStatusColor,
+            modifier = Modifier.testTag("floating_hud_status_pill"),
+          )
+        }
+        if (overlayStatus.recoveryCount > 0) {
+          Spacer(Modifier.height(6.dp))
+          val recTime =
+            if (overlayStatus.lastRecoveryAtMs > 0L) {
+              TimeAndSizeFormatters.formatDateTimeWithZone(overlayStatus.lastRecoveryAtMs, isIndo)
+            } else {
+              "-"
+            }
+          Text(
+            text =
+              if (isIndo) "Pemulihan otomatis: ${overlayStatus.recoveryCount}x ($recTime)"
+              else "Watchdog recoveries: ${overlayStatus.recoveryCount}x ($recTime)",
+            style = DrxTypographyTokens.caption,
+            color = drxColors.neonCyan,
+          )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        DrxHairlineDivider()
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(strings.batteryOptimizationTitle, style = MaterialTheme.typography.titleSmall)
+            Text(
+              text =
+                if (overlayStatus.isBatteryOptimizationIgnored) {
+                  if (isIndo) "Layanan foreground HUD diizinkan berjalan di latar belakang."
+                  else "Foreground HUD service is exempt from Android battery limits."
+                } else {
+                  if (isIndo) "Disarankan setel ke Unrestricted agar HUD tidak dihentikan OS."
+                  else "Recommend setting Unrestricted so Android does not kill the HUD."
+                },
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Spacer(Modifier.width(8.dp))
+          DrxStatusPill(
+            text =
+              if (overlayStatus.isBatteryOptimizationIgnored) strings.batteryUnrestrictedLabel
+              else strings.batteryRestrictedLabel,
+            color =
+              if (overlayStatus.isBatteryOptimizationIgnored) drxColors.optimalGreen
+              else drxColors.warningAmber,
+          )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          DrxSecondaryButton(
+            label = strings.openBatterySettingsBtn,
+            icon = Icons.Default.BatteryAlert,
+            onClick = { viewModel.openBatteryOptimizationSettings() },
+            modifier = Modifier.weight(1f).testTag("open_battery_settings_btn"),
+          )
+          DrxPrimaryButton(
+            label = strings.restartFloatingHudBtn,
+            icon = Icons.Default.Refresh,
+            accentColor = drxColors.neonCyan,
+            enabled = hasOverlay,
+            onClick = { viewModel.restartFloatingHud() },
+            modifier = Modifier.weight(1f).testTag("restart_floating_hud_btn"),
+          )
+        }
+
+        if (overlayStatus.recentLogs.isNotEmpty()) {
+          Spacer(Modifier.height(10.dp))
+          DrxHairlineDivider()
+          Spacer(Modifier.height(8.dp))
+          Text(
+            text = if (isIndo) "Log Diagnostik Overlay Terbaru" else "Recent Overlay Diagnostics",
+            style = MaterialTheme.typography.labelMedium,
+            color = drxColors.neonCyan,
+          )
+          Spacer(Modifier.height(4.dp))
+          overlayStatus.recentLogs.takeLast(5).forEach { logLine ->
+            Text(
+              text = logLine,
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }

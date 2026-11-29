@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
@@ -74,6 +75,7 @@ import com.example.ui.viewmodel.DrxUpdateViewModel
 fun UpdateCenterScreen(
   updateViewModel: DrxUpdateViewModel,
   onOpenUpdateLog: () -> Unit,
+  onOpenUpdateNews: () -> Unit = {},
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
@@ -241,6 +243,13 @@ fun UpdateCenterScreen(
             modifier = Modifier.weight(1f),
           )
         }
+        Spacer(Modifier.height(8.dp))
+        DrxSecondaryButton(
+          label = strings.updateNewsTitle,
+          icon = Icons.Default.Description,
+          onClick = onOpenUpdateNews,
+          modifier = Modifier.fillMaxWidth().testTag("update_open_news_btn"),
+        )
       }
     }
 
@@ -380,7 +389,7 @@ fun UpdateCenterScreen(
               }
             }
             DrxStatusPill(
-              text = target.apkType.uppercase(),
+              text = "${target.apkType.uppercase()} • ${target.releaseChannel.uppercase()}",
               color = if (isReleaseType) drxColors.optimalGreen else drxColors.warningAmber,
             )
           }
@@ -392,6 +401,36 @@ fun UpdateCenterScreen(
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          }
+          if (target.bugFixes.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = if (isIndo) "Perbaikan Bug:" else "Bug Fixes:",
+              style = MaterialTheme.typography.labelMedium,
+              color = drxColors.optimalGreen,
+            )
+            target.bugFixes.forEach { fix ->
+              Text(
+                text = "• $fix",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          if (target.improvements.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = if (isIndo) "Peningkatan:" else "Improvements:",
+              style = MaterialTheme.typography.labelMedium,
+              color = drxColors.neonCyan,
+            )
+            target.improvements.forEach { imp ->
+              Text(
+                text = "• $imp",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
 
           if (target.sha256.isNotBlank()) {

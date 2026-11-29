@@ -2,13 +2,13 @@
   "stages": {
     "debug-apk": {
       "status": "PASSED",
-      "detail": "DRX-GAME-TURBO-PRO-DEBUG.apk verified (27022169 bytes, chmod 0644)",
-      "updatedAtUtc": "2026-11-29 09:08:34 UTC"
+      "detail": "DRX-GAME-TURBO-PRO-DEBUG.apk verified (25427078 bytes, chmod 0644)",
+      "updatedAtUtc": "2026-11-29 10:27:34 UTC"
     },
     "validate-apk": {
       "status": "PASSED",
-      "detail": "Debug APK valid (27022169 bytes, chmod 0644); WARNING: src/apk/DRX-GAME-TURBO-PRO.apk failed release signature/version validation",
-      "updatedAtUtc": "2026-11-29 09:09:11 UTC"
+      "detail": "Debug APK valid (25427078 bytes, chmod 0644); WARNING: src/apk/DRX-GAME-TURBO-PRO.apk failed release signature/version validation",
+      "updatedAtUtc": "2026-11-29 10:27:52 UTC"
     },
     "release-apk": {
       "status": "FAILED",
@@ -24,7 +24,12 @@
       "status": "FAILED",
       "detail": "Release AAB not found at /app/applet/src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab (requires signed :app:bundleRelease)",
       "updatedAtUtc": "2026-11-29 09:10:19 UTC"
+    },
+    "test": {
+      "status": "PASSED",
+      "detail": ":app:testDebugUnitTest passed",
+      "updatedAtUtc": "2026-11-29 10:27:06 UTC"
     }
   },
-  "updatedAtUtc": "2026-11-29 09:10:19 UTC"
+  "updatedAtUtc": "2026-11-29 10:27:52 UTC"
 }

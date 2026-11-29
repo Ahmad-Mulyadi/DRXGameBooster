@@ -140,6 +140,7 @@ import com.example.ui.screens.ToolsHubScreen
 import com.example.ui.screens.TouchResponseTestScreen
 import com.example.ui.screens.UpdateCenterScreen
 import com.example.ui.screens.UpdateLogScreen
+import com.example.ui.screens.UpdateNewsScreen
 import com.example.ui.screens.UtilitiesScreen
 import com.example.ui.screens.VoiceStudioScreen
 import com.example.ui.theme.DrxAetherBackground
@@ -523,6 +524,7 @@ fun DrxRootShell(
                   }
                   navController.navigate(ToolRoutes.UPDATE_CENTER) { launchSingleTop = true }
                 },
+                onLaterUpdate = { updateViewModel.skipCurrentUpdateOffer() },
               )
             }
             composable(MainRoutes.GAMES) {
@@ -816,6 +818,14 @@ fun DrxRootShell(
               UpdateCenterScreen(
                 updateViewModel = updateViewModel,
                 onOpenUpdateLog = { navController.navigate(MainRoutes.UPDATE_LOG) },
+                onOpenUpdateNews = { navController.navigate(ToolRoutes.UPDATE_NEWS) },
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ToolRoutes.UPDATE_NEWS) {
+              UpdateNewsScreen(
+                updateViewModel = updateViewModel,
+                onOpenUpdateCenter = { navController.navigate(ToolRoutes.UPDATE_CENTER) { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },
               )
             }

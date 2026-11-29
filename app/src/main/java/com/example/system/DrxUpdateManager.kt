@@ -24,6 +24,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -264,10 +265,10 @@ object UpdatePolicyEngine {
     val fileName =
       obj.optString("apkFileName", "").ifBlank { obj.optString("localFileName", "") }
     val sizeVal =
-      if (obj.has("fileSize") && obj.optLong("fileSize", 0L) > 0L) {
-        obj.optLong("fileSize", 0L)
-      } else {
-        obj.optLong("fileSizeBytes", 0L)
+      when {
+        obj.has("fileSize") && obj.optLong("fileSize", 0L) > 0L -> obj.optLong("fileSize", 0L)
+        obj.has("fileSizeBytes") && obj.optLong("fileSizeBytes", 0L) > 0L -> obj.optLong("fileSizeBytes", 0L)
+        else -> obj.optLong("apkSize", 0L).coerceAtLeast(0L)
       }
     val minSdk =
       if (obj.has("minimumSupportedVersion") && obj.optInt("minimumSupportedVersion", 0) > 0) {
@@ -281,23 +282,54 @@ object UpdatePolicyEngine {
       obj.optString("applicationId", "").ifBlank { obj.optString("appId", BuildConfig.APPLICATION_ID) }
     val signingCert =
       obj.optString("signingCertificateFingerprint", "").ifBlank { obj.optString("signingCertSha256", "") }
+    val dlUrl =
+      obj.optString("downloadUrl", "").ifBlank { obj.optString("apkUrl", "") }
+    val notesList = parseStringOrArray(obj, "releaseNotes")
+    val releaseNotesJoined =
+      if (notesList.isNotEmpty()) notesList.joinToString("\n")
+      else obj.optString("releaseNotes", "")
+    val bugFixes = parseStringOrArray(obj, "bugFixes")
+    val improvements = parseStringOrArray(obj, "improvements")
+    val releaseChannel =
+      obj.optString("releaseChannel", "").ifBlank { obj.optString("channel", "stable") }
+    val mandatory =
+      if (obj.has("isMandatorySuggested")) obj.optBoolean("isMandatorySuggested", false)
+      else obj.optBoolean("mandatory", false)
 
     return UpdateManifest(
       versionName = obj.optString("versionName", BuildConfig.VERSION_NAME),
       versionCode = obj.optInt("versionCode", BuildConfig.VERSION_CODE),
       releaseDate = obj.optString("releaseDate", BuildConfig.BUILD_DATE),
-      releaseNotes = obj.optString("releaseNotes", ""),
+      releaseNotes = releaseNotesJoined,
       apkType = releaseType,
-      downloadUrl = obj.optString("downloadUrl", ""),
+      downloadUrl = dlUrl,
       localFileName = fileName,
       fileSizeBytes = sizeVal,
       sha256 = obj.optString("sha256", ""),
-      isMandatorySuggested = obj.optBoolean("isMandatorySuggested", false),
+      isMandatorySuggested = mandatory,
       minSdkVersion = minSdk,
       appId = appId,
       signingCertSha256 = signingCert,
       developerWarning = obj.optString("developerWarning", ""),
+      bugFixes = bugFixes,
+      improvements = improvements,
+      releaseChannel = releaseChannel,
     )
+  }
+
+  private fun parseStringOrArray(obj: JSONObject, key: String): List<String> {
+    val arr = obj.optJSONArray(key)
+    if (arr != null) {
+      return buildList {
+        for (i in 0 until arr.length()) {
+          val item = arr.optString(i, "").trim()
+          if (item.isNotEmpty()) add(item)
+        }
+      }
+    }
+    val str = obj.optString(key, "").trim()
+    if (str.isEmpty()) return emptyList()
+    return str.split('\n').map { it.trim().removePrefix("•").removePrefix("-").trim() }.filter { it.isNotEmpty() }
   }
 }
 
@@ -348,30 +380,40 @@ class DrxUpdateManager(private val context: Context) {
         return@withContext Result.failure(SecurityException("Only HTTPS update manifests are permitted."))
       }
 
-      var conn: HttpURLConnection? = null
-      try {
-        conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
-          connectTimeout = 8000
-          readTimeout = 8000
-          requestMethod = "GET"
-          setRequestProperty("Accept", "application/json")
+      var lastFailure: Throwable = IllegalStateException("Failed to fetch update manifest.")
+      for (attempt in 1..3) {
+        var conn: HttpURLConnection? = null
+        try {
+          conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+          }
+          val code = conn.responseCode
+          if (code in 200..299) {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val parsed = UpdatePolicyEngine.parseManifestJson(body)
+            return@withContext if (parsed.isEmpty()) {
+              Result.failure(IllegalStateException("Remote manifest contained no valid entries."))
+            } else {
+              Result.success(body)
+            }
+          }
+          lastFailure = IllegalStateException("HTTP $code while loading manifest.")
+          if (code !in 500..599) {
+            return@withContext Result.failure(lastFailure)
+          }
+        } catch (t: Throwable) {
+          lastFailure = t
+        } finally {
+          conn?.disconnect()
         }
-        val code = conn.responseCode
-        if (code !in 200..299) {
-          return@withContext Result.failure(IllegalStateException("HTTP $code while loading manifest."))
+        if (attempt < 3) {
+          delay(400L * attempt)
         }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
-        val parsed = UpdatePolicyEngine.parseManifestJson(body)
-        if (parsed.isEmpty()) {
-          Result.failure(IllegalStateException("Remote manifest contained no valid entries."))
-        } else {
-          Result.success(body)
-        }
-      } catch (t: Throwable) {
-        Result.failure(t)
-      } finally {
-        conn?.disconnect()
       }
+      Result.failure(lastFailure)
     }
 
   suspend fun fetchRemoteManifests(urlString: String): Result<List<UpdateManifest>> {

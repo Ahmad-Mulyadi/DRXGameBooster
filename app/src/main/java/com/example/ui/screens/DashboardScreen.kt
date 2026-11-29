@@ -200,6 +200,7 @@ fun DashboardScreen(
             Surface(
               shape = RoundedCornerShape(50),
               color = drxColors.electricBlue.copy(alpha = 0.16f),
+              contentColor = drxColors.iceBlue,
               border = BorderStroke(1.dp, drxColors.neonCyan.copy(alpha = 0.36f)),
               modifier = Modifier.testTag("home_version_pill"),
             ) {
@@ -461,6 +462,7 @@ fun DashboardScreen(
             Surface(
               shape = RoundedCornerShape(50),
               color = drxColors.secondaryBg.copy(alpha = 0.85f),
+              contentColor = MaterialTheme.colorScheme.onSurface,
               border = BorderStroke(1.dp, drxColors.glassBorder),
               modifier = Modifier.fillMaxWidth(),
             ) {
@@ -482,6 +484,7 @@ fun DashboardScreen(
                     color =
                       if (selected) drxColors.electricBlue.copy(alpha = 0.24f)
                       else Color.Transparent,
+                    contentColor = if (selected) drxColors.iceBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                     border =
                       if (selected) BorderStroke(1.dp, drxColors.neonCyan.copy(alpha = 0.45f))
                       else null,
@@ -1312,6 +1315,7 @@ private fun MiniHeroChip(
   Surface(
     shape = RoundedCornerShape(50),
     color = accent.copy(alpha = 0.12f),
+    contentColor = accent,
     border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
   ) {
     Text(
@@ -1389,6 +1393,7 @@ private fun HeaderActionButton(
     onClick = onClick,
     shape = CircleShape,
     color = drxColors.elevatedSurface.copy(alpha = 0.85f),
+    contentColor = MaterialTheme.colorScheme.onBackground,
     border = BorderStroke(1.dp, drxColors.glassBorderBright.copy(alpha = 0.25f)),
     modifier = modifier.minimumInteractiveComponentSize().size(46.dp),
   ) {

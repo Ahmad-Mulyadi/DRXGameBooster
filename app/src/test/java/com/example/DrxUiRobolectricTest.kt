@@ -16,6 +16,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -51,7 +55,12 @@ import com.example.ui.screens.GameDetailStatsScreen
 import com.example.ui.screens.GameLaunchOverlay
 import com.example.ui.screens.GameLaunchState
 import com.example.ui.screens.GamesScreen
+import com.example.data.model.MediaGalleryItem
+import com.example.data.model.MediaItemType
+import com.example.system.ScreenRecorderStateHolder
+import com.example.ui.screens.DrxFilterPill
 import com.example.ui.screens.ProfileHubScreen
+import com.example.ui.screens.ScreenshotScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatisticsScreen
 import com.example.ui.screens.ToolRoutes
@@ -59,6 +68,7 @@ import com.example.ui.screens.ToolsHubScreen
 import com.example.ui.screens.UpdateLogScreen
 import com.example.ui.theme.DrxCustomNavigationBar
 import com.example.ui.theme.DrxGameTurboTheme
+import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxNavItemUi
 import com.example.ui.viewmodel.DrxDiagnosticsViewModel
 import com.example.ui.viewmodel.DrxMainViewModel
@@ -831,5 +841,77 @@ class DrxUiRobolectricTest {
       .performScrollToNode(hasTestTag("settings_perf_monitoring_switch"))
     composeTestRule.onNodeWithTag("settings_perf_monitoring_switch").assertIsDisplayed().performClick()
     assertTrue(!monitoringValue)
+  }
+
+  @Test
+  fun `dark theme and glass cards provide bright LocalContentColor instead of black`() {
+    var rootContentColor: Color = Color.Black
+    var cardContentColor: Color = Color.Black
+    var modalContentColor: Color = Color.Black
+
+    composeTestRule.setContent {
+      DrxGameTurboTheme(darkTheme = true) {
+        rootContentColor = LocalContentColor.current
+        DrxGlassCard {
+          cardContentColor = LocalContentColor.current
+          DrxFilterPill(label = "PNG", selected = true, onClick = {})
+        }
+        com.example.ui.theme.DrxCustomModal(title = "Test", onDismiss = {}) {
+          modalContentColor = LocalContentColor.current
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    assertTrue("Root LocalContentColor should be light", rootContentColor.luminance() > 0.5f)
+    assertTrue("DrxGlassCard LocalContentColor should be light", cardContentColor.luminance() > 0.5f)
+    assertTrue("DrxCustomModal LocalContentColor should be light", modalContentColor.luminance() > 0.5f)
+  }
+
+  @Test
+  fun `screenshot state capture updates item without starting screen recording`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val diagVm = obtainDiagVm(app)
+
+    ScreenRecorderStateHolder.clearMessages()
+    val shot =
+      MediaGalleryItem(
+        uriString = "content://media/external/images/media/999",
+        displayName = "DRX_Screenshot_20261129_001.png",
+        type = MediaItemType.SCREENSHOT,
+        sizeBytes = 245_000L,
+        timestampMs = 1_764_370_000_000L,
+        width = 1080,
+        height = 2400,
+        durationSec = 0,
+        folderLabel = "Pictures/DRXGameBooster/Screenshot",
+      )
+    ScreenRecorderStateHolder.setScreenshotCaptured(
+      item = shot,
+      status = "Screenshot saved: ${shot.displayName}",
+      error = null,
+    )
+
+    val st = ScreenRecorderStateHolder.state.value
+    assertEquals(false, st.isRecording)
+    assertEquals(0, st.elapsedSeconds)
+    assertEquals(shot.displayName, st.lastCapturedScreenshot?.displayName)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          ScreenshotScreen(
+            diagnosticsViewModel = diagVm,
+            onOpenGallery = {},
+            onBack = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("screenshot_mode_window").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("screenshot_mode_fullscreen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("screenshot_capture_button").assertIsDisplayed()
   }
 }

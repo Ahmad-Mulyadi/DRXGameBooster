@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -200,7 +201,11 @@ fun DrxGameTurboTheme(
     MaterialTheme(
       colorScheme = colorScheme,
       typography = DrxTypography,
-      content = content,
-    )
+    ) {
+      CompositionLocalProvider(
+        LocalContentColor provides colorScheme.onBackground,
+        content = content,
+      )
+    }
   }
 }

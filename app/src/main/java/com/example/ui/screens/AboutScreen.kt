@@ -415,6 +415,7 @@ fun AboutScreen(
             onClick = { viewModel.refreshSocialStats() },
             shape = RoundedCornerShape(12.dp),
             color = drxColors.elevatedSurface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, drxColors.glassBorder),
             modifier = Modifier.heightIn(min = 48.dp).testTag("refresh_social_stats_button"),
           ) {

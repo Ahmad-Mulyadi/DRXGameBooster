@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -212,6 +213,15 @@ fun GameEventTrackerScreen(
           },
           singleLine = true,
           shape = RoundedCornerShape(14.dp),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
           modifier = Modifier.fillMaxWidth().testTag("events_search_input"),
         )
 

@@ -317,6 +317,7 @@ fun AnnouncementCenterScreen(
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = drxColors.cardSurface,
+          contentColor = MaterialTheme.colorScheme.onSurface,
           border = BorderStroke(1.dp, drxColors.glassBorder),
           modifier = Modifier.fillMaxWidth(),
         ) {

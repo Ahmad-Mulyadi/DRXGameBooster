@@ -40,6 +40,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.graphics.toColorInt
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -431,7 +432,8 @@ class ScreenRecorderService : Service() {
       ACTION_CAPTURE_SCREENSHOT -> handleScreenshotIntent(intent, duringRecording = false)
       ACTION_CAPTURE_SCREENSHOT_DURING_REC -> handleScreenshotIntent(intent, duringRecording = true)
       else -> {
-        ensureForegroundNotification("Screen Recorder standby", elapsedSec = 0)
+        ensureScreenshotForegroundNotification("Standby")
+        stopForegroundCompat()
         stopSelf()
       }
     }
@@ -515,7 +517,7 @@ class ScreenRecorderService : Service() {
     }
 
     createNotificationChannel()
-    if (!ensureForegroundNotification("Capturing DRX Screenshot...", elapsedSec = 0)) {
+    if (!ensureScreenshotForegroundNotification("Taking screenshot...")) {
       ScreenRecorderStateHolder.setScreenshotCaptured(null, null, "Foreground MediaProjection permission denied.")
       stopSelf()
       return
@@ -554,11 +556,16 @@ class ScreenRecorderService : Service() {
       return
     }
 
-    captureFrameFromProjection(
-      projection = projection,
-      ownsProjection = true,
-      format = format,
-    )
+    // Wait briefly so Android's OS MediaProjection consent dialog completes its close animation
+    // before VirtualDisplay snaps the single still frame.
+    serviceScope.launch(Dispatchers.Main.immediate) {
+      delay(300L)
+      captureFrameFromProjection(
+        projection = projection,
+        ownsProjection = true,
+        format = format,
+      )
+    }
   }
 
   @SuppressLint("WrongConstant")
@@ -568,7 +575,7 @@ class ScreenRecorderService : Service() {
     format: ScreenshotFormat,
   ) {
     val (w, h, dpi) = computeSafeCaptureGeometry(0) // Orientation-aware full display size
-    val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
+    val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
     val finished = java.util.concurrent.atomic.AtomicBoolean(false)
     val processing = java.util.concurrent.atomic.AtomicBoolean(false)
     val blankAttempts = java.util.concurrent.atomic.AtomicInteger(0)
@@ -601,7 +608,7 @@ class ScreenRecorderService : Service() {
     }
 
     var vdRef: VirtualDisplay? = null
-    fun releaseCaptureResources() {
+    fun releaseProjectionNow(stopServiceNow: Boolean) {
       mainHandler.post {
         runCatching { vdRef?.release() }
         vdRef = null
@@ -609,10 +616,13 @@ class ScreenRecorderService : Service() {
         if (ownsProjection) {
           if (tempCallbackRegistered) {
             runCatching { projection.unregisterCallback(tempProjectionCallback) }
+            tempCallbackRegistered = false
           }
           runCatching { projection.stop() }
           stopForegroundCompat()
-          stopSelf()
+          if (stopServiceNow && mediaProjection == null) {
+            stopSelf()
+          }
         }
       }
     }
@@ -657,71 +667,99 @@ class ScreenRecorderService : Service() {
         return@setOnImageAvailableListener
       }
 
-      serviceScope.launch(Dispatchers.IO) {
-        var copiedBitmap: Bitmap? = null
-        try {
-          val plane = image.planes[0]
-          val buffer = plane.buffer
-          val pixelStride = plane.pixelStride.coerceAtLeast(4)
-          val rowStride = plane.rowStride
-          val rowPadding = (rowStride - pixelStride * w).coerceAtLeast(0)
-          val bmpWidth = (w + rowPadding / pixelStride).coerceAtLeast(w)
-          val rawBmp = createBitmap(bmpWidth, h)
-          rawBmp.copyPixelsFromBuffer(buffer)
-          val cropped =
-            if (bmpWidth != w) {
-              Bitmap.createBitmap(rawBmp, 0, 0, w, h).also {
-                if (it != rawBmp) rawBmp.recycle()
-              }
-            } else {
-              rawBmp
+      var croppedBitmap: Bitmap? = null
+      var shouldPersist = false
+      try {
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        buffer.rewind()
+        val pixelStride = plane.pixelStride.coerceAtLeast(4)
+        val rowStride = plane.rowStride
+        val rowPadding = (rowStride - pixelStride * w).coerceAtLeast(0)
+        val bmpWidth = (w + rowPadding / pixelStride).coerceAtLeast(w)
+        val rawBmp = createBitmap(bmpWidth, h)
+        rawBmp.copyPixelsFromBuffer(buffer)
+        val cropped =
+          if (bmpWidth != w) {
+            Bitmap.createBitmap(rawBmp, 0, 0, w, h).also {
+              if (it != rawBmp) rawBmp.recycle()
             }
-          copiedBitmap = cropped
-
-          if (ScreenshotEngine.isBlankOrBlackBitmap(cropped)) {
-            val tries = blankAttempts.incrementAndGet()
-            if (tries < 8) {
-              // Discard warm-up black frame and wait for next rendered frame
-              return@launch
-            }
-            if (finished.compareAndSet(false, true)) {
-              ScreenRecorderStateHolder.setScreenshotCaptured(
-                item = null,
-                status = null,
-                error = "Screen appears blank or protected (FLAG_SECURE). Blank frame was not saved.",
-              )
-              releaseCaptureResources()
-            }
-            return@launch
+          } else {
+            rawBmp
           }
+        croppedBitmap = cropped
 
-          if (!finished.compareAndSet(false, true)) return@launch
-
-          val fileName = ScreenshotEngine.buildUniqueScreenshotFilename(format = format)
-          val safUri = runCatching { DrxPreferences(this@ScreenRecorderService).prefsFlow.first().safRootTreeUri }.getOrDefault("")
-          val saved =
-            DrxMediaStorageManager.saveBitmapScreenshot(
-              context = this@ScreenRecorderService,
-              bitmap = cropped,
-              fileName = fileName,
-              safTreeUri = safUri,
-              format = format,
+        if (ScreenshotEngine.isBlankOrBlackBitmap(cropped)) {
+          val tries = blankAttempts.incrementAndGet()
+          if (tries >= 4 && finished.compareAndSet(false, true)) {
+            ScreenRecorderStateHolder.setScreenshotCaptured(
+              item = null,
+              status = null,
+              error = "Screen appears blank or protected (FLAG_SECURE). Blank frame was not saved.",
             )
-          ScreenRecorderStateHolder.setScreenshotCaptured(
-            item = saved,
-            status = if (saved != null) "Screenshot saved: ${saved.displayName}" else null,
-            error = if (saved == null) "Failed to write verified screenshot to storage." else null,
-          )
-          releaseCaptureResources()
-        } catch (t: Throwable) {
-          if (finished.compareAndSet(false, true)) {
-            ScreenRecorderStateHolder.setScreenshotCaptured(null, null, "Screenshot error: ${t.message ?: "Unknown"}")
-            releaseCaptureResources()
+            releaseProjectionNow(stopServiceNow = true)
           }
-        } finally {
-          runCatching { copiedBitmap?.recycle() }
-          runCatching { image.close() }
-          processing.set(false)
+        } else if (finished.compareAndSet(false, true)) {
+          shouldPersist = true
+          // Tear down VirtualDisplay & MediaProjection immediately once the single frame is captured
+          // so the OS screen-capture chip disappears without waiting for PNG/JPEG disk encoding.
+          releaseProjectionNow(stopServiceNow = false)
+        }
+      } catch (t: Throwable) {
+        if (finished.compareAndSet(false, true)) {
+          ScreenRecorderStateHolder.setScreenshotCaptured(null, null, "Screenshot error: ${t.message ?: "Unknown"}")
+          releaseProjectionNow(stopServiceNow = true)
+        }
+      } finally {
+        runCatching { image.close() }
+        if (!shouldPersist) {
+          runCatching { croppedBitmap?.recycle() }
+          croppedBitmap = null
+        }
+        processing.set(false)
+      }
+
+      val readyBitmap = croppedBitmap
+      if (shouldPersist && readyBitmap != null) {
+        serviceScope.launch(Dispatchers.IO) {
+          try {
+            val fileName = ScreenshotEngine.buildUniqueScreenshotFilename(format = format)
+            val safUri = runCatching { DrxPreferences(this@ScreenRecorderService).prefsFlow.first().safRootTreeUri }.getOrDefault("")
+            val saved =
+              DrxMediaStorageManager.saveBitmapScreenshot(
+                context = this@ScreenRecorderService,
+                bitmap = readyBitmap,
+                fileName = fileName,
+                safTreeUri = safUri,
+                format = format,
+              )
+            mainHandler.post {
+              ScreenRecorderStateHolder.setScreenshotCaptured(
+                item = saved,
+                status = if (saved != null) "Screenshot saved: ${saved.displayName}" else null,
+                error = if (saved == null) "Failed to write verified screenshot to storage." else null,
+              )
+              if (saved != null) {
+                Toast.makeText(applicationContext, "Screenshot saved: ${saved.displayName}", Toast.LENGTH_SHORT).show()
+              } else {
+                Toast.makeText(applicationContext, "Failed to save screenshot.", Toast.LENGTH_SHORT).show()
+              }
+              if (ownsProjection && mediaProjection == null) {
+                stopForegroundCompat()
+                stopSelf()
+              }
+            }
+          } catch (t: Throwable) {
+            mainHandler.post {
+              ScreenRecorderStateHolder.setScreenshotCaptured(null, null, "Screenshot save error: ${t.message ?: "Unknown"}")
+              if (ownsProjection && mediaProjection == null) {
+                stopForegroundCompat()
+                stopSelf()
+              }
+            }
+          } finally {
+            runCatching { readyBitmap.recycle() }
+          }
         }
       }
     }, mainHandler)
@@ -736,9 +774,9 @@ class ScreenRecorderService : Service() {
           if (hadBlankFrames) "Capture blocked (FLAG_SECURE or blank surface). No blank file saved."
           else "Screenshot capture timed out before a valid frame arrived.",
         )
-        releaseCaptureResources()
+        releaseProjectionNow(stopServiceNow = true)
       }
-    }, 2800L)
+    }, 1600L)
   }
 
   private fun handleStartIntent(intent: Intent) {
@@ -1385,6 +1423,44 @@ class ScreenRecorderService : Service() {
           setShowBadge(false)
         }
       nm.createNotificationChannel(ch)
+    }
+  }
+
+  private fun ensureScreenshotForegroundNotification(statusText: String): Boolean {
+    val openIntent =
+      PendingIntent.getActivity(
+        this,
+        310,
+        Intent(this, MainActivity::class.java).apply {
+          flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+    val notification: Notification =
+      NotificationCompat.Builder(this, CHANNEL_ID)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle("DRX Screenshot")
+        .setContentText(statusText)
+        .setOngoing(false)
+        .setOnlyAlertOnce(true)
+        .setSilent(true)
+        .setUsesChronometer(false)
+        .setContentIntent(openIntent)
+        .build()
+
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        startForeground(
+          NOTIFICATION_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+        )
+      } else {
+        startForeground(NOTIFICATION_ID, notification)
+      }
+      true
+    } catch (_: Throwable) {
+      false
     }
   }
 

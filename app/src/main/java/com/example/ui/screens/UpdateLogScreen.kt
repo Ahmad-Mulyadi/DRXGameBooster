@@ -315,6 +315,7 @@ private fun UpdateTimelineCard(
           Surface(
             shape = RoundedCornerShape(8.dp),
             color = badgeColor.copy(alpha = 0.12f),
+            contentColor = badgeColor,
             border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.3f)),
           ) {
             Text(

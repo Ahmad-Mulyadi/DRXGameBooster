@@ -222,6 +222,10 @@ fun GamesScreen(
       shape = RoundedCornerShape(50),
       colors =
         OutlinedTextFieldDefaults.colors(
+          focusedTextColor = MaterialTheme.colorScheme.onSurface,
+          unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+          focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+          unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
           focusedBorderColor = drxColors.neonCyan,
           unfocusedBorderColor = drxColors.glassBorder,
           focusedContainerColor = drxColors.elevatedSurface.copy(alpha = 0.85f),
@@ -532,6 +536,15 @@ fun GamesScreen(
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedBorderColor = drxColors.neonCyan,
+            unfocusedBorderColor = drxColors.glassBorder,
+          ),
         modifier = Modifier.fillMaxWidth(),
       )
       Spacer(Modifier.height(10.dp))
@@ -597,6 +610,7 @@ fun DrxFilterPill(
     color =
       if (selected) drxColors.electricBlue.copy(alpha = 0.24f)
       else drxColors.secondaryBg.copy(alpha = 0.85f),
+    contentColor = if (selected) drxColors.iceBlue else MaterialTheme.colorScheme.onSurfaceVariant,
     border =
       BorderStroke(
         1.dp,

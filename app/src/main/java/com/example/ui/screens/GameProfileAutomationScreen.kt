@@ -464,6 +464,7 @@ fun GameProfileAutomationScreen(
             Surface(
               shape = RoundedCornerShape(14.dp),
               color = drxColors.elevatedSurface,
+              contentColor = MaterialTheme.colorScheme.onSurface,
               border = BorderStroke(1.dp, drxColors.glassBorder),
               modifier =
                 Modifier
@@ -478,6 +479,7 @@ fun GameProfileAutomationScreen(
               Text(
                 text = "$name ($pkg)",
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(14.dp),

@@ -11,6 +11,10 @@ APK_DIR="$SRC_DIR/apk"
 AAB_DIR="$SRC_DIR/aab"
 LOGS_DIR="$SRC_DIR/logs"
 LOG_FILE="$LOGS_DIR/build-log.txt"
+SUMS_LOGS_FILE="$LOGS_DIR/SHA256SUMS.txt"
+SUMS_SRC_FILE="$SRC_DIR/SHA256SUMS.txt"
+BUILD_STATUS_FILE="$LOGS_DIR/BUILD-STATUS.md"
+STAGE_STATE_FILE="$LOGS_DIR/.build-stage-state.json"
 STAGING_DIR="$ROOT_DIR/.drx_build_staging"
 
 VERSION_NAME="$(sed -nE 's/.*versionName *= *"([^"]+)".*/\1/p' "$ROOT_DIR/app/build.gradle.kts" | head -n1)"
@@ -20,14 +24,13 @@ VERSION_CODE="${VERSION_CODE:-9}"
 EXPECTED_APP_ID="$(sed -nE 's/.*applicationId *= *"([^"]+)".*/\1/p' "$ROOT_DIR/app/build.gradle.kts" | head -n1)"
 EXPECTED_APP_ID="${EXPECTED_APP_ID:-com.derrex.gameturbo}"
 
-APK_VERSIONED_NAME="DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk"
-APK_VERSIONED_OUT="$APK_DIR/$APK_VERSIONED_NAME"
-APK_OUT="$APK_DIR/DRX-GAME-TURBO-PRO.apk"
 APK_DEBUG_OUT="$APK_DIR/DRX-GAME-TURBO-PRO-DEBUG.apk"
-AAB_OUT="$AAB_DIR/DRX-GAME-TURBO-PRO.aab"
-README_OUT="$SRC_DIR/README-BUILD.txt"
+APK_RELEASE_OUT="$APK_DIR/DRX-GAME-TURBO-PRO.apk"
+AAB_RELEASE_OUT="$AAB_DIR/DRX-GAME-TURBO-PRO-RELEASE.aab"
+PLATFORM_DEBUG_OUT="$ROOT_DIR/.build-outputs/app-debug.apk"
 
 mkdir -p "$APK_DIR" "$AAB_DIR" "$LOGS_DIR"
+chmod 0755 "$SRC_DIR" "$APK_DIR" "$AAB_DIR" "$LOGS_DIR" || true
 rm -rf "$STAGING_DIR"
 mkdir -p "$STAGING_DIR"
 
@@ -47,6 +50,7 @@ flush_log() {
   if [ "$LOG_FLUSHED" -eq 0 ] && [ -f "$TMP_LOG" ]; then
     sanitize_log_secrets "$TMP_LOG"
     cat "$TMP_LOG" >> "$LOG_FILE"
+    chmod 0644 "$LOG_FILE" || true
     LOG_FLUSHED=1
   fi
 }
@@ -57,86 +61,20 @@ cleanup_on_exit() {
 }
 trap cleanup_on_exit EXIT
 
-find_aapt2() {
-  if command -v aapt2 >/dev/null 2>&1; then
-    command -v aapt2
+find_sdk_tool() {
+  local tool="$1"
+  if command -v "$tool" >/dev/null 2>&1; then
+    command -v "$tool"
     return 0
   fi
   local sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android/sdk}}"
   local candidate=""
-  candidate="$(find "$sdk_root/build-tools" -maxdepth 2 -type f -name aapt2 2>/dev/null | sort -V | tail -n1 || true)"
+  candidate="$(find "$sdk_root/build-tools" -maxdepth 2 -type f -name "$tool" 2>/dev/null | sort -V | tail -n1 || true)"
   if [ -n "$candidate" ] && [ -x "$candidate" ]; then
     echo "$candidate"
     return 0
   fi
   return 1
-}
-
-run_gradle_stage() {
-  local label="$1"
-  shift
-  local tasks=("$@")
-  local rc=0
-  log_line "=== STAGE [$label] STARTED: gradle ${tasks[*]} --no-daemon --stacktrace --console=plain ==="
-  set +e
-  gradle "${tasks[@]}" --no-daemon --stacktrace --console=plain 2>&1 | tee -a "$TMP_LOG"
-  rc=${PIPESTATUS[0]}
-  set -e
-  if [ "$rc" -eq 0 ]; then
-    log_line "=== STAGE [$label] PASSED (exit code 0) ==="
-    return 0
-  else
-    log_line "=== STAGE [$label] FAILED (exit code $rc) — preserving all prior validated artifacts ==="
-    return "$rc"
-  fi
-}
-
-verify_zip_artifact() {
-  local file="$1"
-  local label="$2"
-  local expect_apk_badging="${3:-0}"
-  local min_bytes=102400
-  if [ ! -f "$file" ]; then
-    log_line "ERROR: Missing $label at $file"
-    return 1
-  fi
-  local size
-  size="$(wc -c < "$file")"
-  if [ "$size" -le 0 ] || [ "$size" -lt "$min_bytes" ]; then
-    log_line "ERROR: $label size invalid ($size bytes < $min_bytes bytes)"
-    return 1
-  fi
-  if ! unzip -tq "$file" >> "$TMP_LOG" 2>&1; then
-    log_line "ERROR: ZIP integrity check failed for $label"
-    return 1
-  fi
-  local zip_entries
-  zip_entries="$(unzip -Z1 "$file" 2>/dev/null || true)"
-  if [[ "${zip_entries,,}" != *"androidmanifest.xml"* ]]; then
-    log_line "ERROR: AndroidManifest.xml missing in $label"
-    return 1
-  fi
-  if [ "$expect_apk_badging" -eq 1 ]; then
-    local aapt2_bin
-    aapt2_bin="$(find_aapt2 || true)"
-    if [ -n "$aapt2_bin" ]; then
-      local badging
-      badging="$("$aapt2_bin" dump badging "$file" 2>/dev/null || true)"
-      local pkg_line
-      pkg_line="$(printf '%s\n' "$badging" | grep -m1 "^package:" || true)"
-      if [ -z "$pkg_line" ]; then
-        log_line "ERROR: Unable to read package manifest via aapt2 for $label"
-        return 1
-      fi
-      if [[ "$pkg_line" != *"name='${EXPECTED_APP_ID}'"* ]]; then
-        log_line "ERROR: Application ID mismatch in $label ($pkg_line != $EXPECTED_APP_ID)"
-        return 1
-      fi
-      log_line "MANIFEST: $pkg_line"
-    fi
-  fi
-  log_line "VERIFIED: $label ($size bytes, SHA-256 $(sha256sum "$file" | awk '{print substr($1,1,16)}'))"
-  return 0
 }
 
 detect_release_signing() {
@@ -148,27 +86,499 @@ detect_release_signing() {
   fi
 }
 
-stage_check() {
-  run_gradle_stage "check" ":app:compileDebugKotlin"
+run_gradle_stage() {
+  local label="$1"
+  local task="$2"
+  local rc=0
+  log_line "=== STAGE [$label] STARTED: gradle $task --no-daemon --stacktrace --console=plain ==="
+  set +e
+  gradle "$task" --no-daemon --stacktrace --console=plain 2>&1 | tee -a "$TMP_LOG"
+  rc=${PIPESTATUS[0]}
+  set -e
+  if [ "$rc" -eq 0 ]; then
+    log_line "=== STAGE [$label] PASSED (exit code 0) ==="
+    return 0
+  else
+    log_line "=== STAGE [$label] FAILED (exit code $rc) — preserving all prior validated artifacts ==="
+    return "$rc"
+  fi
 }
 
-stage_debug() {
-  run_gradle_stage "debug" ":app:assembleDebug"
+verify_apk_file() {
+  local file="$1"
+  local label="$2"
+  local expected_signer_type="${3:-any}" # debug | release | any
+  local min_bytes=102400
+
+  if [ ! -f "$file" ]; then
+    log_line "ERROR: Missing $label at $file"
+    return 1
+  fi
+
+  local size
+  size="$(wc -c < "$file")"
+  if [ "$size" -le 0 ] || [ "$size" -lt "$min_bytes" ]; then
+    log_line "ERROR: $label size invalid ($size bytes < $min_bytes bytes)"
+    return 1
+  fi
+
+  if [ ! -r "$file" ]; then
+    log_line "ERROR: $label is not readable ($file)"
+    return 1
+  fi
+
+  if ! unzip -tq "$file" >> "$TMP_LOG" 2>&1; then
+    log_line "ERROR: ZIP integrity check failed for $label"
+    return 1
+  fi
+
+  local zip_entries
+  zip_entries="$(unzip -Z1 "$file" 2>/dev/null || true)"
+  if [[ "${zip_entries,,}" != *"androidmanifest.xml"* ]]; then
+    log_line "ERROR: AndroidManifest.xml missing in $label"
+    return 1
+  fi
+
+  local aapt2_bin
+  aapt2_bin="$(find_sdk_tool "aapt2" || true)"
+  if [ -z "$aapt2_bin" ]; then
+    log_line "ERROR: aapt2 not found in PATH or ANDROID_SDK_ROOT/build-tools"
+    return 1
+  fi
+
+  local badging pkg_line
+  badging="$("$aapt2_bin" dump badging "$file" 2>/dev/null || true)"
+  pkg_line="$(printf '%s\n' "$badging" | grep -m1 "^package:" || true)"
+  if [ -z "$pkg_line" ]; then
+    log_line "ERROR: Unable to parse AndroidManifest badging via aapt2 for $label"
+    return 1
+  fi
+  if [[ "$pkg_line" != *"name='${EXPECTED_APP_ID}'"* ]]; then
+    log_line "ERROR: Application ID mismatch in $label ($pkg_line != $EXPECTED_APP_ID)"
+    return 1
+  fi
+  log_line "MANIFEST [$label]: $pkg_line"
+
+  local apksigner_bin sig_out
+  apksigner_bin="$(find_sdk_tool "apksigner" || true)"
+  if [ -n "$apksigner_bin" ]; then
+    set +e
+    sig_out="$("$apksigner_bin" verify --print-certs "$file" 2>&1)"
+    local sig_rc=$?
+    set -e
+    if [ "$sig_rc" -ne 0 ]; then
+      log_line "ERROR: apksigner verification failed for $label: $sig_out"
+      return 1
+    fi
+    local cert_dn cert_sha
+    cert_dn="$(printf '%s\n' "$sig_out" | grep -m1 "Signer #1 certificate DN:" || true)"
+    cert_sha="$(printf '%s\n' "$sig_out" | grep -m1 "Signer #1 certificate SHA-256 digest:" || true)"
+    log_line "SIGNATURE [$label]: ${cert_dn} | ${cert_sha}"
+    if [ "$expected_signer_type" = "release" ] && [[ "$cert_dn" == *"CN=Android Debug"* ]]; then
+      log_line "ERROR: $label is signed with Android Debug keystore, not a Release upload key."
+      return 1
+    fi
+  fi
+
+  log_line "VERIFIED APK: $label ($size bytes, SHA-256 $(sha256sum "$file" | awk '{print $1}'))"
+  return 0
+}
+
+verify_aab_file() {
+  local file="$1"
+  local label="$2"
+  local min_bytes=102400
+
+  if [ ! -f "$file" ]; then
+    log_line "ERROR: Missing $label at $file"
+    return 1
+  fi
+
+  local size
+  size="$(wc -c < "$file")"
+  if [ "$size" -le 0 ] || [ "$size" -lt "$min_bytes" ]; then
+    log_line "ERROR: $label size invalid ($size bytes < $min_bytes bytes)"
+    return 1
+  fi
+
+  if [ ! -r "$file" ]; then
+    log_line "ERROR: $label is not readable ($file)"
+    return 1
+  fi
+
+  if ! unzip -tq "$file" >> "$TMP_LOG" 2>&1; then
+    log_line "ERROR: ZIP integrity check failed for $label"
+    return 1
+  fi
+
+  local zip_entries
+  zip_entries="$(unzip -Z1 "$file" 2>/dev/null || true)"
+  if [[ "${zip_entries,,}" != *"base/manifest/androidmanifest.xml"* ]] && [[ "${zip_entries,,}" != *"androidmanifest.xml"* ]]; then
+    log_line "ERROR: base/manifest/AndroidManifest.xml missing in $label"
+    return 1
+  fi
+
+  log_line "VERIFIED AAB: $label ($size bytes, SHA-256 $(sha256sum "$file" | awk '{print $1}'))"
+  return 0
+}
+
+update_checksums() {
+  local tmp_sums="$STAGING_DIR/SHA256SUMS.txt.tmp"
+  : > "$tmp_sums"
+  (
+    cd "$SRC_DIR"
+    local candidates=(
+      "apk/DRX-GAME-TURBO-PRO-DEBUG.apk"
+      "apk/DRX-GAME-TURBO-PRO.apk"
+      "aab/DRX-GAME-TURBO-PRO-RELEASE.aab"
+    )
+    for rel in "${candidates[@]}"; do
+      if [ -f "$SRC_DIR/$rel" ]; then
+        chmod 0644 "$SRC_DIR/$rel" || true
+        sha256sum "$rel" >> "$tmp_sums"
+      fi
+    done
+    if [ -f "$SRC_DIR/update-manifest.json" ]; then
+      chmod 0644 "$SRC_DIR/update-manifest.json" || true
+      sha256sum "update-manifest.json" >> "$tmp_sums"
+    fi
+  )
+  chmod 0644 "$tmp_sums"
+  cp "$tmp_sums" "$SUMS_LOGS_FILE"
+  mv -f "$tmp_sums" "$SUMS_SRC_FILE"
+  chmod 0644 "$SUMS_LOGS_FILE" "$SUMS_SRC_FILE" || true
+  log_line "CHECKUMS UPDATED: $SUMS_LOGS_FILE and $SUMS_SRC_FILE"
+}
+
+update_stage_state_and_report() {
+  local stage_key="$1"
+  local stage_status="$2"
+  local stage_detail="$3"
+  python3 - "$STAGE_STATE_FILE" "$BUILD_STATUS_FILE" "$ROOT_DIR" "$VERSION_NAME" "$VERSION_CODE" "$EXPECTED_APP_ID" "$stage_key" "$stage_status" "$stage_detail" <<'PY'
+import datetime as dt
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+state_file, status_md, root_dir, ver_name, ver_code, app_id, stage_key, stage_status, stage_detail = sys.argv[1:10]
+now_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+if os.path.isfile(state_file):
+    try:
+        with open(state_file, "r", encoding="utf-8") as fh:
+            state = json.load(fh)
+    except Exception:
+        state = {}
+else:
+    state = {}
+
+stages = state.setdefault("stages", {})
+stages[stage_key] = {
+    "status": stage_status,
+    "detail": stage_detail,
+    "updatedAtUtc": now_utc,
+}
+state["updatedAtUtc"] = now_utc
+
+os.makedirs(os.path.dirname(state_file), exist_ok=True)
+with open(state_file, "w", encoding="utf-8") as fh:
+    json.dump(state, fh, indent=2, ensure_ascii=False)
+    fh.write("\n")
+os.chmod(state_file, 0o644)
+
+def artifact_row(label: str, rel_path: str) -> str:
+    full = os.path.join(root_dir, rel_path)
+    if not os.path.isfile(full):
+        return f"| {label} | `{rel_path}` | Missing | - | - |"
+    size = os.path.getsize(full)
+    h = hashlib.sha256()
+    with open(full, "rb") as fh:
+        while True:
+            b = fh.read(65536)
+            if not b:
+                break
+            h.update(b)
+    mode = oct(os.stat(full).st_mode & 0o777)
+    return f"| {label} | `{rel_path}` | Present (`{mode}`) | `{size}` bytes | `{h.hexdigest()[:16]}...` |"
+
+lines = [
+    f"# DRX GAME TURBO PRO — BUILD & ARTIFACT STATUS (v{ver_name})",
+    "",
+    f"- **Application ID:** `{app_id}`",
+    f"- **Version:** `{ver_name}` (`versionCode={ver_code}`)",
+    f"- **Last Updated:** `{now_utc}`",
+    "",
+    "## 1. Independent Stage Results",
+    "",
+    "| Stage | Status | Updated (UTC) | Details |",
+    "|---|---|---|---|",
+]
+
+ordered_keys = [
+    ("debug-apk", "Debug APK (`assembleDebug`)"),
+    ("validate-apk", "Validate APK (`aapt2` + `apksigner` + ZIP)"),
+    ("release-apk", "Release APK (`assembleRelease`)"),
+    ("aab", "Release AAB (`bundleRelease`)"),
+    ("validate-aab", "Validate AAB (ZIP + Manifest)"),
+    ("lint", "Android Lint (`lintDebug`)"),
+    ("test", "Unit & Robolectric Tests (`testDebugUnitTest`)"),
+]
+
+for key, label in ordered_keys:
+    entry = stages.get(key)
+    if entry:
+        lines.append(f"| {label} | **{entry['status']}** | `{entry['updatedAtUtc']}` | {entry['detail']} |")
+    else:
+        lines.append(f"| {label} | `NOT RUN` | - | - |")
+
+lines.extend([
+    "",
+    "## 2. Exported Artifacts & Permissions",
+    "",
+    "| Artifact | Path | Status | Size | SHA-256 |",
+    "|---|---|---|---|---|",
+    artifact_row("Debug APK", "src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk"),
+    artifact_row("Platform Debug Mirror", ".build-outputs/app-debug.apk"),
+    artifact_row("Release APK", "src/apk/DRX-GAME-TURBO-PRO.apk"),
+    artifact_row("Release AAB", "src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab"),
+    artifact_row("Checksums", "src/logs/SHA256SUMS.txt"),
+    artifact_row("Build Log", "src/logs/build-log.txt"),
+    "",
+    "## 3. AI Studio Download & Export Notes",
+    "",
+    "- **Why `.apk` / `.aab` files can appear red in the AI Studio Code tree:** Google AI Studio's Code file tree is a text/source editor and rejects opening/streaming large binary archives directly in editor tabs, and any files created with `0600` (`root:root`) permissions are unreadable by non-root exporter processes.",
+    "- **Fix Applied:** All exported artifacts in `src/apk/`, `src/aab/`, `src/logs/`, and `.build-outputs/` are atomically verified and written with `0644` permissions (`chmod 0644`), and `.build-outputs/app-debug.apk` is kept synced with `src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk`.",
+    "- **Supported AI Studio Download Methods:** Use **Settings -> Generate APK / Generate AAB** or **Export project as ZIP / Push to GitHub** in AI Studio to download the compiled Android package cleanly.",
+    "",
+])
+
+with open(status_md, "w", encoding="utf-8") as fh:
+    fh.write("\n".join(lines))
+os.chmod(status_md, 0o644)
+PY
+}
+
+stage_debug_apk() {
+  local rc=0
+  if ! run_gradle_stage "debug-apk" ":app:assembleDebug"; then
+    rc=$?
+    update_stage_state_and_report "debug-apk" "FAILED" "Gradle :app:assembleDebug exited with code $rc"
+    return "$rc"
+  fi
+
   local debug_apk_src="$ROOT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-  verify_zip_artifact "$debug_apk_src" "app-debug.apk" 1
+  if ! verify_apk_file "$debug_apk_src" "app-debug.apk" "debug"; then
+    update_stage_state_and_report "debug-apk" "FAILED" "Verification failed on app-debug.apk"
+    return 1
+  fi
+
   local staged_debug="$STAGING_DIR/DRX-GAME-TURBO-PRO-DEBUG.apk"
   cp "$debug_apk_src" "$staged_debug"
-  verify_zip_artifact "$staged_debug" "DRX-GAME-TURBO-PRO-DEBUG.apk" 1
+  chmod 0644 "$staged_debug"
+  if ! verify_apk_file "$staged_debug" "staged DRX-GAME-TURBO-PRO-DEBUG.apk" "debug"; then
+    update_stage_state_and_report "debug-apk" "FAILED" "Verification failed on staged Debug APK"
+    return 1
+  fi
+
   mv -f "$staged_debug" "$APK_DEBUG_OUT"
-  log_line "EXPORTED: $APK_DEBUG_OUT"
+  chmod 0644 "$APK_DEBUG_OUT"
+  log_line "EXPORTED DEBUG APK: $APK_DEBUG_OUT"
+
+  # Keep AI Studio platform output mirror synced atomically
+  mkdir -p "$ROOT_DIR/.build-outputs"
+  local staged_platform="$STAGING_DIR/app-debug.platform.apk"
+  cp "$APK_DEBUG_OUT" "$staged_platform"
+  chmod 0644 "$staged_platform"
+  mv -f "$staged_platform" "$PLATFORM_DEBUG_OUT"
+  chmod 0644 "$PLATFORM_DEBUG_OUT"
+  log_line "SYNCED PLATFORM OUTPUT: $PLATFORM_DEBUG_OUT"
+
+  if [ -f "$ROOT_DIR/scripts/drx_apk_detector.py" ] && command -v python3 >/dev/null 2>&1; then
+    python3 "$ROOT_DIR/scripts/drx_apk_detector.py" >> "$TMP_LOG" 2>&1 || log_line "WARNING: drx_apk_detector.py reported warnings."
+  fi
+
+  update_checksums
+  local sz
+  sz="$(wc -c < "$APK_DEBUG_OUT")"
+  update_stage_state_and_report "debug-apk" "PASSED" "DRX-GAME-TURBO-PRO-DEBUG.apk verified (${sz} bytes, chmod 0644)"
+}
+
+stage_release_apk() {
+  local has_key
+  has_key="$(detect_release_signing)"
+  if [ "$has_key" -ne 1 ]; then
+    log_line "INFO: Release signing credentials (my-upload-key.jks + STORE_PASSWORD + KEY_PASSWORD) are not configured."
+  fi
+
+  local rc=0
+  if ! run_gradle_stage "release-apk" ":app:assembleRelease"; then
+    rc=$?
+    local reason="Gradle :app:assembleRelease exited with code $rc"
+    if [ "$has_key" -ne 1 ]; then
+      reason="Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:assembleRelease failed cleanly without modifying Debug APK"
+    fi
+    log_line "RELEASE APK BLOCKED: $reason"
+    update_stage_state_and_report "release-apk" "FAILED" "$reason"
+    return "$rc"
+  fi
+
+  local rel_apk_src="$ROOT_DIR/app/build/outputs/apk/release/app-release.apk"
+  if ! verify_apk_file "$rel_apk_src" "app-release.apk" "release"; then
+    update_stage_state_and_report "release-apk" "FAILED" "Verification failed on app-release.apk"
+    return 1
+  fi
+
+  local staged_rel="$STAGING_DIR/DRX-GAME-TURBO-PRO.apk"
+  cp "$rel_apk_src" "$staged_rel"
+  chmod 0644 "$staged_rel"
+  if ! verify_apk_file "$staged_rel" "staged DRX-GAME-TURBO-PRO.apk" "release"; then
+    update_stage_state_and_report "release-apk" "FAILED" "Verification failed on staged Release APK"
+    return 1
+  fi
+
+  mv -f "$staged_rel" "$APK_RELEASE_OUT"
+  chmod 0644 "$APK_RELEASE_OUT"
+  log_line "EXPORTED RELEASE APK: $APK_RELEASE_OUT"
+
+  if [ -f "$ROOT_DIR/scripts/drx_apk_detector.py" ] && command -v python3 >/dev/null 2>&1; then
+    python3 "$ROOT_DIR/scripts/drx_apk_detector.py" >> "$TMP_LOG" 2>&1 || log_line "WARNING: drx_apk_detector.py reported warnings."
+  fi
+
+  update_checksums
+  local sz
+  sz="$(wc -c < "$APK_RELEASE_OUT")"
+  update_stage_state_and_report "release-apk" "PASSED" "DRX-GAME-TURBO-PRO.apk verified (${sz} bytes, release-signed)"
+}
+
+stage_aab() {
+  local has_key
+  has_key="$(detect_release_signing)"
+  if [ "$has_key" -ne 1 ]; then
+    log_line "INFO: Release signing credentials (my-upload-key.jks + STORE_PASSWORD + KEY_PASSWORD) are not configured."
+  fi
+
+  local rc=0
+  if ! run_gradle_stage "aab" ":app:bundleRelease"; then
+    rc=$?
+    local reason="Gradle :app:bundleRelease exited with code $rc"
+    if [ "$has_key" -ne 1 ]; then
+      reason="Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:bundleRelease failed cleanly without affecting APK artifacts"
+    fi
+    log_line "RELEASE AAB BLOCKED: $reason"
+    update_stage_state_and_report "aab" "FAILED" "$reason"
+    return "$rc"
+  fi
+
+  local aab_src="$ROOT_DIR/app/build/outputs/bundle/release/app-release.aab"
+  if ! verify_aab_file "$aab_src" "app-release.aab"; then
+    update_stage_state_and_report "aab" "FAILED" "Verification failed on app-release.aab"
+    return 1
+  fi
+
+  local staged_aab="$STAGING_DIR/DRX-GAME-TURBO-PRO-RELEASE.aab"
+  cp "$aab_src" "$staged_aab"
+  chmod 0644 "$staged_aab"
+  if ! verify_aab_file "$staged_aab" "staged DRX-GAME-TURBO-PRO-RELEASE.aab"; then
+    update_stage_state_and_report "aab" "FAILED" "Verification failed on staged Release AAB"
+    return 1
+  fi
+
+  mv -f "$staged_aab" "$AAB_RELEASE_OUT"
+  chmod 0644 "$AAB_RELEASE_OUT"
+  log_line "EXPORTED RELEASE AAB: $AAB_RELEASE_OUT"
+
+  update_checksums
+  local sz
+  sz="$(wc -c < "$AAB_RELEASE_OUT")"
+  update_stage_state_and_report "aab" "PASSED" "DRX-GAME-TURBO-PRO-RELEASE.aab verified (${sz} bytes)"
 }
 
 stage_lint() {
-  run_gradle_stage "lint" ":app:lintDebug"
+  local rc=0
+  if ! run_gradle_stage "lint" ":app:lintDebug"; then
+    rc=$?
+    update_stage_state_and_report "lint" "FAILED" "Gradle :app:lintDebug exited with code $rc"
+    return "$rc"
+  fi
+  update_stage_state_and_report "lint" "PASSED" ":app:lintDebug completed with 0 errors"
 }
 
 stage_test() {
-  run_gradle_stage "test" ":app:testDebugUnitTest"
+  local rc=0
+  if ! run_gradle_stage "test" ":app:testDebugUnitTest"; then
+    rc=$?
+    update_stage_state_and_report "test" "FAILED" "Gradle :app:testDebugUnitTest exited with code $rc"
+    return "$rc"
+  fi
+  update_stage_state_and_report "test" "PASSED" ":app:testDebugUnitTest passed"
+}
+
+stage_validate_apk() {
+  log_line "=== STAGE [validate-apk] STARTED ==="
+  local failed=0
+  local detail=""
+
+  chmod 0644 "$APK_DEBUG_OUT" 2>/dev/null || true
+  if verify_apk_file "$APK_DEBUG_OUT" "DRX-GAME-TURBO-PRO-DEBUG.apk" "debug"; then
+    local dbg_sz
+    dbg_sz="$(wc -c < "$APK_DEBUG_OUT")"
+    detail="Debug APK valid (${dbg_sz} bytes, chmod 0644)"
+  else
+    failed=1
+    detail="Debug APK validation failed"
+  fi
+
+  if [ -f "$APK_RELEASE_OUT" ]; then
+    chmod 0644 "$APK_RELEASE_OUT" 2>/dev/null || true
+    if verify_apk_file "$APK_RELEASE_OUT" "DRX-GAME-TURBO-PRO.apk" "release"; then
+      local rel_sz
+      rel_sz="$(wc -c < "$APK_RELEASE_OUT")"
+      detail="${detail}; Release APK valid (${rel_sz} bytes)"
+    else
+      detail="${detail}; WARNING: src/apk/DRX-GAME-TURBO-PRO.apk failed release signature/version validation"
+      log_line "WARNING: Existing src/apk/DRX-GAME-TURBO-PRO.apk is not a release-signed v${VERSION_NAME} APK."
+    fi
+  else
+    detail="${detail}; Release APK not present (signing not configured)"
+  fi
+
+  if [ "$failed" -ne 0 ]; then
+    update_stage_state_and_report "validate-apk" "FAILED" "$detail"
+    log_line "=== STAGE [validate-apk] FAILED ==="
+    return 1
+  fi
+
+  update_checksums
+  update_stage_state_and_report "validate-apk" "PASSED" "$detail"
+  log_line "=== STAGE [validate-apk] PASSED ==="
+}
+
+stage_validate_aab() {
+  log_line "=== STAGE [validate-aab] STARTED ==="
+  if [ ! -f "$AAB_RELEASE_OUT" ]; then
+    local msg="Release AAB not found at $AAB_RELEASE_OUT (requires signed :app:bundleRelease)"
+    log_line "ERROR: $msg"
+    update_stage_state_and_report "validate-aab" "FAILED" "$msg"
+    return 1
+  fi
+
+  chmod 0644 "$AAB_RELEASE_OUT" 2>/dev/null || true
+  if ! verify_aab_file "$AAB_RELEASE_OUT" "DRX-GAME-TURBO-PRO-RELEASE.aab"; then
+    update_stage_state_and_report "validate-aab" "FAILED" "Verification failed for DRX-GAME-TURBO-PRO-RELEASE.aab"
+    return 1
+  fi
+
+  update_checksums
+  local sz
+  sz="$(wc -c < "$AAB_RELEASE_OUT")"
+  update_stage_state_and_report "validate-aab" "PASSED" "DRX-GAME-TURBO-PRO-RELEASE.aab valid (${sz} bytes, chmod 0644)"
+  log_line "=== STAGE [validate-aab] PASSED ==="
+}
+
+stage_check() {
+  run_gradle_stage "check" ":app:compileDebugKotlin"
 }
 
 stage_release_compile() {
@@ -179,198 +589,32 @@ stage_release_lint() {
   run_gradle_stage "release-lint" ":app:lintVitalRelease"
 }
 
-stage_release() {
-  local has_key
-  has_key="$(detect_release_signing)"
-  if [ "$has_key" -eq 1 ]; then
-    log_line "Release keystore detected at $KEYSTORE_TARGET — building signed Release APK."
-    run_gradle_stage "release-apk" ":app:assembleRelease"
-    local rel_apk="$ROOT_DIR/app/build/outputs/apk/release/app-release.apk"
-    verify_zip_artifact "$rel_apk" "app-release.apk" 1
-  else
-    log_line "Release upload keystore + passwords not configured — skipping signed Release APK (preserving existing APKs)."
-    return 0
-  fi
-}
-
-stage_aab() {
-  local has_key
-  has_key="$(detect_release_signing)"
-  local aab_src=""
-  if [ "$has_key" -eq 1 ]; then
-    log_line "Release keystore detected at $KEYSTORE_TARGET — building signed Release AAB."
-    run_gradle_stage "aab" ":app:bundleRelease"
-    aab_src="$ROOT_DIR/app/build/outputs/bundle/release/app-release.aab"
-  else
-    log_line "No release upload keystore + passwords found — building R8 intermediary release AAB."
-    run_gradle_stage "aab-intermediary" ":app:packageReleaseBundle"
-    aab_src="$ROOT_DIR/app/build/intermediates/intermediary_bundle/release/packageReleaseBundle/intermediary-bundle.aab"
-  fi
-  verify_zip_artifact "$aab_src" "DRX-GAME-TURBO-PRO.aab" 0
-  local staged_aab="$STAGING_DIR/DRX-GAME-TURBO-PRO.aab"
-  cp "$aab_src" "$staged_aab"
-  verify_zip_artifact "$staged_aab" "staged DRX-GAME-TURBO-PRO.aab" 0
-  mv -f "$staged_aab" "$AAB_OUT"
-  log_line "EXPORTED: $AAB_OUT"
-}
-
-stage_package() {
-  local has_key
-  has_key="$(detect_release_signing)"
-  local debug_apk_src="$ROOT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-  if [ ! -f "$debug_apk_src" ]; then
-    log_line "ERROR: Debug APK not found at $debug_apk_src. Run 'bash scripts/drx_auto_build.sh debug' first."
-    return 1
-  fi
-
-  local primary_apk_src primary_aab_src signing_apk_note signing_aab_note
-  if [ "$has_key" -eq 1 ] && [ -f "$ROOT_DIR/app/build/outputs/apk/release/app-release.apk" ]; then
-    primary_apk_src="$ROOT_DIR/app/build/outputs/apk/release/app-release.apk"
-    primary_aab_src="$ROOT_DIR/app/build/outputs/bundle/release/app-release.aab"
-    signing_apk_note="Release-signed with developer upload keystore"
-    signing_aab_note="Release-signed Play Console AAB with R8 minification & resource shrinking"
-  else
-    primary_apk_src="$debug_apk_src"
-    if [ -f "$AAB_OUT" ]; then
-      primary_aab_src="$AAB_OUT"
-    else
-      primary_aab_src="$ROOT_DIR/app/build/intermediates/intermediary_bundle/release/packageReleaseBundle/intermediary-bundle.aab"
-    fi
-    signing_apk_note="Debug-signed APK (valid for direct installation/testing; upload keystore not present)"
-    signing_aab_note="Unsigned R8-minified & resource-shrunk release intermediary AAB (sign with my-upload-key.jks before Play Console upload)"
-  fi
-
-  if [ ! -f "$primary_aab_src" ]; then
-    log_line "ERROR: Release AAB not found at $primary_aab_src. Run 'bash scripts/drx_auto_build.sh aab' first."
-    return 1
-  fi
-
-  local staged_versioned="$STAGING_DIR/$APK_VERSIONED_NAME"
-  local staged_apk="$STAGING_DIR/DRX-GAME-TURBO-PRO.apk"
-  local staged_debug="$STAGING_DIR/DRX-GAME-TURBO-PRO-DEBUG.apk"
-  local staged_aab="$STAGING_DIR/DRX-GAME-TURBO-PRO.aab"
-
-  cp "$primary_apk_src" "$staged_versioned"
-  cp "$primary_apk_src" "$staged_apk"
-  cp "$debug_apk_src" "$staged_debug"
-  cp "$primary_aab_src" "$staged_aab"
-
-  verify_zip_artifact "$staged_versioned" "$APK_VERSIONED_NAME" 1
-  verify_zip_artifact "$staged_apk" "DRX-GAME-TURBO-PRO.apk" 1
-  verify_zip_artifact "$staged_debug" "DRX-GAME-TURBO-PRO-DEBUG.apk" 1
-  verify_zip_artifact "$staged_aab" "DRX-GAME-TURBO-PRO.aab" 0
-
-  # Atomic replacement only after archive verification passes
-  mv -f "$staged_versioned" "$APK_VERSIONED_OUT"
-  mv -f "$staged_apk" "$APK_OUT"
-  mv -f "$staged_debug" "$APK_DEBUG_OUT"
-  mv -f "$staged_aab" "$AAB_OUT"
-
-  rm -f "$APK_DIR/DRX-APP-RELEASE.apk" "$AAB_DIR/DRX-APP-RELEASE.aab" "$AAB_DIR/DRX-APP-DEBUG.aab"
-  find "$APK_DIR" -maxdepth 1 -type f -name 'DRX-GAME-TURBO-PRO-v*.apk' ! -name "$APK_VERSIONED_NAME" -delete || true
-
-  local detector_script="$ROOT_DIR/scripts/drx_apk_detector.py"
-  if [ -f "$detector_script" ] && command -v python3 >/dev/null 2>&1; then
-    log_line "Running Automatic APK Change Detector: $detector_script"
-    python3 "$detector_script" >> "$TMP_LOG" 2>&1 || log_line "WARNING: APK detector reported warnings."
-  fi
-
-  (
-    cd "$SRC_DIR"
-    SUM_TARGETS=("apk/$APK_VERSIONED_NAME" "apk/DRX-GAME-TURBO-PRO.apk" "apk/DRX-GAME-TURBO-PRO-DEBUG.apk" "aab/DRX-GAME-TURBO-PRO.aab")
-    [ -f "$SRC_DIR/update-manifest.json" ] && SUM_TARGETS+=("update-manifest.json")
-    sha256sum "${SUM_TARGETS[@]}" > "$SRC_DIR/SHA256SUMS.txt"
-  )
-
-  local apk_v_size apk_size apk_d_size aab_size apk_v_sha apk_sha apk_d_sha aab_sha build_stamp
-  apk_v_size="$(wc -c < "$APK_VERSIONED_OUT")"
-  apk_size="$(wc -c < "$APK_OUT")"
-  apk_d_size="$(wc -c < "$APK_DEBUG_OUT")"
-  aab_size="$(wc -c < "$AAB_OUT")"
-  apk_v_sha="$(sha256sum "$APK_VERSIONED_OUT" | awk '{print $1}')"
-  apk_sha="$(sha256sum "$APK_OUT" | awk '{print $1}')"
-  apk_d_sha="$(sha256sum "$APK_DEBUG_OUT" | awk '{print $1}')"
-  aab_sha="$(sha256sum "$AAB_OUT" | awk '{print $1}')"
-  build_stamp="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-
-  cat > "$README_OUT" <<EOF
-===============================================================================
-DRX GAME TURBO PRO — STANDARDIZED BUILD & RELEASE REPORT
-===============================================================================
-Generated: $build_stamp
-Version  : $VERSION_NAME (versionCode=$VERSION_CODE)
-
-1. STANDARDIZED ARTIFACT OUTPUTS (v$VERSION_NAME)
--------------------------------------------------------------------------------
-- src/apk/$APK_VERSIONED_NAME
-    Size   : $apk_v_size bytes
-    SHA256 : $apk_v_sha
-    Status : VERIFIED ZIP + AndroidManifest.xml
-    Signing: $signing_apk_note
-
-- src/apk/DRX-GAME-TURBO-PRO.apk
-    Size   : $apk_size bytes
-    SHA256 : $apk_sha
-    Status : VERIFIED ZIP + AndroidManifest.xml
-    Signing: $signing_apk_note
-
-- src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk
-    Size   : $apk_d_size bytes
-    SHA256 : $apk_d_sha
-    Status : VERIFIED ZIP + AndroidManifest.xml
-    Signing: Debug-signed with debug.keystore
-
-- src/aab/DRX-GAME-TURBO-PRO.aab
-    Size   : $aab_size bytes
-    SHA256 : $aab_sha
-    Status : VERIFIED ZIP + AndroidManifest.xml
-    Signing: $signing_aab_note
-
-- src/SHA256SUMS.txt
-    Verify : cd src && sha256sum -c SHA256SUMS.txt
-===============================================================================
-EOF
-  log_line "=== STAGE [package] COMPLETED ==="
-}
-
-stage_validate() {
-  log_line "=== STAGE [validate] STARTED ==="
-  verify_zip_artifact "$APK_VERSIONED_OUT" "$APK_VERSIONED_NAME" 1
-  verify_zip_artifact "$APK_OUT" "DRX-GAME-TURBO-PRO.apk" 1
-  verify_zip_artifact "$APK_DEBUG_OUT" "DRX-GAME-TURBO-PRO-DEBUG.apk" 1
-  verify_zip_artifact "$AAB_OUT" "DRX-GAME-TURBO-PRO.aab" 0
-  if [ -f "$SRC_DIR/SHA256SUMS.txt" ]; then
-    (cd "$SRC_DIR" && sha256sum -c SHA256SUMS.txt >> "$TMP_LOG" 2>&1)
-  else
-    log_line "ERROR: Missing $SRC_DIR/SHA256SUMS.txt"
-    return 1
-  fi
-  log_line "=== STAGE [validate] PASSED ==="
-}
-
 print_usage() {
   cat <<EOF
 Usage: bash $0 <mode>
-Single-task DRX build stages (each mode runs at most ONE Gradle invocation):
-  check           - Run :app:compileDebugKotlin
-  debug           - Run :app:assembleDebug, verify Debug APK + manifest, export DRX-GAME-TURBO-PRO-DEBUG.apk
+Independent DRX build & validation modes (APK and AAB are completely separated):
+  debug-apk       - Build Debug APK (:app:assembleDebug), verify, chmod 0644, atomic export to src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk
+  release-apk     - Build Release APK (:app:assembleRelease), verify release cert, atomic export to src/apk/DRX-GAME-TURBO-PRO.apk
+  aab             - Build Release AAB (:app:bundleRelease), verify bundle, atomic export to src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab
   lint            - Run :app:lintDebug
   test            - Run :app:testDebugUnitTest
+  validate-apk    - Verify existing APK artifacts, permissions, manifests, signatures, and update SHA256SUMS.txt
+  validate-aab    - Verify existing Release AAB artifact, permissions, manifest, and update SHA256SUMS.txt
+  check           - Run :app:compileDebugKotlin
   release-compile - Run :app:compileReleaseKotlin
   release-lint    - Run :app:lintVitalRelease
-  release         - Run :app:assembleRelease when upload keystore is configured
-  aab             - Run :app:bundleRelease (signed) or :app:packageReleaseBundle (R8 intermediary AAB)
-  package         - Atomically copy verified artifacts into src/apk & src/aab, run detector, write SHA256SUMS
-  validate        - Verify packaged artifacts, manifests, and SHA256SUMS.txt
 EOF
 }
 
 case "$MODE" in
-  check)
-    stage_check
+  debug-apk|debug)
+    stage_debug_apk
     ;;
-  debug)
-    stage_debug
+  release-apk|release)
+    stage_release_apk
+    ;;
+  aab)
+    stage_aab
     ;;
   lint)
     stage_lint
@@ -378,23 +622,23 @@ case "$MODE" in
   test)
     stage_test
     ;;
+  validate-apk)
+    stage_validate_apk
+    ;;
+  validate-aab)
+    stage_validate_aab
+    ;;
+  check)
+    stage_check
+    ;;
   release-compile)
     stage_release_compile
     ;;
   release-lint)
     stage_release_lint
     ;;
-  release)
-    stage_release
-    ;;
-  aab)
-    stage_aab
-    ;;
-  package)
-    stage_package
-    ;;
   validate)
-    stage_validate
+    stage_validate_apk
     ;;
   *)
     print_usage

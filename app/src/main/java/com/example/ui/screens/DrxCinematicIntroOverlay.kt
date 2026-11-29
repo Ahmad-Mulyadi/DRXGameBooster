@@ -280,6 +280,7 @@ fun DrxCinematicIntroOverlay(
           .testTag("skip_intro_animation_button"),
       shape = RoundedCornerShape(50),
       color = GraphiteSecondary.copy(alpha = 0.88f),
+      contentColor = SilverChrome,
       border = BorderStroke(1.dp, IceBlue.copy(alpha = 0.28f)),
     ) {
       Text(

@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -161,6 +162,7 @@ fun GameNotificationViewerScreen(
               onClick = onOpenInsights,
               shape = RoundedCornerShape(12.dp),
               color = drxColors.cardSurface,
+              contentColor = MaterialTheme.colorScheme.onSurface,
               border = BorderStroke(1.dp, drxColors.glassBorder),
               modifier = Modifier.size(48.dp).testTag("notif_open_insights_btn"),
             ) {
@@ -172,6 +174,7 @@ fun GameNotificationViewerScreen(
               onClick = { showPrivacyModal = true },
               shape = RoundedCornerShape(12.dp),
               color = drxColors.cardSurface,
+              contentColor = MaterialTheme.colorScheme.onSurface,
               border = BorderStroke(1.dp, drxColors.glassBorder),
               modifier = Modifier.size(48.dp).testTag("notif_open_privacy_btn"),
             ) {
@@ -244,6 +247,7 @@ fun GameNotificationViewerScreen(
       Surface(
         shape = RoundedCornerShape(14.dp),
         color = drxColors.secondaryBg,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, drxColors.glassBorder),
         modifier = Modifier.fillMaxWidth(),
       ) {
@@ -262,6 +266,7 @@ fun GameNotificationViewerScreen(
               onClick = { notificationsViewModel.setTab(tab) },
               shape = RoundedCornerShape(10.dp),
               color = if (selected) drxColors.electricBlue.copy(alpha = 0.22f) else Color.Transparent,
+              contentColor = if (selected) drxColors.neonCyan else MaterialTheme.colorScheme.onSurfaceVariant,
               border = if (selected) BorderStroke(1.dp, drxColors.electricBlue.copy(alpha = 0.5f)) else null,
               modifier =
                 Modifier
@@ -300,6 +305,15 @@ fun GameNotificationViewerScreen(
           },
           singleLine = true,
           shape = RoundedCornerShape(14.dp),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
           modifier = Modifier.fillMaxWidth().testTag("notif_search_input"),
         )
 

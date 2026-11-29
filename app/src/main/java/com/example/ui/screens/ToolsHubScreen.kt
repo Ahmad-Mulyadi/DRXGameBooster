@@ -545,6 +545,7 @@ fun ToolsHubScreen(
                   Surface(
                     shape = RoundedCornerShape(50),
                     color = pillColor.copy(alpha = 0.12f),
+                    contentColor = pillColor,
                     border = BorderStroke(1.dp, pillColor.copy(alpha = 0.30f)),
                   ) {
                     Text(

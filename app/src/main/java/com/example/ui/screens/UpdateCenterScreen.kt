@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -556,6 +557,17 @@ fun UpdateCenterScreen(
             }
           },
           shape = RoundedCornerShape(14.dp),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedLabelColor = drxColors.neonCyan,
+              unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
           modifier = Modifier.fillMaxWidth().testTag("update_manifest_url_input"),
         )
         Spacer(Modifier.height(6.dp))

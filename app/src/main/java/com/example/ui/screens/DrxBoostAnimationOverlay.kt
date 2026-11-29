@@ -53,6 +53,8 @@ import com.example.ui.theme.DrxAnimatedGifLogo
 import com.example.ui.theme.DrxCustomProgressBar
 import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.LocalDrxColors
+import com.example.ui.theme.SilverChrome
+import com.example.ui.theme.TextMain
 import com.example.ui.theme.rememberDrxAnimationsActive
 
 @Composable
@@ -122,7 +124,7 @@ fun DrxBoostAnimationOverlay(
         .background(
           Brush.verticalGradient(
             listOf(
-              drxColors.secondaryBg.copy(alpha = 0.97f),
+              Color(0xFF0A101B).copy(alpha = 0.97f),
               Color(0xFF050609).copy(alpha = 0.98f),
             )
           )
@@ -175,7 +177,8 @@ fun DrxBoostAnimationOverlay(
     // Skip button top-right
     Surface(
       shape = RoundedCornerShape(50),
-      color = drxColors.cardSurface.copy(alpha = 0.85f),
+      color = Color(0xFF101722).copy(alpha = 0.88f),
+      contentColor = SilverChrome,
       border = BorderStroke(1.dp, drxColors.iceBlue.copy(alpha = 0.30f)),
       modifier =
         Modifier
@@ -189,7 +192,7 @@ fun DrxBoostAnimationOverlay(
       Text(
         text = if (isReadyToPlay) strings.closeLabel else strings.skipAnimation,
         style = MaterialTheme.typography.labelLarge,
-        color = drxColors.silver,
+        color = SilverChrome,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
       )
     }
@@ -266,7 +269,7 @@ fun DrxBoostAnimationOverlay(
       Text(
         text = stageLabel,
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.onBackground,
+        color = TextMain,
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag("drx_boost_stage_label"),
       )

@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -203,6 +204,15 @@ fun DiagnosticHistoryScreen(
           leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
           placeholder = { Text(if (isIndo) "Cari game atau status..." else "Search game or status...") },
           singleLine = true,
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
           modifier = Modifier.fillMaxWidth().testTag("history_search_input"),
         )
       }

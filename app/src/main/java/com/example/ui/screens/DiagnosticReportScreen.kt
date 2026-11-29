@@ -260,6 +260,7 @@ private fun DiagnosticPillarCardItem(pillar: DiagnosticPillarCard) {
       Surface(
         shape = RoundedCornerShape(12.dp),
         color = accent.copy(alpha = 0.14f),
+        contentColor = accent,
         modifier = Modifier.size(40.dp),
       ) {
         Box(contentAlignment = Alignment.Center) {

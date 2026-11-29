@@ -531,7 +531,14 @@ fun UtilitiesScreen(
             label = { Text("Kills") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = drxColors.glassBorder),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedLabelColor = drxColors.neonCyan,
+              unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
             modifier = Modifier.weight(1f),
           )
           OutlinedTextField(
@@ -540,7 +547,14 @@ fun UtilitiesScreen(
             label = { Text("Deaths") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = drxColors.glassBorder),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedLabelColor = drxColors.neonCyan,
+              unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
             modifier = Modifier.weight(1f),
           )
         }
@@ -560,7 +574,14 @@ fun UtilitiesScreen(
             label = { Text("DPI") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = drxColors.glassBorder),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedLabelColor = drxColors.neonCyan,
+              unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
             modifier = Modifier.weight(1f),
           )
           OutlinedTextField(
@@ -569,7 +590,14 @@ fun UtilitiesScreen(
             label = { Text("Sensitivity") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = drxColors.glassBorder),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedLabelColor = drxColors.neonCyan,
+              unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
             modifier = Modifier.weight(1f),
           )
         }
@@ -598,7 +626,14 @@ fun UtilitiesScreen(
           label = { Text("Title / Game") },
           singleLine = true,
           shape = RoundedCornerShape(12.dp),
-          colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = drxColors.glassBorder),
+          colors = OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedLabelColor = drxColors.neonCyan,
+              unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
           modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
@@ -610,7 +645,14 @@ fun UtilitiesScreen(
           },
           label = { Text("Loadout / Sensi / Strategy Notes") },
           shape = RoundedCornerShape(12.dp),
-          colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = drxColors.glassBorder),
+          colors = OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedLabelColor = drxColors.neonCyan,
+              unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
           modifier = Modifier.fillMaxWidth(),
         )
         noteFeedback?.let { (msg, isError) ->

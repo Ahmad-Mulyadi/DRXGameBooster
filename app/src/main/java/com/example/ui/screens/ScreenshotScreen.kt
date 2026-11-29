@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -158,7 +159,15 @@ fun ScreenshotScreen(
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
-  LaunchedEffect(recState.lastCapturedScreenshot?.uriString) {
+  LaunchedEffect(recState.lastCapturedScreenshot?.uriString, recState.errorMessage) {
+    if (isCapturing && (recState.lastCapturedScreenshot != null || !recState.errorMessage.isNullOrBlank())) {
+      isCapturing = false
+      if (recState.lastCapturedScreenshot != null) {
+        showFlash = true
+        delay(220L)
+        showFlash = false
+      }
+    }
     if (recState.lastCapturedScreenshot != null) {
       diagnosticsViewModel.refreshGallery()
     }
@@ -198,6 +207,7 @@ fun ScreenshotScreen(
         }
       }
     } else {
+      isCapturing = true
       runCatching {
         context.startActivity(
           Intent(context, ScreenRecordConsentActivity::class.java).apply {
@@ -206,6 +216,7 @@ fun ScreenshotScreen(
           }
         )
       }.onFailure { err ->
+        isCapturing = false
         localError =
           if (isIndo) "Gagal membuka dialog tangkapan layar: ${err.message ?: "Error"}"
           else "Unable to open screen capture prompt: ${err.message ?: "Error"}"
@@ -537,6 +548,7 @@ fun ScreenshotScreen(
             },
             shape = RoundedCornerShape(50),
             color = Color.Black.copy(alpha = 0.68f),
+            contentColor = Color.White,
             modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
           ) {
             Text(
@@ -591,6 +603,15 @@ fun ScreenshotScreen(
         onValueChange = { renameInput = it },
         singleLine = true,
         label = { Text(if (isIndo) "Nama File Baru" else "New File Name") },
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedLabelColor = drxColors.neonCyan,
+            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedBorderColor = drxColors.neonCyan,
+            unfocusedBorderColor = drxColors.glassBorder,
+          ),
         modifier = Modifier.fillMaxWidth(),
       )
       Spacer(Modifier.height(12.dp))
@@ -677,6 +698,7 @@ private fun LatestScreenshotPreviewCard(
       Surface(
         shape = RoundedCornerShape(50),
         color = Color.Black.copy(alpha = 0.65f),
+        contentColor = Color.White,
         border = BorderStroke(1.dp, drxColors.glassBorder),
         modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
       ) {

@@ -272,6 +272,10 @@ fun NetworkToolsScreen(
           shape = RoundedCornerShape(14.dp),
           colors =
             OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedLabelColor = drxColors.neonCyan,
+              unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
               focusedBorderColor = drxColors.electricBlue,
               unfocusedBorderColor = drxColors.glassBorder,
               focusedContainerColor = drxColors.secondaryBg,

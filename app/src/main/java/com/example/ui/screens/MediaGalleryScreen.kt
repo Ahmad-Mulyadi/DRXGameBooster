@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -349,6 +350,15 @@ fun MediaGalleryScreen(
             )
           },
           shape = RoundedCornerShape(16.dp),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
           modifier = Modifier.fillMaxWidth().testTag("media_search_input"),
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -757,6 +767,7 @@ fun MediaGalleryScreen(
                   },
                   shape = RoundedCornerShape(50),
                   color = Color.Black.copy(alpha = 0.68f),
+                  contentColor = Color.White,
                   modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                 ) {
                   Text(
@@ -877,6 +888,15 @@ fun MediaGalleryScreen(
         onValueChange = { renameText = it },
         singleLine = true,
         label = { Text(if (isIndo) "Nama baru" else "New filename") },
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedLabelColor = drxColors.neonCyan,
+            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedBorderColor = drxColors.neonCyan,
+            unfocusedBorderColor = drxColors.glassBorder,
+          ),
         modifier = Modifier.fillMaxWidth(),
       )
       Spacer(Modifier.height(14.dp))

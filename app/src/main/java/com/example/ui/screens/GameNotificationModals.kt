@@ -208,6 +208,7 @@ fun GameNotificationDetailModal(
         Surface(
           shape = RoundedCornerShape(12.dp),
           color = feedbackColor.copy(alpha = 0.14f),
+          contentColor = feedbackColor,
           border = BorderStroke(1.dp, feedbackColor.copy(alpha = 0.45f)),
           modifier = Modifier.fillMaxWidth(),
         ) {
@@ -406,6 +407,7 @@ fun NotificationPrivacyControlModal(
           Surface(
             shape = RoundedCornerShape(10.dp),
             color = drxColors.elevatedSurface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, drxColors.glassBorder),
             modifier = Modifier.fillMaxWidth(),
           ) {
@@ -441,6 +443,7 @@ fun NotificationPrivacyControlModal(
         Surface(
           shape = RoundedCornerShape(12.dp),
           color = drxColors.alertCrimson.copy(alpha = 0.12f),
+          contentColor = MaterialTheme.colorScheme.onSurface,
           border = BorderStroke(1.dp, drxColors.alertCrimson.copy(alpha = 0.45f)),
           modifier = Modifier.fillMaxWidth(),
         ) {
@@ -525,6 +528,7 @@ fun ScheduleReminderQuickModal(
           },
           shape = RoundedCornerShape(12.dp),
           color = drxColors.elevatedSurface,
+          contentColor = MaterialTheme.colorScheme.onSurface,
           border = BorderStroke(1.dp, drxColors.glassBorder),
           modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("reminder_preset_$mins"),
         ) {
@@ -536,6 +540,7 @@ fun ScheduleReminderQuickModal(
             Text(
               text = if (isIndo) "Ingatkan dalam $label" else "Remind in $label",
               style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
             )
             Icon(Icons.Default.AlarmAdd, contentDescription = null, tint = drxColors.neonCyan, modifier = Modifier.size(18.dp))
           }

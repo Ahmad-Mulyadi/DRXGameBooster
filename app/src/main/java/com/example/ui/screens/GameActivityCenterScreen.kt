@@ -258,6 +258,7 @@ fun GameActivityCenterScreen(
             onClick = { selectedFilter = tab },
             shape = RoundedCornerShape(12.dp),
             color = if (selected) drxColors.electricBlue.copy(alpha = 0.22f) else Color.Transparent,
+            contentColor = if (selected) drxColors.iceBlue else MaterialTheme.colorScheme.onSurfaceVariant,
             border = if (selected) BorderStroke(1.dp, drxColors.neonCyan.copy(alpha = 0.45f)) else null,
             modifier =
               Modifier

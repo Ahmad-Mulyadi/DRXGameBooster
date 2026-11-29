@@ -61,8 +61,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -143,6 +145,7 @@ class FloatingSidebarService : Service() {
   private var isExpanded = false
   @Volatile private var suppressHandleVisibilityForScreenshot = false
   private var restoreHandleRunnable: Runnable? = null
+  private var screenshotRestoreJob: Job? = null
   @Volatile private var currentPrefs = DrxUserPrefs()
   @Volatile private var cachedShortcuts: List<FloatingAppShortcut> = emptyList()
 
@@ -1579,7 +1582,9 @@ class FloatingSidebarService : Service() {
     r1.addView(
       createGridBtn("Screenshot", "#151E2B") {
         val ok = launchCaptureConsentFromOverlay(ScreenRecordConsentActivity.MODE_SCREENSHOT, countdownSec = 0)
-        feedback.text = if (ok) "Capturing DRX Screenshot..." else "Unable to capture screenshot"
+        feedback.text =
+          if (ok) (if (isIndo) "Mengambil screenshot..." else "Taking screenshot...")
+          else (if (isIndo) "Gagal mengambil screenshot" else "Unable to take screenshot")
       }
     )
     val isRecording = ScreenRecorderStateHolder.state.value.isRecording
@@ -2136,26 +2141,48 @@ class FloatingSidebarService : Service() {
       suppressHandleVisibilityForScreenshot = true
       handler.removeCallbacks(autoHideRunnable)
       restoreHandleRunnable?.let { handler.removeCallbacks(it) }
+      screenshotRestoreJob?.cancel()
       handleView?.animate()?.cancel()
       handleView?.visibility = View.INVISIBLE
       collapseControlCenter(immediate = true)
+      ScreenRecorderStateHolder.clearMessages()
+
+      val baselineUri = ScreenRecorderStateHolder.state.value.lastCapturedScreenshot?.uriString
+      val baselineStatus = ScreenRecorderStateHolder.state.value.statusMessage
+      val baselineErr = ScreenRecorderStateHolder.state.value.errorMessage
+
+      fun restoreHandleNow() {
+        restoreHandleRunnable?.let { handler.removeCallbacks(it) }
+        screenshotRestoreJob?.cancel()
+        suppressHandleVisibilityForScreenshot = false
+        if (isRunning && !isExpanded) {
+          handleView?.visibility = View.VISIBLE
+          scheduleAutoHide()
+        }
+      }
+
+      screenshotRestoreJob =
+        serviceScope.launch(Dispatchers.Main.immediate) {
+          ScreenRecorderStateHolder.state.collect { rec ->
+            val shotChanged = rec.lastCapturedScreenshot?.uriString != baselineUri && rec.lastCapturedScreenshot != null
+            val statusChanged = rec.statusMessage != null && rec.statusMessage != baselineStatus && rec.statusMessage.contains("Screenshot", ignoreCase = true)
+            val errChanged = rec.errorMessage != null && rec.errorMessage != baselineErr
+            if (shotChanged || statusChanged || errChanged) {
+              delay(180L)
+              restoreHandleNow()
+            }
+          }
+        }
 
       handler.postDelayed(
         {
           safeStartActivity(intent)
         },
-        180L,
+        140L,
       )
-      val restore =
-        Runnable {
-          suppressHandleVisibilityForScreenshot = false
-          if (isRunning && !isExpanded) {
-            handleView?.visibility = View.VISIBLE
-            scheduleAutoHide()
-          }
-        }
+      val restore = Runnable { restoreHandleNow() }
       restoreHandleRunnable = restore
-      handler.postDelayed(restore, 2500L)
+      handler.postDelayed(restore, 8000L)
       return true
     }
 

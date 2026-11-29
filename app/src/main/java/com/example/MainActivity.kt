@@ -406,6 +406,7 @@ fun DrxRootShell(
           if (isWideScreen) WindowInsets.safeDrawing
           else WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         bottomBar = {
           if (!isWideScreen) {
             DrxCustomNavigationBar(items = navItemsUi)
@@ -439,6 +440,8 @@ fun DrxRootShell(
                   NavigationRailItemDefaults.colors(
                     selectedIconColor = drxColors.electricBlue,
                     selectedTextColor = drxColors.electricBlue,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     indicatorColor = drxColors.electricBlue.copy(alpha = 0.16f),
                   ),
                 modifier = Modifier.testTag("nav_rail_${tab.route}"),

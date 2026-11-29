@@ -143,6 +143,7 @@ fun DrxGlassCard(
     modifier = interactiveModifier,
     shape = shape,
     color = Color.Transparent,
+    contentColor = MaterialTheme.colorScheme.onSurface,
     border = BorderStroke(1.dp, borderBrush),
     tonalElevation = 0.dp,
   ) {
@@ -188,6 +189,7 @@ fun DrxGroupedCard(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(cornerRadius),
     color = if (drxColors.isDark) drxColors.cardSurface.copy(alpha = 0.92f) else drxColors.cardSurface,
+    contentColor = MaterialTheme.colorScheme.onSurface,
     border = BorderStroke(1.dp, borderBrush),
     tonalElevation = 0.dp,
   ) {
@@ -222,6 +224,7 @@ fun DrxScreenHeader(
         onClick = onBack,
         shape = CircleShape,
         color = drxColors.elevatedSurface.copy(alpha = 0.85f),
+        contentColor = MaterialTheme.colorScheme.onBackground,
         border = BorderStroke(1.dp, drxColors.glassBorderBright.copy(alpha = 0.25f)),
         modifier = Modifier.size(44.dp),
       ) {
@@ -507,6 +510,7 @@ fun DrxSecondaryButton(
     interactionSource = interactionSource,
     shape = shape,
     color = if (enabled) drxColors.elevatedSurface else drxColors.cardSurface,
+    contentColor = if (enabled) MaterialTheme.colorScheme.onBackground else drxColors.mutedText,
     border = BorderStroke(1.dp, drxColors.glassBorder),
     modifier = modifier.height(48.dp).drxPressScale(interactionSource, enabled = enabled),
   ) {
@@ -552,6 +556,7 @@ fun DrxDangerButton(
     interactionSource = interactionSource,
     shape = shape,
     color = if (enabled) drxColors.alertCrimson.copy(alpha = 0.16f) else drxColors.cardSurface,
+    contentColor = if (enabled) drxColors.alertCrimson else drxColors.mutedText,
     border = BorderStroke(1.dp, if (enabled) drxColors.alertCrimson.copy(alpha = 0.45f) else drxColors.glassBorder),
     modifier = modifier.height(48.dp).drxPressScale(interactionSource, enabled = enabled),
   ) {
@@ -822,6 +827,7 @@ fun DrxNotificationBanner(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(20.dp),
     color = drxColors.cardSurface,
+    contentColor = MaterialTheme.colorScheme.onSurface,
     border = BorderStroke(1.dp, accentColor.copy(alpha = 0.36f)),
   ) {
     Row(
@@ -889,6 +895,7 @@ fun DrxCustomModal(
       Surface(
         shape = RoundedCornerShape(30.dp),
         color = if (drxColors.isDark) drxColors.secondaryBg.copy(alpha = 0.98f) else drxColors.cardSurface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, modalBorder),
         shadowElevation = 16.dp,
         modifier = Modifier.fillMaxWidth(),
@@ -912,6 +919,7 @@ fun DrxCustomModal(
               onClick = onDismiss,
               shape = CircleShape,
               color = drxColors.elevatedSurface,
+              contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
               border = BorderStroke(1.dp, drxColors.glassBorder),
               modifier = Modifier.size(36.dp),
             ) {
@@ -966,6 +974,7 @@ fun DrxCustomNavigationBar(
   ) {
     Surface(
       color = if (drxColors.isDark) drxColors.secondaryBg.copy(alpha = 0.94f) else drxColors.cardSurface.copy(alpha = 0.96f),
+      contentColor = MaterialTheme.colorScheme.onSurface,
       border = BorderStroke(1.dp, dockBorder),
       shape = RoundedCornerShape(30.dp),
       shadowElevation = 14.dp,

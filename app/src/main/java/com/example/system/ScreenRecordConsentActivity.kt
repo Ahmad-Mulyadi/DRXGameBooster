@@ -46,7 +46,6 @@ class ScreenRecordConsentActivity : ComponentActivity() {
             data = data,
             format = requestedScreenshotFormat,
           )
-          Toast.makeText(this, "Capturing DRX Screenshot...", Toast.LENGTH_SHORT).show()
         } else {
           val state = ScreenRecorderStateHolder.state.value
           ScreenRecorderService.startRecording(
@@ -65,6 +64,9 @@ class ScreenRecordConsentActivity : ComponentActivity() {
           Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
       } else {
+        if (captureMode == MODE_SCREENSHOT) {
+          ScreenRecorderStateHolder.setScreenshotCaptured(null, null, "Screenshot permission cancelled.")
+        }
         Toast.makeText(this, "Screen capture permission cancelled", Toast.LENGTH_SHORT).show()
       }
       finishWithoutTransition()

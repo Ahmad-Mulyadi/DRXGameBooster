@@ -154,6 +154,7 @@ fun CustomizationScreen(
               onClick = { viewModel.setThemePreset(preset) },
               shape = RoundedCornerShape(16.dp),
               color = if (selected) primaryColor.copy(alpha = 0.14f) else drxColors.secondaryBg,
+              contentColor = MaterialTheme.colorScheme.onSurface,
               border = BorderStroke(1.dp, if (selected) secondaryColor.copy(alpha = 0.65f) else drxColors.glassBorder),
               modifier = Modifier.fillMaxWidth().testTag("theme_preset_${preset.id}"),
             ) {
@@ -206,6 +207,7 @@ fun CustomizationScreen(
               onClick = { viewModel.setCustomAccentArgb(argb) },
               shape = RoundedCornerShape(50),
               color = if (selected) swatch.copy(alpha = 0.22f) else drxColors.elevatedSurface,
+              contentColor = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
               border = BorderStroke(1.dp, if (selected) swatch else drxColors.glassBorder),
               modifier = Modifier.heightIn(min = 48.dp).testTag("accent_option_${label.lowercase().replace(' ', '_')}"),
             ) {
@@ -218,7 +220,7 @@ fun CustomizationScreen(
                 Text(
                   text = label,
                   style = MaterialTheme.typography.labelMedium,
-                  color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                  color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
             }

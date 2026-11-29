@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -53,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,12 +81,14 @@ import com.example.data.model.LanguageMode
 import com.example.data.model.MediaGalleryItem
 import com.example.data.model.MediaItemType
 import com.example.data.model.RecordingResolution
+import com.example.data.model.ScreenshotFormat
 import com.example.system.DrxMediaStorageManager
 import com.example.system.RecordedVideoInfo
 import com.example.system.ScreenRecordAudioMode
 import com.example.system.ScreenRecordConsentActivity
 import com.example.system.ScreenRecorderService
 import com.example.system.ScreenRecorderStateHolder
+import com.example.system.ScreenshotEngine
 import com.example.system.TimeAndSizeFormatters
 import com.example.system.safeRoundToInt
 import com.example.ui.theme.DrxCustomModal
@@ -116,6 +120,8 @@ fun ScreenRecorderScreen(
 ) {
   BackHandler(onBack = onBack)
   val context = LocalContext.current
+  val activity = LocalActivity.current
+  val scope = rememberCoroutineScope()
   val lifecycleOwner = LocalLifecycleOwner.current
   val drxColors = LocalDrxColors.current
   val prefs by diagnosticsViewModel.userPrefs.collectAsStateWithLifecycle()
@@ -374,17 +380,38 @@ fun ScreenRecorderScreen(
                   label = "Screenshot",
                   icon = Icons.Default.CameraAlt,
                   onClick = {
-                    runCatching {
-                      context.startActivity(
-                        Intent(context, ScreenRecordConsentActivity::class.java).apply {
-                          putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, ScreenRecordConsentActivity.MODE_SCREENSHOT)
+                    if (activity != null) {
+                      ScreenshotEngine.captureAppWindow(
+                        activity = activity,
+                        format = ScreenshotFormat.PNG,
+                        safTreeUri = prefs.safRootTreeUri,
+                        scope = scope,
+                      ) { saved, err ->
+                        if (saved != null) {
+                          diagnosticsViewModel.postActionBanner(
+                            if (isIndo) "Screenshot tersimpan: ${saved.displayName}"
+                            else "Screenshot saved: ${saved.displayName}"
+                          )
+                          diagnosticsViewModel.refreshGallery()
+                        } else {
+                          diagnosticsViewModel.postActionBanner(
+                            err ?: if (isIndo) "Gagal mengambil screenshot" else "Failed to capture screenshot"
+                          )
                         }
-                      )
-                    }.onFailure { err ->
-                      diagnosticsViewModel.postActionBanner(
-                        if (isIndo) "Gagal membuka dialog screenshot: ${err.message ?: "Error"}"
-                        else "Unable to launch screenshot prompt: ${err.message ?: "Error"}"
-                      )
+                      }
+                    } else {
+                      runCatching {
+                        context.startActivity(
+                          Intent(context, ScreenRecordConsentActivity::class.java).apply {
+                            putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, ScreenRecordConsentActivity.MODE_SCREENSHOT)
+                          }
+                        )
+                      }.onFailure { err ->
+                        diagnosticsViewModel.postActionBanner(
+                          if (isIndo) "Gagal membuka dialog screenshot: ${err.message ?: "Error"}"
+                          else "Unable to launch screenshot prompt: ${err.message ?: "Error"}"
+                        )
+                      }
                     }
                   },
                   modifier = Modifier.weight(1f).testTag("recorder_screenshot_button"),

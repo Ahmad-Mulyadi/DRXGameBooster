@@ -2,9 +2,9 @@ package com.example.system
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.net.toUri
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,27 +86,19 @@ object FloatingOverlayStatusTracker {
   }
 
   fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-      runCatching {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
-      }.getOrDefault(false)
-    } else {
-      true
-    }
+    return runCatching {
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }.getOrDefault(false)
   }
 
   fun openBatteryOptimizationSettings(context: Context): Boolean {
-    val intents = buildList {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        add(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-      }
-      add(
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-          data = android.net.Uri.parse("package:${context.packageName}")
-        }
-      )
-    }
+    val intents = listOf(
+      Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+      Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = "package:${context.packageName}".toUri()
+      },
+    )
     for (intent in intents) {
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       val started = runCatching {

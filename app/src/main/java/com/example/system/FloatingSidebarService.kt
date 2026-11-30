@@ -38,6 +38,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.toColorInt
+import androidx.core.net.toUri
 import com.example.MainActivity
 import com.example.MainRoutes
 import com.example.R
@@ -54,6 +55,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -100,6 +102,10 @@ class FloatingSidebarService : Service() {
     const val ACTION_START = "com.derrex.gameturbo.ACTION_START_SIDEBAR"
     const val ACTION_STOP = "com.derrex.gameturbo.ACTION_STOP_SIDEBAR"
     const val ACTION_REFRESH_STYLE = "com.derrex.gameturbo.ACTION_REFRESH_SIDEBAR"
+    const val ACTION_SHOW_HUD = "com.derrex.gameturbo.ACTION_SHOW_HUD"
+    const val ACTION_HIDE_HUD = "com.derrex.gameturbo.ACTION_HIDE_HUD"
+    const val ACTION_HOST_BACKGROUND = "com.derrex.gameturbo.ACTION_HOST_BACKGROUND"
+    const val ACTION_GAME_FOREGROUND = "com.derrex.gameturbo.ACTION_GAME_FOREGROUND"
     const val EXTRA_LAUNCHED_GAME_PKG = "extra_launched_game_pkg"
 
     @Volatile
@@ -121,9 +127,11 @@ class FloatingSidebarService : Service() {
   private var panelBackdrop: FrameLayout? = null
   private var panelBindings: ControlIsland2Bindings? = null
 
-  private var activeTab = Island2Tab.GAMING_TOOLS
+  private var activeTab = Island2Tab.PERFORMANCE
   private var isExpanded = false
+  @Volatile private var isHudVisible = true
   @Volatile private var explicitStopRequested = false
+  @Volatile private var hostAppForeground = false
   @Volatile private var suppressHandleVisibilityForScreenshot = false
   private var restoreHandleRunnable: Runnable? = null
   private var screenshotRestoreJob: Job? = null
@@ -140,6 +148,8 @@ class FloatingSidebarService : Service() {
   private var pollCycleCount = 0
 
   private var launchedGamePkg: String? = null
+  private var activeGameLaunchedAtMs: Long = 0L
+  private var lastForegroundPkg: String? = null
   private var monitorSinceMs: Long = 0L
   private var suppressAutoCloseUntilElapsedMs: Long = 0L
   private var hasEnteredExternalApp: Boolean = false
@@ -148,7 +158,7 @@ class FloatingSidebarService : Service() {
   private val handler = Handler(Looper.getMainLooper())
   private val autoHideRunnable =
     Runnable {
-      if (!isExpanded && currentPrefs.floatingAutoHide) {
+      if (!isExpanded && isHudVisible && currentPrefs.floatingAutoHide) {
         handleView?.animate()?.alpha(0.30f)?.setDuration(260L)?.start()
       }
     }
@@ -166,7 +176,9 @@ class FloatingSidebarService : Service() {
             elapsedSeconds = (timerAccumulatedMs / 1000L).coerceAtLeast(0L)
           }
 
-          if (isRunning && !isExpanded && !suppressHandleVisibilityForScreenshot) {
+          applyHudVisibilityDecision()
+
+          if (isRunning && isHudVisible && !isExpanded && !suppressHandleVisibilityForScreenshot) {
             val h = handleView
             if (h == null || !h.isAttachedToWindow) {
               if (Settings.canDrawOverlays(this@FloatingSidebarService)) {
@@ -189,12 +201,12 @@ class FloatingSidebarService : Service() {
           val recState = ScreenRecorderStateHolder.state.value
           val monActive = currentPrefs.deviceMonitoringActive
           val needsFastRefresh =
-            isExpanded ||
-              (miniWindowManager.isLiveHudShowing && monActive) ||
+            (isHudVisible && isExpanded) ||
+              (isHudVisible && miniWindowManager.isLiveHudShowing && monActive) ||
               recState.isRecording ||
               recState.countdownRemainingSec > 0 ||
               timerRunning
-          if (needsFastRefresh || (monActive && pollCycleCount % 2 == 0)) {
+          if (needsFastRefresh || (isHudVisible && monActive && pollCycleCount % 2 == 0)) {
             updateLiveMetrics()
             miniWindowManager.updateLiveMetrics()
           }
@@ -214,6 +226,115 @@ class FloatingSidebarService : Service() {
         }
       }
     }
+
+  private fun applyHudVisibilityDecision() {
+    if (explicitStopRequested || !isRunning) return
+
+    val hasOverlayPerm = Settings.canDrawOverlays(this)
+    val hasUsagePerm = tweaksManager.hasUsageStatsPermission()
+    val fgPkg =
+      if (hasUsagePerm) {
+        tweaksManager.detectCurrentForegroundPackage(
+          minTimestampMs = monitorSinceMs,
+          previousForegroundPkg = lastForegroundPkg,
+        )
+      } else {
+        null
+      }
+    if (fgPkg != null) {
+      lastForegroundPkg = fgPkg
+      if (fgPkg != packageName) {
+        hostAppForeground = false
+      }
+    }
+
+    val effectiveFgPkg =
+      if (hostAppForeground && (fgPkg == null || fgPkg == packageName)) {
+        packageName
+      } else {
+        fgPkg
+      }
+
+    val knownGames =
+      buildSet {
+        cachedGames.forEach { add(it.packageName) }
+        launchedGamePkg?.let { add(it) }
+      }
+
+    val decision =
+      FloatingHudVisibilityController.evaluate(
+        HudVisibilityInput(
+          hasOverlayPermission = hasOverlayPerm,
+          floatingSidebarEnabled = currentPrefs.floatingSidebarEnabled,
+          floatingAutoGameControlEnabled = currentPrefs.floatingAutoGameControlEnabled,
+          floatingAutoCloseOnExit = currentPrefs.floatingAutoCloseOnExit,
+          foregroundPackage = effectiveFgPkg,
+          ownPackage = packageName,
+          knownGamePackages = knownGames,
+          activeLaunchedGamePackage = launchedGamePkg,
+          launchedAtMs = activeGameLaunchedAtMs,
+          nowMs = System.currentTimeMillis(),
+          hasUsageAccess = hasUsagePerm,
+        )
+      )
+
+    when (decision) {
+      HudVisibilityDecision.STOP_PERMISSION_REVOKED -> {
+        performExplicitStop("SYSTEM_ALERT_WINDOW permission revoked", status = FloatingOverlayStatus.PERMISSION_REQUIRED)
+      }
+      HudVisibilityDecision.KEEP_HOLD -> {
+        // Hold current visibility state (e.g., com.android.systemui or launch grace window).
+      }
+      HudVisibilityDecision.SHOW_HUD -> {
+        if (effectiveFgPkg != null && knownGames.contains(effectiveFgPkg) && launchedGamePkg != effectiveFgPkg) {
+          launchedGamePkg = effectiveFgPkg
+        }
+        showOverlaySurfaces(reason = effectiveFgPkg ?: "active")
+      }
+      HudVisibilityDecision.HIDE_HUD -> {
+        // Hide overlay views cleanly WITHOUT disabling floatingSidebarEnabled or stopping service.
+        hideOverlaySurfaces(reason = effectiveFgPkg ?: "non_game")
+      }
+    }
+  }
+
+  private fun showOverlaySurfaces(reason: String) {
+    val changed = !isHudVisible
+    isHudVisible = true
+    if (Settings.canDrawOverlays(this) && (handleView == null || handleView?.isAttachedToWindow == false)) {
+      attachEdgeHandle()
+    }
+    if (!isExpanded && !suppressHandleVisibilityForScreenshot) {
+      handleView?.visibility = View.VISIBLE
+      scheduleAutoHide()
+    }
+    if (isExpanded) {
+      panelBackdrop?.visibility = View.VISIBLE
+    }
+    miniWindowManager.setAllWindowsVisible(true)
+    if (changed) {
+      FloatingOverlayStatusTracker.updateStatus(
+        FloatingOverlayStatus.RUNNING,
+        "Floating HUD shown ($reason)",
+      )
+    }
+  }
+
+  private fun hideOverlaySurfaces(reason: String) {
+    if (!isHudVisible && handleView?.visibility == View.GONE && panelBackdrop == null) return
+    val changed = isHudVisible
+    isHudVisible = false
+    handler.removeCallbacks(autoHideRunnable)
+    if (isExpanded) {
+      collapseControlCenter(immediate = true, keepHandleHidden = true)
+    }
+    handleView?.animate()?.cancel()
+    handleView?.visibility = View.GONE
+    miniWindowManager.setAllWindowsVisible(false)
+    if (changed) {
+      FloatingOverlayStatusTracker.logEvent("Floating HUD paused/hidden ($reason); service stays ready")
+    }
+  }
 
   private fun checkForegroundAutoClose() {
     if (!currentPrefs.floatingAutoCloseOnExit) return
@@ -241,16 +362,32 @@ class FloatingSidebarService : Service() {
   }
 
   private fun autoDismissFloatingControlCenter() {
-    isRunning = false
+    performExplicitStop("Auto-closed on exit (user enabled autoCloseOnExit)")
+  }
+
+  private fun performExplicitStop(
+    reason: String,
+    status: FloatingOverlayStatus = FloatingOverlayStatus.STOPPED,
+  ) {
     explicitStopRequested = true
+    isRunning = false
+    isHudVisible = false
+    hostAppForeground = false
+    launchedGamePkg = null
+    activeGameLaunchedAtMs = 0L
+    suppressHandleVisibilityForScreenshot = false
     handler.removeCallbacks(ticker)
-    FloatingOverlayStatusTracker.updateStatus(
-      FloatingOverlayStatus.STOPPED,
-      "Auto-closed on exit (user enabled autoCloseOnExit)",
-    )
+    handler.removeCallbacks(autoHideRunnable)
+    restoreHandleRunnable?.let { handler.removeCallbacks(it) }
+    screenshotRestoreJob?.cancel()
+    collapseControlCenter(immediate = true, keepHandleHidden = true)
+    removeEdgeHandle()
+    miniWindowManager.dismissAll()
+    FloatingOverlayStatusTracker.updateStatus(status, reason)
     serviceScope.launch {
-      runCatching { prefs.setFloatingEnabled(false) }
-      miniWindowManager.dismissAll()
+      withContext(NonCancellable) {
+        runCatching { prefs.setFloatingEnabled(false) }
+      }
       stopSelf()
     }
   }
@@ -323,16 +460,58 @@ class FloatingSidebarService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       ACTION_STOP -> {
-        explicitStopRequested = true
-        FloatingOverlayStatusTracker.updateStatus(FloatingOverlayStatus.STOPPED, "Stopped by user")
-        serviceScope.launch {
-          prefs.setFloatingEnabled(false)
-          stopSelf()
-        }
+        performExplicitStop("Stopped by user")
         return START_NOT_STICKY
       }
       ACTION_REFRESH_STYLE -> {
-        serviceScope.launch { applyStoredPreferences() }
+        serviceScope.launch {
+          applyStoredPreferences()
+          applyHudVisibilityDecision()
+        }
+        return START_STICKY
+      }
+      ACTION_SHOW_HUD -> {
+        hostAppForeground = false
+        explicitStopRequested = false
+        if (Settings.canDrawOverlays(this)) {
+          showOverlaySurfaces("explicit_show")
+        }
+        return START_STICKY
+      }
+      ACTION_HIDE_HUD -> {
+        hostAppForeground = true
+        hideOverlaySurfaces("host_app_foreground")
+        return START_STICKY
+      }
+      ACTION_HOST_BACKGROUND -> {
+        hostAppForeground = false
+        if (isRunning && !explicitStopRequested) {
+          applyHudVisibilityDecision()
+        }
+        return START_STICKY
+      }
+      ACTION_GAME_FOREGROUND -> {
+        hostAppForeground = false
+        explicitStopRequested = false
+        val fgGame = intent.getStringExtra(EXTRA_LAUNCHED_GAME_PKG)?.takeIf { it.isNotBlank() }
+        if (fgGame != null) {
+          launchedGamePkg = fgGame
+          activeGameLaunchedAtMs = System.currentTimeMillis()
+          monitorSinceMs = activeGameLaunchedAtMs
+          hasEnteredExternalApp = false
+          leftGameTicks = 0
+        }
+        if (Settings.canDrawOverlays(this)) {
+          isRunning = true
+          telemetryMonitor.startFpsMonitoring()
+          serviceScope.launch {
+            applyStoredPreferences()
+            showOverlaySurfaces(fgGame ?: "game_foreground")
+            if (isExpanded) refreshGamesTabList()
+          }
+          handler.removeCallbacks(ticker)
+          handler.post(ticker)
+        }
         return START_STICKY
       }
     }
@@ -353,11 +532,13 @@ class FloatingSidebarService : Service() {
     val extraGame = intent?.getStringExtra(EXTRA_LAUNCHED_GAME_PKG)?.takeIf { it.isNotBlank() }
     if (extraGame != null) {
       launchedGamePkg = extraGame
-      monitorSinceMs = System.currentTimeMillis()
+      activeGameLaunchedAtMs = System.currentTimeMillis()
+      monitorSinceMs = activeGameLaunchedAtMs
       hasEnteredExternalApp = false
       leftGameTicks = 0
     } else if (intent?.action == ACTION_START || !isRunning) {
       launchedGamePkg = null
+      activeGameLaunchedAtMs = 0L
       monitorSinceMs = System.currentTimeMillis()
       hasEnteredExternalApp = false
       leftGameTicks = 0
@@ -367,9 +548,14 @@ class FloatingSidebarService : Service() {
     telemetryMonitor.startFpsMonitoring()
     serviceScope.launch {
       applyStoredPreferences()
+      if (intent == null && !currentPrefs.floatingSidebarEnabled) {
+        performExplicitStop("Sticky restart skipped (disabled in preferences)")
+        return@launch
+      }
       if (handleView == null || handleView?.isAttachedToWindow == false) {
         attachEdgeHandle()
       }
+      applyHudVisibilityDecision()
     }
     handler.removeCallbacks(ticker)
     handler.post(ticker)
@@ -386,9 +572,18 @@ class FloatingSidebarService : Service() {
       lp.y = lp.y.coerceIn(60, maxY)
       safeUpdateViewLayout(edge, lp)
     }
-    if (isExpanded) {
-      collapseControlCenter(immediate = true)
-      handler.postDelayed({ if (isRunning) expandControlCenter() }, 60L)
+    if (isExpanded && isHudVisible) {
+      val preservedTab = activeTab
+      collapseControlCenter(immediate = true, keepHandleHidden = true)
+      handler.postDelayed(
+        {
+          if (isRunning && isHudVisible) {
+            activeTab = preservedTab
+            expandControlCenter()
+          }
+        },
+        60L,
+      )
     }
   }
 
@@ -400,6 +595,7 @@ class FloatingSidebarService : Service() {
         handleView = null
         attachEdgeHandle()
       }
+      applyHudVisibilityDecision()
     }
   }
 
@@ -451,6 +647,7 @@ class FloatingSidebarService : Service() {
           monitoringActive = p.deviceMonitoringActive,
         )
       }
+      miniWindowManager.setHudOverlayVisible(isHudVisible)
     } else if (!p.hudOverlayEnabled && miniWindowManager.isLiveHudShowing) {
       miniWindowManager.dismissLiveHud(notifyCallback = false)
     }
@@ -476,8 +673,8 @@ class FloatingSidebarService : Service() {
 
     val handleBg =
       GradientDrawable().apply {
-        setColor("#EB090D15".toColorInt())
-        setStroke(1, "#5512D9FF".toColorInt())
+        setColor("#EB080C14".toColorInt())
+        setStroke(1, "#5522D3EE".toColorInt())
         val r = dp(16).toFloat()
         cornerRadii =
           if (isRight) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
@@ -489,7 +686,7 @@ class FloatingSidebarService : Service() {
         background =
           GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf("#9AEAFF".toColorInt(), "#12D9FF".toColorInt(), "#087BFF".toColorInt()),
+            intArrayOf("#DCE4EF".toColorInt(), "#22D3EE".toColorInt(), "#1677FF".toColorInt()),
           ).apply { cornerRadius = dp(4).toFloat() }
         layoutParams = LinearLayout.LayoutParams(dp(4), dp(48))
       }
@@ -501,6 +698,7 @@ class FloatingSidebarService : Service() {
         background = handleBg
         alpha = currentPrefs.floatingHandleAlpha
         minimumWidth = dp(currentPrefs.floatingHandleThicknessDp.coerceIn(8, 24))
+        visibility = if (isHudVisible && !isExpanded && !suppressHandleVisibilityForScreenshot) View.VISIBLE else View.GONE
         setPadding(dp(4), dp(14), dp(4), dp(14))
         addView(strip)
       }
@@ -605,13 +803,13 @@ class FloatingSidebarService : Service() {
 
   private fun scheduleAutoHide() {
     handler.removeCallbacks(autoHideRunnable)
-    if (currentPrefs.floatingAutoHide && !isExpanded && !suppressHandleVisibilityForScreenshot) {
+    if (currentPrefs.floatingAutoHide && isHudVisible && !isExpanded && !suppressHandleVisibilityForScreenshot) {
       handler.postDelayed(autoHideRunnable, 3400L)
     }
   }
 
   private fun expandControlCenter() {
-    if (isExpanded || !Settings.canDrawOverlays(this)) return
+    if (isExpanded || !isHudVisible || !Settings.canDrawOverlays(this)) return
     isExpanded = true
     handler.removeCallbacks(autoHideRunnable)
     handleView?.visibility = View.GONE
@@ -667,7 +865,7 @@ class FloatingSidebarService : Service() {
       isExpanded = false
       panelBackdrop = null
       panelBindings = null
-      handleView?.visibility = View.VISIBLE
+      if (isHudVisible) handleView?.visibility = View.VISIBLE
       return
     }
 
@@ -692,6 +890,14 @@ class FloatingSidebarService : Service() {
     }
   }
 
+  private fun rebuildControlCenterInPlace() {
+    if (!isExpanded || !isHudVisible) return
+    val preservedTab = activeTab
+    collapseControlCenter(immediate = true, keepHandleHidden = true)
+    activeTab = preservedTab
+    expandControlCenter()
+  }
+
   private fun buildControlIslandCallbacks(): ControlIsland2Callbacks {
     val isIndo = currentPrefs.language.code == "id"
     return ControlIsland2Callbacks(
@@ -702,13 +908,14 @@ class FloatingSidebarService : Service() {
         triggerHaptic(10L)
         activeTab = tab
         panelBindings?.let { b ->
-          val toolsSelected = tab == Island2Tab.GAMING_TOOLS
-          b.toolsPage.visibility = if (toolsSelected) View.VISIBLE else View.GONE
-          b.gamesPage.visibility = if (!toolsSelected) View.VISIBLE else View.GONE
-          styleTabSelection(b.toolsTabBtn, toolsSelected)
-          styleTabSelection(b.gamesTabBtn, !toolsSelected)
-          b.fpsGauge.setAnimationsAllowed(toolsSelected && currentPrefs.animationsEnabled)
-          if (!toolsSelected) refreshGamesTabList()
+          DrxControlIsland2Builder.applySelectedTab(
+            context = this,
+            bindings = b,
+            activeTab = tab,
+            animationsEnabled = currentPrefs.animationsEnabled,
+          )
+          if (tab == Island2Tab.GAMES) refreshGamesTabList()
+          if (tab == Island2Tab.PERFORMANCE || tab == Island2Tab.SYSTEM_MONITOR) updateLiveMetrics()
         }
       },
       onSelectProfile = { profile ->
@@ -763,7 +970,8 @@ class FloatingSidebarService : Service() {
       onLaunchGame = { game ->
         triggerHaptic(18L)
         launchedGamePkg = game.packageName
-        monitorSinceMs = System.currentTimeMillis()
+        activeGameLaunchedAtMs = System.currentTimeMillis()
+        monitorSinceMs = activeGameLaunchedAtMs
         collapseControlCenter()
         tweaksManager.launchApp(game.packageName)
       },
@@ -822,8 +1030,8 @@ class FloatingSidebarService : Service() {
             }
           prefs.recordBoost(report.timestampMs)
           panelBindings?.feedbackLine?.text =
-            if (isIndo) "Boost selesai • ${freedBytes / 1024L}KB • ${report.ramAfterAvailMb}MB Free"
-            else "Boost done • ${freedBytes / 1024L}KB • ${report.ramAfterAvailMb}MB Free"
+            if (isIndo) "Boost selesai | ${freedBytes / 1024L}KB | ${report.ramAfterAvailMb}MB Free"
+            else "Boost done | ${freedBytes / 1024L}KB | ${report.ramAfterAvailMb}MB Free"
           updateLiveMetrics()
         }
       },
@@ -846,6 +1054,7 @@ class FloatingSidebarService : Service() {
               autoHide = currentPrefs.hudAutoHide,
               monitoringActive = currentPrefs.deviceMonitoringActive,
             )
+            miniWindowManager.setHudOverlayVisible(isHudVisible)
           } else {
             miniWindowManager.dismissLiveHud(notifyCallback = false)
           }
@@ -860,17 +1069,75 @@ class FloatingSidebarService : Service() {
         resetSessionTimer()
         updateLiveMetrics()
       },
+      onOpenTimerMiniWindow = {
+        collapseControlCenter()
+        openMiniWindow(MiniWindowType.TIMER, isIndo)
+      },
+      onAdjustOpacity = { nextAlpha ->
+        val clamped = nextAlpha.coerceIn(0.55f, 1.0f)
+        currentPrefs = currentPrefs.copy(floatingAlpha = clamped)
+        panelBindings?.mainCard?.alpha = clamped
+        panelBindings?.dockContainer?.alpha = clamped
+        panelBindings?.opacityReadoutText?.text =
+          if (isIndo) "Transparansi: ${(clamped * 100f).safeRoundToInt()}%"
+          else "Opacity: ${(clamped * 100f).safeRoundToInt()}%"
+        serviceScope.launch { prefs.setFloatingAppearance(clamped, currentPrefs.floatingScale) }
+      },
+      onAdjustScale = { nextScale ->
+        val clamped = nextScale.coerceIn(0.8f, 1.25f)
+        currentPrefs = currentPrefs.copy(floatingScale = clamped)
+        serviceScope.launch {
+          prefs.setFloatingAppearance(currentPrefs.floatingAlpha, clamped)
+          rebuildControlCenterInPlace()
+        }
+      },
+      onToggleEdgeSide = { side ->
+        val clampedSide = side.coerceIn(0, 1)
+        currentPrefs = currentPrefs.copy(floatingEdgeSide = clampedSide)
+        serviceScope.launch {
+          prefs.setFloatingEdgeConfig(
+            edgeSide = clampedSide,
+            handleThicknessDp = currentPrefs.floatingHandleThicknessDp,
+            handleAlpha = currentPrefs.floatingHandleAlpha,
+            autoHide = currentPrefs.floatingAutoHide,
+            haptics = currentPrefs.floatingHapticsEnabled,
+            swipeSensitivity = currentPrefs.floatingSwipeSensitivity,
+          )
+          removeEdgeHandle()
+          attachEdgeHandle()
+          rebuildControlCenterInPlace()
+        }
+      },
+      onToggleAutoHide = { enabled ->
+        currentPrefs = currentPrefs.copy(floatingAutoHide = enabled)
+        panelBindings?.autoHideToggleBtn?.text =
+          if (enabled) "Auto-Hide Handle: ON" else "Auto-Hide Handle: OFF"
+        serviceScope.launch {
+          prefs.setFloatingEdgeConfig(
+            edgeSide = currentPrefs.floatingEdgeSide,
+            handleThicknessDp = currentPrefs.floatingHandleThicknessDp,
+            handleAlpha = currentPrefs.floatingHandleAlpha,
+            autoHide = enabled,
+            haptics = currentPrefs.floatingHapticsEnabled,
+            swipeSensitivity = currentPrefs.floatingSwipeSensitivity,
+          )
+        }
+      },
+      onStopHudService = {
+        performExplicitStop("Closed from Floating HUD")
+      },
+      onOpenOverlayPermissionSettings = {
+        collapseControlCenter()
+        safeStartActivity(
+          Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+      },
+      onOpenBatteryOptimizationSettings = {
+        collapseControlCenter()
+        FloatingOverlayStatusTracker.openBatteryOptimizationSettings(this)
+      },
     )
-  }
-
-  private fun styleTabSelection(btn: android.widget.TextView, selected: Boolean) {
-    btn.setTextColor((if (selected) "#15D9FF" else "#8FA0B8").toColorInt())
-    btn.background =
-      GradientDrawable().apply {
-        setColor((if (selected) "#151E2B" else "#101722").toColorInt())
-        setStroke(1, (if (selected) "#087BFF" else "#1EFFFFFF").toColorInt())
-        cornerRadius = dp(14).toFloat()
-      }
   }
 
   private fun styleProfileSelection(active: GamingProfile) {
@@ -878,14 +1145,14 @@ class FloatingSidebarService : Service() {
     val isBal = active != GamingProfile.PERFORMANCE
     b.balancedBtn.background =
       GradientDrawable().apply {
-        setColor((if (isBal) "#087BFF" else "#151E2B").toColorInt())
-        setStroke(1, (if (isBal) "#15D9FF" else "#1EFFFFFF").toColorInt())
+        setColor((if (isBal) "#1677FF" else "#172232").toColorInt())
+        setStroke(1, (if (isBal) "#22D3EE" else "#27364A").toColorInt())
         cornerRadius = dp(12).toFloat()
       }
     b.performanceBtn.background =
       GradientDrawable().apply {
-        setColor((if (!isBal) "#087BFF" else "#151E2B").toColorInt())
-        setStroke(1, (if (!isBal) "#15D9FF" else "#1EFFFFFF").toColorInt())
+        setColor((if (!isBal) "#1677FF" else "#172232").toColorInt())
+        setStroke(1, (if (!isBal) "#22D3EE" else "#27364A").toColorInt())
         cornerRadius = dp(12).toFloat()
       }
   }
@@ -903,9 +1170,11 @@ class FloatingSidebarService : Service() {
           games = games,
           tweaksManager = tweaksManager,
           isIndo = isIndo,
+          activeGamePkg = launchedGamePkg ?: lastForegroundPkg,
           onLaunchGame = { game ->
             launchedGamePkg = game.packageName
-            monitorSinceMs = System.currentTimeMillis()
+            activeGameLaunchedAtMs = System.currentTimeMillis()
+            monitorSinceMs = activeGameLaunchedAtMs
             collapseControlCenter()
             tweaksManager.launchApp(game.packageName)
           },
@@ -915,11 +1184,26 @@ class FloatingSidebarService : Service() {
     }
   }
 
-  private fun collapseControlCenter(immediate: Boolean = false) {
+  private fun collapseControlCenter(
+    immediate: Boolean = false,
+    keepHandleHidden: Boolean = false,
+  ) {
+    val shouldShowHandle = !keepHandleHidden && isRunning && isHudVisible && !suppressHandleVisibilityForScreenshot
     if (!isExpanded) {
-      if (isRunning && !suppressHandleVisibilityForScreenshot) {
+      if (immediate) {
+        panelBackdrop?.let {
+          it.animate().cancel()
+          safeRemoveView(it)
+        }
+        panelBindings?.rootAssembly?.animate()?.cancel()
+        panelBackdrop = null
+        panelBindings = null
+      }
+      if (shouldShowHandle) {
         handleView?.visibility = View.VISIBLE
         scheduleAutoHide()
+      } else if (keepHandleHidden) {
+        handleView?.visibility = View.GONE
       }
       return
     }
@@ -941,7 +1225,7 @@ class FloatingSidebarService : Service() {
           safeRemoveView(backdrop)
           panelBackdrop = null
           panelBindings = null
-          if (isRunning && !suppressHandleVisibilityForScreenshot) {
+          if (!keepHandleHidden && isRunning && isHudVisible && !suppressHandleVisibilityForScreenshot) {
             handleView?.visibility = View.VISIBLE
             scheduleAutoHide()
           }
@@ -953,9 +1237,11 @@ class FloatingSidebarService : Service() {
       backdrop?.let { safeRemoveView(it) }
       panelBackdrop = null
       panelBindings = null
-      if (isRunning && !suppressHandleVisibilityForScreenshot) {
+      if (shouldShowHandle) {
         handleView?.visibility = View.VISIBLE
         scheduleAutoHide()
+      } else if (keepHandleHidden) {
+        handleView?.visibility = View.GONE
       }
     }
   }
@@ -1033,7 +1319,7 @@ class FloatingSidebarService : Service() {
       screenshotRestoreJob?.cancel()
       handleView?.animate()?.cancel()
       handleView?.visibility = View.INVISIBLE
-      collapseControlCenter(immediate = true)
+      collapseControlCenter(immediate = true, keepHandleHidden = true)
       ScreenRecorderStateHolder.clearMessages()
 
       val baselineUri = ScreenRecorderStateHolder.state.value.lastCapturedScreenshot?.uriString
@@ -1044,7 +1330,7 @@ class FloatingSidebarService : Service() {
         restoreHandleRunnable?.let { handler.removeCallbacks(it) }
         screenshotRestoreJob?.cancel()
         suppressHandleVisibilityForScreenshot = false
-        if (isRunning && !isExpanded) {
+        if (isRunning && isHudVisible && !isExpanded) {
           handleView?.visibility = View.VISIBLE
           scheduleAutoHide()
         }

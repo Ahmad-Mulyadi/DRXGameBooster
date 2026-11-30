@@ -278,6 +278,8 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   @Volatile private var lastTimelineFpsDropAtMs: Long = 0L
   @Volatile private var wasRecordingActive: Boolean = false
   @Volatile private var lastAutoAppliedForegroundPkg: String? = null
+  @Volatile private var lastDetectedForegroundPkg: String? = null
+  @Volatile private var lastDirectGameHudTriggerPkg: String? = null
   private val dismissedSessionGuardTypes = mutableSetOf<SessionGuardAlertType>()
   @Volatile private var sessionGuardBreakSnoozeUntilMs: Long = 0L
   @Volatile private var lastEvaluatedGuardSessionId: String? = null
@@ -625,14 +627,39 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
             nowMs = nowMs,
           )
 
-          // Foreground game automation trigger when Usage Access is granted
+          // Foreground game detection for profile automation + Auto Game HUD control
           if (tweaksManager.hasUsageStatsPermission()) {
-            val fgPkg = tweaksManager.detectRecentForegroundPackage(lookbackMs = 5_000L)
-            if (!fgPkg.isNullOrBlank() && fgPkg != appContext.packageName && fgPkg != lastAutoAppliedForegroundPkg) {
-              val autoProfile = repository.getGameProfileAutomation(fgPkg)
-              if (autoProfile != null && autoProfile.enabled && autoProfile.autoApplyOnForeground) {
-                lastAutoAppliedForegroundPkg = fgPkg
-                applyGameProfileAutomation(autoProfile, activity = null)
+            val fgPkg =
+              tweaksManager.detectCurrentForegroundPackage(
+                lookbackMs = 3_600_000L,
+                previousForegroundPkg = lastDetectedForegroundPkg,
+              )
+            if (!fgPkg.isNullOrBlank()) {
+              lastDetectedForegroundPkg = fgPkg
+              if (fgPkg != appContext.packageName) {
+                if (fgPkg != lastAutoAppliedForegroundPkg) {
+                  val autoProfile = repository.getGameProfileAutomation(fgPkg)
+                  if (autoProfile != null && autoProfile.enabled && autoProfile.autoApplyOnForeground) {
+                    lastAutoAppliedForegroundPkg = fgPkg
+                    applyGameProfileAutomation(autoProfile, activity = null)
+                  }
+                }
+                val currentPrefsSnapshot = userPrefs.value
+                val trackedPkgs = games.value.map { it.packageName }.toSet()
+                val isGameInFg = tweaksManager.isGamePackage(fgPkg, trackedPkgs)
+                if (
+                  isGameInFg &&
+                  currentPrefsSnapshot.floatingSidebarEnabled &&
+                  currentPrefsSnapshot.floatingAutoGameControlEnabled &&
+                  tweaksManager.canDrawOverlays()
+                ) {
+                  if (!FloatingSidebarService.isRunning || lastDirectGameHudTriggerPkg != fgPkg) {
+                    lastDirectGameHudTriggerPkg = fgPkg
+                    notifyGameForeground(fgPkg)
+                  }
+                } else if (!isGameInFg) {
+                  lastDirectGameHudTriggerPkg = null
+                }
               }
             }
           }
@@ -1267,6 +1294,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
             appContext.startService(intent)
           }
         } else {
+          if (FloatingSidebarService.isRunning) {
+            runCatching { appContext.startService(intent) }
+          }
           appContext.stopService(intent)
         }
       } catch (_: Throwable) {
@@ -1318,6 +1348,13 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun setFloatingAutoGameControl(enabled: Boolean) {
+    viewModelScope.launch {
+      prefs.setFloatingAutoGameControl(enabled)
+      notifyFloatingStyleChanged()
+    }
+  }
+
   fun shouldTrackFloatingReturnToApp(): Boolean {
     return userPrefs.value.floatingAutoCloseOnExit &&
       (FloatingSidebarService.isRunning || _activeSession.value != null)
@@ -1328,6 +1365,45 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       (FloatingSidebarService.isRunning || userPrefs.value.floatingSidebarEnabled)
     ) {
       setFloatingSidebar(false)
+    }
+  }
+
+  fun onHostAppResumed() {
+    val cur = userPrefs.value
+    if (cur.floatingAutoGameControlEnabled && FloatingSidebarService.isRunning) {
+      val intent =
+        Intent(appContext, FloatingSidebarService::class.java).apply {
+          action = FloatingSidebarService.ACTION_HIDE_HUD
+        }
+      runCatching { appContext.startService(intent) }
+    }
+  }
+
+  fun onHostAppBackgrounded() {
+    val cur = userPrefs.value
+    if (cur.floatingSidebarEnabled && FloatingSidebarService.isRunning) {
+      val intent =
+        Intent(appContext, FloatingSidebarService::class.java).apply {
+          action = FloatingSidebarService.ACTION_HOST_BACKGROUND
+        }
+      runCatching { appContext.startService(intent) }
+    }
+  }
+
+  private fun notifyGameForeground(packageName: String) {
+    val intent =
+      Intent(appContext, FloatingSidebarService::class.java).apply {
+        action = FloatingSidebarService.ACTION_GAME_FOREGROUND
+        putExtra(FloatingSidebarService.EXTRA_LAUNCHED_GAME_PKG, packageName)
+      }
+    runCatching {
+      if (FloatingSidebarService.isRunning) {
+        appContext.startService(intent)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        appContext.startForegroundService(intent)
+      } else {
+        appContext.startService(intent)
+      }
     }
   }
 
@@ -1843,14 +1919,19 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
         is SocialStatsState.Loaded -> {
           val liveYt = fetched.youtubeSubscribers.displayMetric?.takeIf { it.isNotBlank() }
           val liveTt = fetched.tiktokFollowers.displayMetric?.takeIf { it.isNotBlank() }
+          val liveSupTt = fetched.supporterProfile.displayMetric?.takeIf { it.isNotBlank() }
           val cachedYt = currentPrefs?.cachedYtMetric?.takeIf { it.isNotBlank() }
           val cachedTt = currentPrefs?.cachedTtMetric?.takeIf { it.isNotBlank() }
+          val cachedSupTt = currentPrefs?.cachedSupporterTtMetric?.takeIf { it.isNotBlank() }
 
-          if (liveYt != null || liveTt != null) {
+          if (liveYt != null || liveTt != null || liveSupTt != null) {
             prefs.saveSocialMetricsCache(
               ytMetric = liveYt ?: cachedYt.orEmpty(),
               ttMetric = liveTt ?: cachedTt.orEmpty(),
               timestampMs = fetched.lastUpdatedMs,
+              supporterTtMetric = liveSupTt ?: cachedSupTt.orEmpty(),
+              ytViewCount = fetched.youtubeSubscribers.viewCountText.orEmpty(),
+              ytVideoCount = fetched.youtubeSubscribers.videoCountText.orEmpty(),
             )
           }
 
@@ -1861,6 +1942,8 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                 isCachedFallback = true,
                 sourceBadge = "CACHED",
                 note = "Showing last cached YouTube metric",
+                viewCountText = currentPrefs.cachedYtViewCount.takeIf { it.isNotBlank() },
+                videoCountText = currentPrefs.cachedYtVideoCount.takeIf { it.isNotBlank() },
               )
             } else {
               fetched.youtubeSubscribers
@@ -1876,17 +1959,30 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
             } else {
               fetched.tiktokFollowers
             }
+          val finalSup =
+            if (liveSupTt == null && cachedSupTt != null) {
+              fetched.supporterProfile.copy(
+                displayMetric = cachedSupTt,
+                isCachedFallback = true,
+                sourceBadge = "CACHED",
+                note = "Showing last cached TikTok follower count",
+              )
+            } else {
+              fetched.supporterProfile
+            }
           _socialStats.value =
             fetched.copy(
               youtubeSubscribers = finalYt,
               tiktokFollowers = finalTt,
-              isUsingCache = finalYt.isCachedFallback || finalTt.isCachedFallback,
+              supporterProfile = finalSup,
+              isUsingCache = finalYt.isCachedFallback || finalTt.isCachedFallback || finalSup.isCachedFallback,
             )
         }
         is SocialStatsState.Error -> {
           val cachedYt = currentPrefs?.cachedYtMetric?.takeIf { it.isNotBlank() }
           val cachedTt = currentPrefs?.cachedTtMetric?.takeIf { it.isNotBlank() }
-          if (cachedYt != null || cachedTt != null) {
+          val cachedSupTt = currentPrefs?.cachedSupporterTtMetric?.takeIf { it.isNotBlank() }
+          if (cachedYt != null || cachedTt != null || cachedSupTt != null) {
             val cachedTs = currentPrefs.cachedSocialTimestampMs.takeIf { it > 0L }
               ?: (fetched.lastUpdatedMs ?: System.currentTimeMillis())
             _socialStats.value =
@@ -1900,6 +1996,8 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                     note = if (cachedYt != null) "Cached (offline fallback)" else "Data unavailable offline",
                     isCachedFallback = cachedYt != null,
                     sourceBadge = if (cachedYt != null) "CACHED" else "UNAVAILABLE",
+                    viewCountText = currentPrefs.cachedYtViewCount.takeIf { it.isNotBlank() },
+                    videoCountText = currentPrefs.cachedYtVideoCount.takeIf { it.isNotBlank() },
                   ),
                 tiktokFollowers =
                   SocialPlatformStatus(
@@ -1907,19 +2005,19 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                     displayMetric = cachedTt,
                     isReachable = false,
                     profileDisplayName = SocialLinks.TIKTOK_USERNAME,
-                    note = if (cachedTt != null) "Cached (offline fallback)" else "Official TikTok API access unavailable",
+                    note = if (cachedTt != null) "Cached (offline fallback)" else "API Access Required",
                     isCachedFallback = cachedTt != null,
-                    sourceBadge = if (cachedTt != null) "CACHED" else "UNAVAILABLE",
+                    sourceBadge = if (cachedTt != null) "CACHED" else "API ACCESS",
                   ),
                 supporterProfile =
                   SocialPlatformStatus(
                     platformKey = "supporter",
-                    displayMetric = null,
+                    displayMetric = cachedSupTt,
                     isReachable = false,
                     profileDisplayName = SocialLinks.SUPPORTER_NAME,
-                    note = "Official DRX Supporter",
-                    isCachedFallback = false,
-                    sourceBadge = "VERIFIED",
+                    note = if (cachedSupTt != null) "Cached (offline fallback)" else "API Access Required",
+                    isCachedFallback = cachedSupTt != null,
+                    sourceBadge = if (cachedSupTt != null) "CACHED" else "API ACCESS",
                   ),
                 lastUpdatedMs = cachedTs,
                 isUsingCache = true,

@@ -658,6 +658,18 @@ fun FloatingSidebarScreen(
         )
         DrxHairlineDivider()
         SettingToggleRow(
+          label =
+            if (isIndo) "Auto Game Control (Tampil di Game Saja)"
+            else "Auto Game Control (Show in Games Only)",
+          description =
+            if (isIndo) "Tampilkan Floating HUD otomatis saat game berjalan & sembunyikan di launcher/aplikasi lain"
+            else "Automatically show Floating HUD during gameplay and hide in launcher or non-game apps",
+          checked = prefs.floatingAutoGameControlEnabled,
+          onCheckedChange = { viewModel.setFloatingAutoGameControl(it) },
+          switchModifier = Modifier.testTag("floating_auto_game_control_switch"),
+        )
+        DrxHairlineDivider()
+        SettingToggleRow(
           label = strings.autoCloseFloatingOnExitLabel,
           description = strings.autoCloseFloatingOnExitDesc,
           checked = prefs.floatingAutoCloseOnExit,

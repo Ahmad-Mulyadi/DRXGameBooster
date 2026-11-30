@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.withTranslation
 import com.example.R
 import kotlinx.coroutines.delay
 
@@ -143,11 +144,10 @@ private fun DrxLegacyMovieLogo(
         movie.setTime(elapsedMs.toInt())
         drawIntoCanvas { canvas ->
           val native: AndroidCanvas = canvas.nativeCanvas
-          native.save()
-          native.translate(dx, dy)
-          native.scale(scale, scale)
-          movie.draw(native, 0f, 0f)
-          native.restore()
+          native.withTranslation(dx, dy) {
+            scale(scale, scale)
+            movie.draw(this, 0f, 0f)
+          }
         }
       }
     }

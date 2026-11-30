@@ -1,5 +1,6 @@
 package com.example.system
 
+import android.os.Build
 import android.os.PowerManager
 import com.example.data.db.CrashReportEntity
 import com.example.data.db.StabilityWarningEntity
@@ -33,11 +34,15 @@ object StabilityWatchEngine {
     val warnings = mutableListOf<StabilityWarningItem>()
 
     // 1. Thermal Pressure Check (OS ThermalStatus + Battery Temp Sensor)
+    val thermalSevereOrHigher =
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalCode >= PowerManager.THERMAL_STATUS_SEVERE
+    val thermalModerateOrHigher =
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalCode >= PowerManager.THERMAL_STATUS_MODERATE
     val isThermalCritical =
-      thermalCode >= PowerManager.THERMAL_STATUS_SEVERE || tempC >= (thermalWarningC + 4.5f)
+      thermalSevereOrHigher || tempC >= (thermalWarningC + 4.5f)
     val isThermalWarning =
       !isThermalCritical &&
-        (thermalCode >= PowerManager.THERMAL_STATUS_MODERATE || tempC >= thermalWarningC)
+        (thermalModerateOrHigher || tempC >= thermalWarningC)
 
     if (isThermalCritical || isThermalWarning) {
       val sev = if (isThermalCritical) StabilitySeverity.CRITICAL else StabilitySeverity.WARNING
@@ -280,14 +285,18 @@ object StabilityWatchEngine {
   }
 
   private fun thermalStatusLabel(code: Int, isIndo: Boolean): String =
-    when (code) {
-      PowerManager.THERMAL_STATUS_NONE -> if (isIndo) "Normal" else "None"
-      PowerManager.THERMAL_STATUS_LIGHT -> if (isIndo) "Hangat Ringan" else "Light"
-      PowerManager.THERMAL_STATUS_MODERATE -> if (isIndo) "Sedang" else "Moderate"
-      PowerManager.THERMAL_STATUS_SEVERE -> if (isIndo) "Berat" else "Severe"
-      PowerManager.THERMAL_STATUS_CRITICAL -> if (isIndo) "Kritis" else "Critical"
-      PowerManager.THERMAL_STATUS_EMERGENCY,
-      PowerManager.THERMAL_STATUS_SHUTDOWN -> if (isIndo) "Darurat" else "Emergency"
-      else -> if (isIndo) "Normal" else "Normal"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      when (code) {
+        PowerManager.THERMAL_STATUS_NONE -> if (isIndo) "Normal" else "None"
+        PowerManager.THERMAL_STATUS_LIGHT -> if (isIndo) "Hangat Ringan" else "Light"
+        PowerManager.THERMAL_STATUS_MODERATE -> if (isIndo) "Sedang" else "Moderate"
+        PowerManager.THERMAL_STATUS_SEVERE -> if (isIndo) "Berat" else "Severe"
+        PowerManager.THERMAL_STATUS_CRITICAL -> if (isIndo) "Kritis" else "Critical"
+        PowerManager.THERMAL_STATUS_EMERGENCY,
+        PowerManager.THERMAL_STATUS_SHUTDOWN -> if (isIndo) "Darurat" else "Emergency"
+        else -> if (isIndo) "Normal" else "Normal"
+      }
+    } else {
+      if (isIndo) "Normal" else "Normal"
     }
 }

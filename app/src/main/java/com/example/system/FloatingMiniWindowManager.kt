@@ -194,7 +194,7 @@ class FloatingMiniWindowManager(
     header.addView(modeBtn)
 
     header.addView(
-      hudBadgeBtn("◐", "#101722", "#929EAF") {
+      hudBadgeBtn("A", "#101722", "#8492A6") {
         wakeHud()
         hudAlpha =
           when {
@@ -208,7 +208,7 @@ class FloatingMiniWindowManager(
     )
 
     header.addView(
-      hudBadgeBtn("✕", "#101722", "#FF5C70") {
+      hudBadgeBtn("X", "#101722", "#FF5C70") {
         dismissLiveHud(notifyCallback = true)
       }
     )
@@ -420,15 +420,15 @@ class FloatingMiniWindowManager(
 
     val recBadge =
       when {
-        rec.isRecording && rec.isPaused -> " • ⏸ ${ScreenRecorderService.formatDuration(rec.elapsedSeconds)}"
-        rec.isRecording -> " • ● REC ${ScreenRecorderService.formatDuration(rec.elapsedSeconds)}"
-        timerOn -> " • ⏱ ${String.format(Locale.US, "%02d:%02d", timerSec / 60, timerSec % 60)}"
+        rec.isRecording && rec.isPaused -> " | PAUSE ${ScreenRecorderService.formatDuration(rec.elapsedSeconds)}"
+        rec.isRecording -> " | REC ${ScreenRecorderService.formatDuration(rec.elapsedSeconds)}"
+        timerOn -> " | TMR ${String.format(Locale.US, "%02d:%02d", timerSec / 60, timerSec % 60)}"
         else -> ""
       }
 
     val pauseBadge =
       if (!hudMonitoringActive && !rec.isRecording) {
-        if (hudIsIndo) " • JEDA" else " • PAUSED"
+        if (hudIsIndo) " | JEDA" else " | PAUSED"
       } else {
         ""
       }
@@ -441,7 +441,7 @@ class FloatingMiniWindowManager(
       if (!hudMonitoringActive) {
         String.format(
           Locale.US,
-          "%s • %.1f°C • RAM %d MB",
+          "%s | %.1f°C | RAM %d MB",
           if (hudIsIndo) "FPS DIJEDA" else "FPS PAUSED",
           tempC,
           freeMb,
@@ -449,7 +449,7 @@ class FloatingMiniWindowManager(
       } else {
         String.format(
           Locale.US,
-          "UI %d FPS • %.1f°C • RAM %d MB",
+          "UI %d FPS | %.1f°C | RAM %d MB",
           uiFps,
           tempC,
           freeMb,
@@ -458,11 +458,11 @@ class FloatingMiniWindowManager(
 
     hudHonestNote?.text =
       if (!hudMonitoringActive) {
-        if (hudIsIndo) "Pemantauan telemetri dijeda • Aktifkan lagi di Device Monitor"
-        else "Telemetry monitoring paused • Resume in Device Monitor"
+        if (hudIsIndo) "Pemantauan telemetri dijeda | Aktifkan lagi di Device Monitor"
+        else "Telemetry monitoring paused | Resume in Device Monitor"
       } else {
-        if (hudIsIndo) "Game FPS dibatasi OS • Menampilkan UI FPS & telemetri asli"
-        else "Game FPS unavailable on this device • Live UI FPS & telemetry"
+        if (hudIsIndo) "Game FPS dibatasi OS | Menampilkan UI FPS & telemetri asli"
+        else "Game FPS unavailable on this device | Live UI FPS & telemetry"
       }
 
     if (hudDisplayMode == HudDisplayMode.STANDARD) {
@@ -471,21 +471,25 @@ class FloatingMiniWindowManager(
           ?: snap.cpuInfo.currentFreqMhz?.let { "${it}MHz" }
           ?: (if (hudIsIndo) "Dibatasi OS" else "OS Restricted")
       hudSecondaryLine?.text =
-        "CPU: $cpuLabel • Bat ${snap.batteryInfo.levelPercent}% • ${snap.networkSnapshot.transportType} • ${refreshHz}Hz\n" +
-          "RAM Used: $usedPct% ($freeMb/$totalMb MB) • Sto Free: $cachedStorageFreeText"
+        "CPU: $cpuLabel | Bat ${snap.batteryInfo.levelPercent}% | ${snap.networkSnapshot.transportType} | ${refreshHz}Hz\n" +
+          "RAM Used: $usedPct% ($freeMb/$totalMb MB) | Sto Free: $cachedStorageFreeText"
     } else if (hudDisplayMode == HudDisplayMode.FULL) {
       val cpuFreq = snap.cpuInfo.currentFreqMhz?.let { "${it}MHz" } ?: "${snap.cpuInfo.cores} Cores"
       val cpuPct =
         snap.cpuInfo.usagePercent?.let { "${it.safeRoundToInt()}%" }
           ?: (if (hudIsIndo) "Dibatasi OS" else "OS Restricted")
       val thermalLabel =
-        when (snap.thermalStatusCode) {
-          PowerManager.THERMAL_STATUS_NONE -> "None"
-          PowerManager.THERMAL_STATUS_LIGHT -> "Light"
-          PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
-          PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
-          PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
-          else -> "Normal"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          when (snap.thermalStatusCode) {
+            PowerManager.THERMAL_STATUS_NONE -> "None"
+            PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+            PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+            PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+            PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+            else -> "Normal"
+          }
+        } else {
+          "Normal"
         }
       val link =
         if (!snap.networkSnapshot.isConnected) {
@@ -613,7 +617,7 @@ class FloatingMiniWindowManager(
 
     header.addView(titleView)
     header.addView(
-      headerIconBtn("◐") {
+      headerIconBtn("A") {
         currentAlpha =
           when {
             currentAlpha > 0.85f -> 0.72f
@@ -625,13 +629,13 @@ class FloatingMiniWindowManager(
       }
     )
     header.addView(
-      headerIconBtn("–") {
+      headerIconBtn("-") {
         isMinimized = !isMinimized
         bodyContainer?.visibility = if (isMinimized) View.GONE else View.VISIBLE
       }
     )
     header.addView(
-      headerIconBtn("□") {
+      headerIconBtn("[ ]") {
         isMaximized = !isMaximized
         val targetW = if (isMaximized) 340 else 270
         widthDp = targetW
@@ -641,7 +645,7 @@ class FloatingMiniWindowManager(
       }
     )
     header.addView(
-      headerIconBtn("✕", "#FF5C70") {
+      headerIconBtn("X", "#FF5C70") {
         dismiss()
       }
     )
@@ -1134,6 +1138,25 @@ class FloatingMiniWindowManager(
       }
     } catch (_: Throwable) {
     }
+  }
+
+  fun setHudOverlayVisible(visible: Boolean) {
+    val v = if (visible) View.VISIBLE else View.GONE
+    hudContainer?.let { view ->
+      if (view.visibility != v) {
+        view.visibility = v
+      }
+    }
+  }
+
+  fun setAllWindowsVisible(visible: Boolean) {
+    val v = if (visible) View.VISIBLE else View.GONE
+    container?.let { view ->
+      if (view.visibility != v) {
+        view.visibility = v
+      }
+    }
+    setHudOverlayVisible(visible)
   }
 
   fun dismiss() {

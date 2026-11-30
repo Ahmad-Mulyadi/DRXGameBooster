@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import com.example.data.model.MediaGalleryItem
 import com.example.data.model.ScreenshotFormat
 import java.text.SimpleDateFormat
@@ -51,7 +52,7 @@ object ScreenshotEngine {
       val y = ((h * r) / (rows + 1)).coerceIn(0, h - 1)
       for (c in 1..cols) {
         val x = ((w * c) / (cols + 1)).coerceIn(0, w - 1)
-        val px = bitmap.getPixel(x, y)
+        val px = bitmap[x, y]
         val alpha = Color.alpha(px)
         if (alpha > 8) {
           opaqueSamples++

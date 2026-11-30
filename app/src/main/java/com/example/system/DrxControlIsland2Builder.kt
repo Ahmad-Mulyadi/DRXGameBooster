@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.PowerManager
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -31,11 +32,14 @@ import com.example.ui.screens.ToolRoutes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
 enum class Island2Tab {
+  PERFORMANCE,
   GAMING_TOOLS,
   GAMES,
+  SYSTEM_MONITOR,
+  CUSTOMIZATION,
+  SETTINGS,
 }
 
 data class ControlIsland2Callbacks(
@@ -54,6 +58,14 @@ data class ControlIsland2Callbacks(
   val onToggleLiveHud: () -> Unit,
   val onToggleTimer: () -> Unit,
   val onResetTimer: () -> Unit,
+  val onOpenTimerMiniWindow: () -> Unit = {},
+  val onAdjustOpacity: (Float) -> Unit = {},
+  val onAdjustScale: (Float) -> Unit = {},
+  val onToggleEdgeSide: (Int) -> Unit = {},
+  val onToggleAutoHide: (Boolean) -> Unit = {},
+  val onStopHudService: () -> Unit = {},
+  val onOpenOverlayPermissionSettings: () -> Unit = {},
+  val onOpenBatteryOptimizationSettings: () -> Unit = {},
 )
 
 class ControlIsland2Bindings(
@@ -61,11 +73,18 @@ class ControlIsland2Bindings(
   val mainCard: LinearLayout,
   val dockContainer: LinearLayout,
   val clockView: TextView,
+  val statusDot: View,
   val statusPill: TextView,
   val toolsTabBtn: TextView,
   val gamesTabBtn: TextView,
+  val railButtons: Map<Island2Tab, RailButtonRefs>,
+  val pages: Map<Island2Tab, ScrollView>,
+  val performancePage: ScrollView,
   val toolsPage: ScrollView,
   val gamesPage: ScrollView,
+  val monitorPage: ScrollView,
+  val customizationPage: ScrollView,
+  val settingsPage: ScrollView,
   val gamesListContainer: LinearLayout,
   val fpsGauge: DrxCircularFpsGaugeView,
   val cpuBar: MetricBarRefs,
@@ -82,30 +101,47 @@ class ControlIsland2Bindings(
   val timerReadoutView: TextView,
   val timerToggleBtn: TextView,
   val feedbackLine: TextView,
+  val monitorSummaryText: TextView,
+  val monitorThermalBadge: TextView,
+  val monitorDetailText: TextView,
+  val opacityReadoutText: TextView,
+  val scaleCompactBtn: TextView,
+  val scaleNormalBtn: TextView,
+  val scaleLargeBtn: TextView,
+  val edgeLeftBtn: TextView,
+  val edgeRightBtn: TextView,
+  val autoHideToggleBtn: TextView,
 ) {
   data class MetricBarRefs(
     val valueText: TextView,
     val progressBar: ProgressBar,
+    val statusBadge: TextView,
+  )
+
+  data class RailButtonRefs(
+    val container: LinearLayout,
+    val indicator: View,
+    val icon: ImageView,
+    val label: TextView,
   )
 }
 
 @SuppressLint("SetTextI18n")
 object DrxControlIsland2Builder {
 
-  private const val BG_PANEL = "#F2090D15"
-  private const val BG_DOCK = "#E8070A11"
-  private const val BG_CARD = "#101722"
-  private const val BG_TILE = "#151E2B"
-  private const val STROKE_CYAN = "#4415D9FF"
-  private const val STROKE_GLASS = "#1EFFFFFF"
-  private const val COLOR_BLUE = "#087BFF"
-  private const val COLOR_CYAN = "#15D9FF"
+  private const val BG_ROOT = "#F2080C14"
+  private const val BG_DOCK = "#EB080C14"
+  private const val BG_PANEL = "#111824"
+  private const val BG_SECONDARY = "#172232"
+  private const val BORDER_DEFAULT = "#27364A"
+  private const val COLOR_BLUE = "#1677FF"
+  private const val COLOR_CYAN = "#22D3EE"
+  private const val COLOR_SILVER = "#DCE4EF"
+  private const val TEXT_PRIMARY = "#F4F7FC"
+  private const val TEXT_MUTED = "#8492A6"
   private const val COLOR_GREEN = "#39D98A"
-  private const val COLOR_RED = "#FF5C70"
   private const val COLOR_AMBER = "#FFB020"
-  private const val TEXT_PRIMARY = "#F5F8FF"
-  private const val TEXT_SILVER = "#B8C4D6"
-  private const val TEXT_MUTED = "#8FA0B8"
+  private const val COLOR_RED = "#FF5C70"
 
   fun build(
     context: Context,
@@ -128,15 +164,15 @@ object DrxControlIsland2Builder {
 
     val dockWidth = dp(context, 48)
     val gapWidth = dp(context, 8)
-    val maxAvailableForPanel = (screenW - dockWidth - gapWidth - dp(context, 24)).coerceAtLeast(dp(context, 220))
+    val maxAvailableForPanel = (screenW - dockWidth - gapWidth - dp(context, 20)).coerceAtLeast(dp(context, 240))
     val desiredPanelW =
       dp(
         context,
-        ((if (isLandscape) 420 else 318) * safeScale).safeRoundToInt(318).coerceIn(248, 460),
+        ((if (isLandscape) 456 else 334) * safeScale).safeRoundToInt(334).coerceIn(256, 510),
       )
     val panelWidth = desiredPanelW.coerceAtMost(maxAvailableForPanel)
     val panelMaxHeight =
-      (screenH * (if (isLandscape) 0.86f else 0.78f)).safeRoundToInt(520).coerceAtLeast(dp(context, 260))
+      (screenH * (if (isLandscape) 0.88f else 0.78f)).safeRoundToInt(540).coerceAtLeast(dp(context, 270))
 
     val rootAssembly =
       LinearLayout(context).apply {
@@ -144,7 +180,7 @@ object DrxControlIsland2Builder {
         gravity = Gravity.CENTER_VERTICAL
       }
 
-    // 1. Left Vertical Translucent Launcher Dock
+    // 1. Left Quick App Sidebar Dock (8 items)
     val dockShell =
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -152,7 +188,7 @@ object DrxControlIsland2Builder {
         background =
           GradientDrawable().apply {
             setColor(BG_DOCK.toColorInt())
-            setStroke(dp(context, 1), STROKE_CYAN.toColorInt())
+            setStroke(dp(context, 1), BORDER_DEFAULT.toColorInt())
             cornerRadius = dp(context, 22).toFloat()
           }
         alpha = prefs.floatingAlpha.coerceIn(0.55f, 1.0f)
@@ -182,8 +218,7 @@ object DrxControlIsland2Builder {
 
     val dockEntries = resolveDockEntries(shortcuts)
     dockEntries.forEach { entry ->
-      val iconDrawable =
-        entry.shortcut?.packageName?.let { tweaksManager.loadAppIconDrawable(it) }
+      val iconDrawable = entry.shortcut?.packageName?.let { tweaksManager.loadAppIconDrawable(it) }
       dockItemsCol.addView(
         createDockItemButton(
           context = context,
@@ -206,24 +241,23 @@ object DrxControlIsland2Builder {
     dockScroll.addView(dockItemsCol)
     dockShell.addView(dockScroll)
 
-    // 2. Main Translucent Glass Panel (DRX Control Island 2.0)
+    // 2. Main Control Center Panel
     val mainCard =
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         background =
           GradientDrawable().apply {
-            setColor(BG_PANEL.toColorInt())
-            setStroke(dp(context, 1), STROKE_CYAN.toColorInt())
-            cornerRadius = dp(context, 26).toFloat()
+            setColor(BG_ROOT.toColorInt())
+            setStroke(dp(context, 1), BORDER_DEFAULT.toColorInt())
+            cornerRadius = dp(context, 24).toFloat()
           }
         alpha = prefs.floatingAlpha.coerceIn(0.55f, 1.0f)
-        setPadding(dp(context, 12), dp(context, 11), dp(context, 12), dp(context, 11))
+        setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
         layoutParams = LinearLayout.LayoutParams(panelWidth, panelMaxHeight)
         isClickable = true
         setOnClickListener {}
       }
 
-    // Swipe-out gesture on main panel collapses ONLY (never stops service)
     var downX = 0f
     @Suppress("ClickableViewAccessibility")
     mainCard.setOnTouchListener { _, ev ->
@@ -245,7 +279,7 @@ object DrxControlIsland2Builder {
       }
     }
 
-    // Header Row: DRX Logo + Title + Clock/Status + Minimize + Close + Settings
+    // Header: DRX Logo + Title + Subtitle + Clock + Status Dot + Vector Actions
     val headerRow =
       LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -258,14 +292,15 @@ object DrxControlIsland2Builder {
         contentDescription = "DRX Logo"
         background =
           GradientDrawable().apply {
-            setColor("#050609".toColorInt())
-            setStroke(1, "#44087BFF".toColorInt())
+            setColor("#080C14".toColorInt())
+            setStroke(1, COLOR_BLUE.toColorInt())
             cornerRadius = dp(context, 10).toFloat()
           }
         setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 4))
-        layoutParams = LinearLayout.LayoutParams(dp(context, 30), dp(context, 30)).apply {
-          marginEnd = dp(context, 8)
-        }
+        layoutParams =
+          LinearLayout.LayoutParams(dp(context, 32), dp(context, 32)).apply {
+            marginEnd = dp(context, 8)
+          }
       }
     val titleCol =
       LinearLayout(context).apply {
@@ -274,121 +309,199 @@ object DrxControlIsland2Builder {
       }
     val titleTxt =
       TextView(context).apply {
-        text = "DRX GAME TURBO PRO"
+        text = "DRX GAME SPACE"
         setTextColor(TEXT_PRIMARY.toColorInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         typeface = DrxOverlayFonts.manropeBold(context)
       }
+    val subtitleTxt =
+      TextView(context).apply {
+        text = "PERFORMANCE CONTROL CENTER"
+        setTextColor(COLOR_CYAN.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        typeface = DrxOverlayFonts.interBold(context)
+      }
     val metaRow =
       LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(context, 1), 0, 0)
       }
     val clockView =
       TextView(context).apply {
         text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        setTextColor(TEXT_SILVER.toColorInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        setTextColor(COLOR_SILVER.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
         fontFeatureSettings = "tnum"
         typeface = DrxOverlayFonts.interSemiBold(context)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-          marginEnd = dp(context, 6)
-        }
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply { marginEnd = dp(context, 6) }
+      }
+    val statusDot =
+      View(context).apply {
+        background =
+          GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(COLOR_CYAN.toColorInt())
+          }
+        layoutParams =
+          LinearLayout.LayoutParams(dp(context, 6), dp(context, 6)).apply {
+            marginEnd = dp(context, 4)
+          }
       }
     val statusPill =
       TextView(context).apply {
-        text = "● MONITORING"
+        text = "MONITORING"
         setTextColor(COLOR_CYAN.toColorInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         typeface = DrxOverlayFonts.interSemiBold(context)
       }
     metaRow.addView(clockView)
+    metaRow.addView(statusDot)
     metaRow.addView(statusPill)
     titleCol.addView(titleTxt)
+    titleCol.addView(subtitleTxt)
     titleCol.addView(metaRow)
 
     headerRow.addView(logo)
     headerRow.addView(titleCol)
-    headerRow.addView(createHeaderActionBtn(context, "–", TEXT_SILVER, "Minimize Panel", callbacks.onCollapseOnly))
-    headerRow.addView(createHeaderActionBtn(context, "⚙", TEXT_SILVER, "Overlay Settings", callbacks.onOpenSettings))
-    headerRow.addView(createHeaderActionBtn(context, "✕", COLOR_RED, "Close Panel", callbacks.onCollapseOnly))
+    headerRow.addView(
+      createHeaderVectorBtn(
+        context = context,
+        iconRes = R.drawable.ic_hud_minimize,
+        tintHex = COLOR_SILVER,
+        desc = "Minimize Panel",
+        onClick = callbacks.onCollapseOnly,
+      )
+    )
+    headerRow.addView(
+      createHeaderVectorBtn(
+        context = context,
+        iconRes = R.drawable.ic_rail_settings,
+        tintHex = COLOR_SILVER,
+        desc = "Overlay Settings",
+        onClick = callbacks.onOpenSettings,
+      )
+    )
+    headerRow.addView(
+      createHeaderVectorBtn(
+        context = context,
+        iconRes = R.drawable.ic_hud_close,
+        tintHex = COLOR_RED,
+        desc = "Close Panel",
+        onClick = callbacks.onStopHudService,
+      )
+    )
     mainCard.addView(headerRow)
 
-    // Tab Row: Gaming Tools | Games
-    val tabRow =
-      LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(context, 8), 0, dp(context, 8))
-      }
-    val toolsTabBtn =
-      createTabButton(
-        context = context,
-        label = if (isIndo) "Gaming Tools" else "Gaming Tools",
-        selected = activeTab == Island2Tab.GAMING_TOOLS,
-      ) {
-        callbacks.onSelectTab(Island2Tab.GAMING_TOOLS)
-      }
-    val gamesTabBtn =
-      createTabButton(
-        context = context,
-        label = if (isIndo) "Games" else "Games",
-        selected = activeTab == Island2Tab.GAMES,
-      ) {
-        callbacks.onSelectTab(Island2Tab.GAMES)
-      }
-    (gamesTabBtn.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
-    tabRow.addView(toolsTabBtn)
-    tabRow.addView(gamesTabBtn)
-    mainCard.addView(tabRow)
-
-    // Feedback status bar
     val feedbackLine =
       TextView(context).apply {
-        text = if (isIndo) "DRX Control Island 2.0 siap" else "DRX Control Island 2.0 ready"
+        text = if (isIndo) "DRX Game Space aktif" else "DRX Game Space ready"
         setTextColor(COLOR_CYAN.toColorInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         typeface = DrxOverlayFonts.interMedium(context)
-        setPadding(dp(context, 2), 0, dp(context, 2), dp(context, 6))
+        setPadding(dp(context, 2), dp(context, 5), dp(context, 2), dp(context, 6))
       }
     mainCard.addView(feedbackLine)
 
-    // Scrollable Pages Container
-    val pagesWrapper =
-      FrameLayout(context).apply {
+    // Body Split: 6-Item Left Vertical Vector Navigation Rail + Right Pages Frame
+    val bodySplit =
+      LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
       }
 
-    // PAGE 1: GAMING TOOLS
-    val toolsPage =
+    val railWidth = dp(context, if (isLandscape) 64 else 58)
+    val railScroll =
       ScrollView(context).apply {
-        visibility = if (activeTab == Island2Tab.GAMING_TOOLS) View.VISIBLE else View.GONE
+        isVerticalScrollBarEnabled = false
+        background =
+          GradientDrawable().apply {
+            setColor(BG_PANEL.toColorInt())
+            setStroke(1, BORDER_DEFAULT.toColorInt())
+            cornerRadius = dp(context, 16).toFloat()
+          }
+        setPadding(dp(context, 3), dp(context, 4), dp(context, 3), dp(context, 4))
+        layoutParams =
+          LinearLayout.LayoutParams(railWidth, LinearLayout.LayoutParams.MATCH_PARENT).apply {
+            marginEnd = dp(context, 8)
+          }
+      }
+    val railCol =
+      LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+      }
+
+    val railSpecs =
+      listOf(
+        Triple(Island2Tab.PERFORMANCE, "Perf", R.drawable.ic_rail_performance),
+        Triple(Island2Tab.GAMING_TOOLS, "Tools", R.drawable.ic_rail_tools),
+        Triple(Island2Tab.GAMES, "Apps", R.drawable.ic_rail_apps),
+        Triple(Island2Tab.SYSTEM_MONITOR, "Monitor", R.drawable.ic_rail_monitor),
+        Triple(Island2Tab.CUSTOMIZATION, "Custom", R.drawable.ic_rail_custom),
+        Triple(Island2Tab.SETTINGS, "Settings", R.drawable.ic_rail_settings),
+      )
+    val railButtons = LinkedHashMap<Island2Tab, ControlIsland2Bindings.RailButtonRefs>()
+    railSpecs.forEach { (tab, label, iconRes) ->
+      val refs =
+        createRailButton(
+          context = context,
+          label = label,
+          iconRes = iconRes,
+          selected = activeTab == tab,
+          onClick = { callbacks.onSelectTab(tab) },
+        )
+      railButtons[tab] = refs
+      railCol.addView(refs.container)
+    }
+    railScroll.addView(railCol)
+    bodySplit.addView(railScroll)
+
+    val pagesWrapper =
+      FrameLayout(context).apply {
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+      }
+
+    // PAGE 1: PERFORMANCE
+    val performancePage =
+      ScrollView(context).apply {
+        visibility = if (activeTab == Island2Tab.PERFORMANCE) View.VISIBLE else View.GONE
         isVerticalScrollBarEnabled = false
       }
-    val toolsCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val perfCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-    // Telemetry Card: Circular FPS Gauge (left) + 6 Metric Bars (right)
     val telemetryCard = createCardBox(context)
     val telemetrySplit =
       LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
+        orientation = if (isLandscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
       }
     val fpsGauge =
       DrxCircularFpsGaugeView(context).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(context, 88), dp(context, 88)).apply {
-          marginEnd = dp(context, 10)
-        }
+        layoutParams =
+          LinearLayout.LayoutParams(dp(context, 86), dp(context, 86)).apply {
+            if (isLandscape) marginEnd = dp(context, 10) else bottomMargin = dp(context, 6)
+            gravity = Gravity.CENTER_HORIZONTAL
+          }
       }
     val barsCol =
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        layoutParams =
+          if (isLandscape) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+          else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
       }
     val cpuBar = appendMetricBar(context, barsCol, "CPU", COLOR_CYAN)
     val gpuBar = appendMetricBar(context, barsCol, "GPU", TEXT_MUTED)
@@ -396,13 +509,11 @@ object DrxControlIsland2Builder {
     val batBar = appendMetricBar(context, barsCol, "BAT", COLOR_GREEN)
     val tempBar = appendMetricBar(context, barsCol, "TMP", COLOR_AMBER)
     val netBar = appendMetricBar(context, barsCol, "NET", COLOR_CYAN)
-
     telemetrySplit.addView(fpsGauge)
     telemetrySplit.addView(barsCol)
     telemetryCard.addView(telemetrySplit)
-    toolsCol.addView(telemetryCard)
+    perfCol.addView(telemetryCard)
 
-    // Mode Selector: Balanced vs Performance
     val modeCard = createCardBox(context)
     val modeRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     val balancedBtn =
@@ -425,90 +536,128 @@ object DrxControlIsland2Builder {
     modeRow.addView(balancedBtn)
     modeRow.addView(performanceBtn)
     modeCard.addView(modeRow)
-    toolsCol.addView(modeCard)
+    val quickBoostRow =
+      LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(context, 6), 0, 0)
+      }
+    quickBoostRow.addView(
+      createCompactActionBtn(
+        context,
+        if (isIndo) "Boost RAM Sekarang" else "Boost RAM Now",
+        COLOR_BLUE,
+        callbacks.onBoostMemory,
+      ).apply {
+        (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+      }
+    )
+    modeCard.addView(quickBoostRow)
+    perfCol.addView(modeCard)
+    performancePage.addView(perfCol)
 
-    // 9-Button Gaming Tools Grid (3x3)
+    // PAGE 2: GAMING TOOLS (10 Wired Tools + Session Timer Footer)
+    val toolsPage =
+      ScrollView(context).apply {
+        visibility = if (activeTab == Island2Tab.GAMING_TOOLS) View.VISIBLE else View.GONE
+        isVerticalScrollBarEnabled = false
+      }
+    val toolsCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
     val gridCard = createCardBox(context)
-    val row1 = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(context, 5)) }
-    val row2 = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(context, 5)) }
-    val row3 = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    gridCard.addView(
+      TextView(context).apply {
+        text = if (isIndo) "Alat Gaming Cepat" else "Gaming Tools"
+        setTextColor(COLOR_CYAN.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = DrxOverlayFonts.manropeSemiBold(context)
+        setPadding(0, 0, 0, dp(context, 6))
+      }
+    )
 
-    val shotBtn = createToolTile(context, if (isIndo) "Screenshot" else "Screenshot", false, prefs.animationsEnabled, callbacks.onScreenshot)
-    val recBtn = createToolTile(
+    val shotTile = createVectorToolTile(context, "Screenshot", R.drawable.ic_hud_screenshot, false, prefs.animationsEnabled, callbacks.onScreenshot)
+    val recTile = createVectorToolTile(
       context,
       if (isRecording) "Stop Rec" else "Screen Rec",
+      R.drawable.ic_hud_record,
       isRecording,
       prefs.animationsEnabled,
       callbacks.onScreenRecorder,
     )
-    val voiceBtn = createToolTile(
+    val voiceTile = createVectorToolTile(
       context,
       if (isVoicePreviewRunning) "Voice ON" else "Voice: ${voicePreset.name.take(5)}",
+      R.drawable.ic_hud_voice,
       isVoicePreviewRunning,
       prefs.animationsEnabled,
       callbacks.onVoiceChanger,
     )
-    (voiceBtn.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
-    row1.addView(shotBtn)
-    row1.addView(recBtn)
-    row1.addView(voiceBtn)
-
-    val boostBtn = createToolTile(context, "Boost RAM", false, prefs.animationsEnabled, callbacks.onBoostMemory)
-    val netBtn = createToolTile(context, "Net Test", false, prefs.animationsEnabled) {
+    val boostTile = createVectorToolTile(context, "Boost RAM", R.drawable.ic_hud_boost, false, prefs.animationsEnabled, callbacks.onBoostMemory)
+    val netTile = createVectorToolTile(context, "Net Test", R.drawable.ic_hud_network, false, prefs.animationsEnabled) {
       callbacks.onOpenRoute(ToolRoutes.NETWORK)
     }
-    val lagBtn = createToolTile(context, "Lag Check", false, prefs.animationsEnabled) {
+    val lagTile = createVectorToolTile(context, "Lag Check", R.drawable.ic_hud_lag, false, prefs.animationsEnabled) {
       callbacks.onOpenRoute(ToolRoutes.LAG_DETECTIVE)
     }
-    (lagBtn.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
-    row2.addView(boostBtn)
-    row2.addView(netBtn)
-    row2.addView(lagBtn)
-
-    val touchBtn = createToolTile(context, "Touch Test", false, prefs.animationsEnabled) {
+    val touchTile = createVectorToolTile(context, "Touch Test", R.drawable.ic_hud_touch, false, prefs.animationsEnabled) {
       callbacks.onOpenRoute(ToolRoutes.TOUCH_TEST)
     }
-    val notesBtn = createToolTile(context, "Notes", false, prefs.animationsEnabled, callbacks.onQuickNotes)
-    val moreBtn = createToolTile(context, "More Tools", false, prefs.animationsEnabled) {
+    val notesTile = createVectorToolTile(context, "Notes", R.drawable.ic_hud_notes, false, prefs.animationsEnabled, callbacks.onQuickNotes)
+    val timerTile = createVectorToolTile(context, "Mini Timer", R.drawable.ic_hud_timer, false, prefs.animationsEnabled, callbacks.onOpenTimerMiniWindow)
+    val moreTile = createVectorToolTile(context, "More Tools", R.drawable.ic_rail_tools, false, prefs.animationsEnabled) {
       callbacks.onOpenRoute(MainRoutes.TOOLS)
     }
-    (moreBtn.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
-    row3.addView(touchBtn)
-    row3.addView(notesBtn)
-    row3.addView(moreBtn)
 
-    gridCard.addView(row1)
-    gridCard.addView(row2)
-    gridCard.addView(row3)
+    val toolPairs =
+      listOf(
+        shotTile to recTile,
+        voiceTile to boostTile,
+        netTile to lagTile,
+        touchTile to notesTile,
+        timerTile to moreTile,
+      )
+    toolPairs.forEachIndexed { idx, (left, right) ->
+      val row =
+        LinearLayout(context).apply {
+          orientation = LinearLayout.HORIZONTAL
+          if (idx < toolPairs.lastIndex) setPadding(0, 0, 0, dp(context, 5))
+        }
+      (right.first.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+      row.addView(left.first)
+      row.addView(right.first)
+      gridCard.addView(row)
+    }
     toolsCol.addView(gridCard)
 
-    // Session Timer & Live HUD Capsule Strip
     val footerCard = createCardBox(context)
     val footerRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     val timerReadoutView =
       TextView(context).apply {
         text = "00:00"
         setTextColor(TEXT_PRIMARY.toColorInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         fontFeatureSettings = "tnum"
         typeface = DrxOverlayFonts.manropeBold(context)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-          marginEnd = dp(context, 8)
-        }
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply { marginEnd = dp(context, 8) }
       }
-    val timerToggleBtn = createCompactActionBtn(
-      context,
-      if (timerRunning) "Pause" else "Timer",
-      if (timerRunning) COLOR_BLUE else BG_TILE,
-      callbacks.onToggleTimer,
-    )
-    val timerResetBtn = createCompactActionBtn(context, "Reset", BG_TILE, callbacks.onResetTimer)
-    val hudToggleBtn = createCompactActionBtn(
-      context,
-      if (prefs.hudOverlayEnabled) "HUD ON" else "HUD",
-      if (prefs.hudOverlayEnabled) COLOR_BLUE else BG_TILE,
-      callbacks.onToggleLiveHud,
-    )
+    val timerToggleBtn =
+      createCompactActionBtn(
+        context,
+        if (timerRunning) "Pause" else "Start",
+        if (timerRunning) COLOR_BLUE else BG_SECONDARY,
+        callbacks.onToggleTimer,
+      )
+    val timerResetBtn = createCompactActionBtn(context, "Reset", BG_SECONDARY, callbacks.onResetTimer)
+    val hudToggleBtn =
+      createCompactActionBtn(
+        context,
+        if (prefs.hudOverlayEnabled) "HUD ON" else "HUD",
+        if (prefs.hudOverlayEnabled) COLOR_BLUE else BG_SECONDARY,
+        callbacks.onToggleLiveHud,
+      )
     (hudToggleBtn.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
     footerRow.addView(timerReadoutView)
     footerRow.addView(timerToggleBtn)
@@ -516,38 +665,274 @@ object DrxControlIsland2Builder {
     footerRow.addView(hudToggleBtn)
     footerCard.addView(footerRow)
     toolsCol.addView(footerCard)
-
     toolsPage.addView(toolsCol)
 
-    // PAGE 2: GAMES TAB
+    // PAGE 3: APPS / GAMES
     val gamesPage =
       ScrollView(context).apply {
         visibility = if (activeTab == Island2Tab.GAMES) View.VISIBLE else View.GONE
         isVerticalScrollBarEnabled = false
       }
-    val gamesListContainer =
-      LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-      }
+    val gamesListContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     gamesPage.addView(gamesListContainer)
 
-    pagesWrapper.addView(toolsPage)
-    pagesWrapper.addView(gamesPage)
-    mainCard.addView(pagesWrapper)
+    // PAGE 4: SYSTEM MONITOR
+    val monitorPage =
+      ScrollView(context).apply {
+        visibility = if (activeTab == Island2Tab.SYSTEM_MONITOR) View.VISIBLE else View.GONE
+        isVerticalScrollBarEnabled = false
+      }
+    val monitorCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val monitorCard = createCardBox(context)
+    val monitorHeader =
+      LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, dp(context, 6))
+      }
+    val monitorSummaryText =
+      TextView(context).apply {
+        text = if (isIndo) "Pemantauan Sistem Langsung" else "Live System Monitor"
+        setTextColor(TEXT_PRIMARY.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        typeface = DrxOverlayFonts.manropeSemiBold(context)
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+      }
+    val monitorThermalBadge = createStatusChip(context, "Normal", COLOR_GREEN)
+    monitorHeader.addView(monitorSummaryText)
+    monitorHeader.addView(monitorThermalBadge)
+    val monitorDetailText =
+      TextView(context).apply {
+        text = "Reading live device telemetry..."
+        setTextColor(COLOR_SILVER.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        fontFeatureSettings = "tnum"
+        setLineSpacing(dp(context, 3).toFloat(), 1f)
+        typeface = DrxOverlayFonts.interRegular(context)
+      }
+    val monitorOpenBtn =
+      createCompactActionBtn(
+        context,
+        if (isIndo) "Buka Device Monitor Penuh" else "Open Full Device Monitor",
+        COLOR_BLUE,
+      ) {
+        callbacks.onOpenRoute(MainRoutes.TOOLS)
+      }.apply {
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(context, 38),
+          ).apply { topMargin = dp(context, 8) }
+      }
+    monitorCard.addView(monitorHeader)
+    monitorCard.addView(monitorDetailText)
+    monitorCard.addView(monitorOpenBtn)
+    monitorCol.addView(monitorCard)
+    monitorPage.addView(monitorCol)
+
+    // PAGE 5: CUSTOMIZATION
+    val customizationPage =
+      ScrollView(context).apply {
+        visibility = if (activeTab == Island2Tab.CUSTOMIZATION) View.VISIBLE else View.GONE
+        isVerticalScrollBarEnabled = false
+      }
+    val customCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val customCard = createCardBox(context)
+    customCard.addView(
+      TextView(context).apply {
+        text = if (isIndo) "Kustomisasi HUD Cepat" else "HUD Quick Customization"
+        setTextColor(COLOR_CYAN.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        typeface = DrxOverlayFonts.manropeSemiBold(context)
+        setPadding(0, 0, 0, dp(context, 6))
+      }
+    )
+
+    val opacityReadoutText =
+      TextView(context).apply {
+        text = "Opacity: ${(prefs.floatingAlpha * 100f).safeRoundToInt()}%"
+        setTextColor(TEXT_PRIMARY.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = DrxOverlayFonts.interMedium(context)
+        setPadding(0, 0, 0, dp(context, 4))
+      }
+    val opacityRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(context, 8)) }
+    val opDownBtn =
+      createCompactActionBtn(context, "Opacity -", BG_SECONDARY) {
+        val next = (prefs.floatingAlpha - 0.1f).coerceIn(0.55f, 1.0f)
+        callbacks.onAdjustOpacity(next)
+      }
+    val opUpBtn =
+      createCompactActionBtn(context, "Opacity +", BG_SECONDARY) {
+        val next = (prefs.floatingAlpha + 0.1f).coerceIn(0.55f, 1.0f)
+        callbacks.onAdjustOpacity(next)
+      }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 }
+    opacityRow.addView(opDownBtn)
+    opacityRow.addView(opUpBtn)
+
+    customCard.addView(opacityReadoutText)
+    customCard.addView(opacityRow)
+
+    customCard.addView(
+      TextView(context).apply {
+        text = if (isIndo) "Ukuran Panel" else "Panel Scale"
+        setTextColor(TEXT_MUTED.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        typeface = DrxOverlayFonts.interMedium(context)
+        setPadding(0, 0, 0, dp(context, 4))
+      }
+    )
+    val scaleRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(context, 8)) }
+    val scaleCompactBtn = createModePill(context, "Compact", prefs.floatingScale <= 0.88f) { callbacks.onAdjustScale(0.84f) }
+    val scaleNormalBtn = createModePill(context, "Normal", prefs.floatingScale in 0.89f..1.08f) { callbacks.onAdjustScale(1.0f) }
+    val scaleLargeBtn = createModePill(context, "Large", prefs.floatingScale > 1.08f) { callbacks.onAdjustScale(1.16f) }
+    (scaleLargeBtn.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+    scaleRow.addView(scaleCompactBtn)
+    scaleRow.addView(scaleNormalBtn)
+    scaleRow.addView(scaleLargeBtn)
+    customCard.addView(scaleRow)
+
+    customCard.addView(
+      TextView(context).apply {
+        text = if (isIndo) "Posisi Edge Handle" else "Edge Handle Side"
+        setTextColor(TEXT_MUTED.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        typeface = DrxOverlayFonts.interMedium(context)
+        setPadding(0, 0, 0, dp(context, 4))
+      }
+    )
+    val edgeRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(context, 8)) }
+    val edgeLeftBtn = createModePill(context, "Left", prefs.floatingEdgeSide == 0) { callbacks.onToggleEdgeSide(0) }
+    val edgeRightBtn = createModePill(context, "Right", prefs.floatingEdgeSide == 1) { callbacks.onToggleEdgeSide(1) }
+    (edgeRightBtn.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+    edgeRow.addView(edgeLeftBtn)
+    edgeRow.addView(edgeRightBtn)
+    customCard.addView(edgeRow)
+
+    val autoHideToggleBtn =
+      createCompactActionBtn(
+        context,
+        if (prefs.floatingAutoHide) "Auto-Hide Handle: ON" else "Auto-Hide Handle: OFF",
+        if (prefs.floatingAutoHide) COLOR_BLUE else BG_SECONDARY,
+      ) {
+        callbacks.onToggleAutoHide(!prefs.floatingAutoHide)
+      }.apply {
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(context, 36),
+          ).apply { bottomMargin = dp(context, 6) }
+      }
+    customCard.addView(autoHideToggleBtn)
+
+    val openCustomCenterBtn =
+      createCompactActionBtn(
+        context,
+        if (isIndo) "Buka Customization Center" else "Open Customization Center",
+        BG_SECONDARY,
+      ) {
+        callbacks.onOpenRoute(ToolRoutes.CUSTOMIZATION)
+      }.apply {
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(context, 36),
+          )
+      }
+    customCard.addView(openCustomCenterBtn)
+    customCol.addView(customCard)
+    customizationPage.addView(customCol)
+
+    // PAGE 6: SETTINGS
+    val settingsPage =
+      ScrollView(context).apply {
+        visibility = if (activeTab == Island2Tab.SETTINGS) View.VISIBLE else View.GONE
+        isVerticalScrollBarEnabled = false
+      }
+    val settingsCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val settingsCard = createCardBox(context)
+    settingsCard.addView(
+      TextView(context).apply {
+        text = if (isIndo) "Pengaturan Floating HUD" else "Floating HUD Settings"
+        setTextColor(COLOR_CYAN.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        typeface = DrxOverlayFonts.manropeSemiBold(context)
+        setPadding(0, 0, 0, dp(context, 8))
+      }
+    )
+
+    fun addSettingsBtn(label: String, bgHex: String, onClick: () -> Unit) {
+      settingsCard.addView(
+        createCompactActionBtn(context, label, bgHex, onClick).apply {
+          layoutParams =
+            LinearLayout.LayoutParams(
+              LinearLayout.LayoutParams.MATCH_PARENT,
+              dp(context, 38),
+            ).apply { bottomMargin = dp(context, 6) }
+        }
+      )
+    }
+
+    addSettingsBtn(
+      if (isIndo) "Setelan Izin Overlay" else "Overlay Permission Settings",
+      BG_SECONDARY,
+      callbacks.onOpenOverlayPermissionSettings,
+    )
+    addSettingsBtn(
+      if (isIndo) "Setelan Optimasi Baterai" else "Battery Optimization Settings",
+      BG_SECONDARY,
+      callbacks.onOpenBatteryOptimizationSettings,
+    )
+    addSettingsBtn(
+      if (isIndo) "Buka Pengaturan Sidebar DRX" else "Open DRX Sidebar Settings",
+      COLOR_BLUE,
+      callbacks.onOpenSettings,
+    )
+    addSettingsBtn(
+      if (isIndo) "Hentikan & Tutup Floating HUD" else "Stop & Hide Floating HUD",
+      "#4A1826",
+      callbacks.onStopHudService,
+    )
+    settingsCol.addView(settingsCard)
+    settingsPage.addView(settingsCol)
+
+    val pagesMap =
+      mapOf(
+        Island2Tab.PERFORMANCE to performancePage,
+        Island2Tab.GAMING_TOOLS to toolsPage,
+        Island2Tab.GAMES to gamesPage,
+        Island2Tab.SYSTEM_MONITOR to monitorPage,
+        Island2Tab.CUSTOMIZATION to customizationPage,
+        Island2Tab.SETTINGS to settingsPage,
+      )
+    pagesMap.values.forEach { pagesWrapper.addView(it) }
+
+    bodySplit.addView(pagesWrapper)
+    mainCard.addView(bodySplit)
 
     rootAssembly.addView(dockShell)
     rootAssembly.addView(mainCard)
+
+    val toolsBtnRef = railButtons.getValue(Island2Tab.GAMING_TOOLS).label
+    val gamesBtnRef = railButtons.getValue(Island2Tab.GAMES).label
 
     return ControlIsland2Bindings(
       rootAssembly = rootAssembly,
       mainCard = mainCard,
       dockContainer = dockShell,
       clockView = clockView,
+      statusDot = statusDot,
       statusPill = statusPill,
-      toolsTabBtn = toolsTabBtn,
-      gamesTabBtn = gamesTabBtn,
+      toolsTabBtn = toolsBtnRef,
+      gamesTabBtn = gamesBtnRef,
+      railButtons = railButtons,
+      pages = pagesMap,
+      performancePage = performancePage,
       toolsPage = toolsPage,
       gamesPage = gamesPage,
+      monitorPage = monitorPage,
+      customizationPage = customizationPage,
+      settingsPage = settingsPage,
       gamesListContainer = gamesListContainer,
       fpsGauge = fpsGauge,
       cpuBar = cpuBar,
@@ -558,13 +943,49 @@ object DrxControlIsland2Builder {
       netBar = netBar,
       balancedBtn = balancedBtn,
       performanceBtn = performanceBtn,
-      recTileBtn = recBtn,
-      voiceTileBtn = voiceBtn,
+      recTileBtn = recTile.second,
+      voiceTileBtn = voiceTile.second,
       hudToggleBtn = hudToggleBtn,
       timerReadoutView = timerReadoutView,
       timerToggleBtn = timerToggleBtn,
       feedbackLine = feedbackLine,
+      monitorSummaryText = monitorSummaryText,
+      monitorThermalBadge = monitorThermalBadge,
+      monitorDetailText = monitorDetailText,
+      opacityReadoutText = opacityReadoutText,
+      scaleCompactBtn = scaleCompactBtn,
+      scaleNormalBtn = scaleNormalBtn,
+      scaleLargeBtn = scaleLargeBtn,
+      edgeLeftBtn = edgeLeftBtn,
+      edgeRightBtn = edgeRightBtn,
+      autoHideToggleBtn = autoHideToggleBtn,
     )
+  }
+
+  fun applySelectedTab(
+    context: Context,
+    bindings: ControlIsland2Bindings,
+    activeTab: Island2Tab,
+    animationsEnabled: Boolean,
+  ) {
+    bindings.pages.forEach { (tab, page) ->
+      page.visibility = if (tab == activeTab) View.VISIBLE else View.GONE
+    }
+    bindings.railButtons.forEach { (tab, refs) ->
+      val selected = tab == activeTab
+      refs.container.background =
+        GradientDrawable().apply {
+          setColor((if (selected) BG_SECONDARY else Color.TRANSPARENT).let { if (it is String) it.toColorInt() else it as Int })
+          setStroke(1, (if (selected) COLOR_BLUE else Color.TRANSPARENT).let { if (it is String) it.toColorInt() else it as Int })
+          cornerRadius = dp(context, 12).toFloat()
+        }
+      refs.indicator.visibility = if (selected) View.VISIBLE else View.INVISIBLE
+      refs.icon.setColorFilter((if (selected) COLOR_CYAN else TEXT_MUTED).toColorInt())
+      refs.label.setTextColor((if (selected) COLOR_CYAN else TEXT_MUTED).toColorInt())
+      refs.label.typeface =
+        if (selected) DrxOverlayFonts.interBold(context) else DrxOverlayFonts.interMedium(context)
+    }
+    bindings.fpsGauge.setAnimationsAllowed(activeTab == Island2Tab.PERFORMANCE && animationsEnabled)
   }
 
   fun bindLiveTelemetry(
@@ -580,24 +1001,23 @@ object DrxControlIsland2Builder {
     val monActive = prefs.deviceMonitoringActive
     bindings.clockView.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
+    val statusColorHex =
+      when {
+        isRecording -> COLOR_RED
+        !monActive -> COLOR_AMBER
+        prefs.gamingModeActive -> COLOR_GREEN
+        else -> COLOR_CYAN
+      }
+    (bindings.statusDot.background as? GradientDrawable)?.setColor(statusColorHex.toColorInt())
     bindings.statusPill.apply {
       text =
         when {
-          isRecording -> "● REC ${ScreenRecorderService.formatDuration(recElapsedSeconds)}"
-          !monActive -> "● PAUSED"
-          prefs.gamingModeActive -> "● ACTIVE"
-          else -> "● MONITORING"
+          isRecording -> "REC ${ScreenRecorderService.formatDuration(recElapsedSeconds)}"
+          !monActive -> "PAUSED"
+          prefs.gamingModeActive -> "ACTIVE"
+          else -> "MONITORING"
         }
-      setTextColor(
-        (
-          when {
-            isRecording -> COLOR_RED
-            !monActive -> COLOR_AMBER
-            prefs.gamingModeActive -> COLOR_GREEN
-            else -> COLOR_CYAN
-          }
-          ).toColorInt()
-      )
+      setTextColor(statusColorHex.toColorInt())
     }
 
     val refreshMax = telemetry.displayInfo.refreshRateHz.sanitizeFinite(60f).coerceAtLeast(60f)
@@ -609,45 +1029,127 @@ object DrxControlIsland2Builder {
     )
 
     val cpuPct = telemetry.cpuInfo.usagePercent
+    val cpuValPct = cpuPct?.safeRoundToInt()?.coerceIn(0, 100)
     val cpuLabel =
       cpuPct?.let { "${it.safeRoundToInt()}%" }
         ?: telemetry.cpuInfo.currentFreqMhz?.let { "${it}MHz" }
         ?: "N/A"
-    updateMetricBar(bindings.cpuBar, cpuLabel, cpuPct?.safeRoundToInt() ?: 0)
+    val (cpuStatus, cpuStatusHex) = classifyLoad(cpuValPct)
+    updateMetricBar(bindings.cpuBar, cpuLabel, cpuValPct ?: 0, cpuStatus, cpuStatusHex)
 
-    // Honest GPU metric: never fabricated
-    updateMetricBar(bindings.gpuBar, "N/A", 0)
+    // Honest GPU metric: Android non-root apps cannot query GPU % directly
+    updateMetricBar(bindings.gpuBar, "N/A", 0, "N/A", TEXT_MUTED)
 
     val ramPct = telemetry.memoryInfo.usedPercent.safeRoundToInt().coerceIn(0, 100)
     val availMb = telemetry.memoryInfo.availBytes / (1024L * 1024L)
-    updateMetricBar(bindings.ramBar, "$ramPct% (${availMb}MB)", ramPct)
+    val totalMb = telemetry.memoryInfo.totalBytes / (1024L * 1024L)
+    val (ramStatus, ramStatusHex) = classifyRam(ramPct)
+    updateMetricBar(bindings.ramBar, "$ramPct% (${availMb}MB)", ramPct, ramStatus, ramStatusHex)
 
     val batPct = telemetry.batteryInfo.levelPercent.coerceIn(0, 100)
-    updateMetricBar(bindings.batBar, "$batPct%", batPct)
+    val (batStatus, batStatusHex) =
+      when {
+        batPct >= 50 -> "Good" to COLOR_GREEN
+        batPct >= 20 -> "Normal" to COLOR_CYAN
+        else -> "Critical" to COLOR_RED
+      }
+    updateMetricBar(bindings.batBar, "$batPct%", batPct, batStatus, batStatusHex)
 
     val tempC = telemetry.batteryInfo.temperatureC.sanitizeFinite(30f)
     val tempProgress = (((tempC - 20f) / 30f) * 100f).safeRoundToInt().coerceIn(5, 100)
-    updateMetricBar(bindings.tempBar, String.format(Locale.US, "%.1f°C", tempC), tempProgress)
+    val (tempStatus, tempStatusHex) =
+      when {
+        tempC >= 44f -> "Critical" to COLOR_RED
+        tempC >= 40f -> "High Usage" to COLOR_AMBER
+        tempC >= 35f -> "Normal" to COLOR_CYAN
+        else -> "Good" to COLOR_GREEN
+      }
+    updateMetricBar(bindings.tempBar, String.format(Locale.US, "%.1f°C", tempC), tempProgress, tempStatus, tempStatusHex)
 
     val netText =
-      if (!telemetry.networkSnapshot.isConnected) {
-        if (isIndo) "Offline" else "Offline"
-      } else {
+      if (!telemetry.networkSnapshot.isConnected) "Offline"
+      else {
         val spd = telemetry.networkSnapshot.linkSpeedMbps?.let { " ${it}M" } ?: ""
         "${telemetry.networkSnapshot.transportType}$spd"
       }
+    val (netStatus, netStatusHex) =
+      if (!telemetry.networkSnapshot.isConnected) "Critical" to COLOR_RED
+      else if (telemetry.networkSnapshot.qualityLevel <= 1) "High Usage" to COLOR_AMBER
+      else "Good" to COLOR_GREEN
     updateMetricBar(
       bindings.netBar,
       netText,
       if (telemetry.networkSnapshot.isConnected) 85 else 0,
+      netStatus,
+      netStatusHex,
     )
+
+    // System Monitor Tab Detail Binding
+    val thermalLabel =
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        when (telemetry.thermalStatusCode) {
+          PowerManager.THERMAL_STATUS_NONE -> "Normal"
+          PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+          PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+          PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+          PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+          else -> "Normal"
+        }
+      } else {
+        "Normal"
+      }
+    val thermalHex =
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        when {
+          telemetry.thermalStatusCode >= PowerManager.THERMAL_STATUS_SEVERE -> COLOR_RED
+          telemetry.thermalStatusCode >= PowerManager.THERMAL_STATUS_MODERATE -> COLOR_AMBER
+          else -> COLOR_GREEN
+        }
+      } else {
+        COLOR_GREEN
+      }
+    styleStatusChip(bindings.monitorThermalBadge, "Thermal: $thermalLabel", thermalHex)
+    val uiFpsLabel = if (monActive) "${telemetry.uiFps.safeRoundToInt(60)} UI FPS" else "PAUSED"
+    val freeStorage = TimeAndSizeFormatters.formatBytesAuto(telemetry.storageInfo.freeBytes)
+    bindings.monitorDetailText.text =
+      buildString {
+        appendLine("Display   : $uiFpsLabel (${refreshMax.safeRoundToInt(60)} Hz)")
+        appendLine("CPU       : $cpuLabel (${telemetry.cpuInfo.cores} cores)")
+        appendLine("GPU Load  : N/A (Android OS restricted)")
+        appendLine("Memory    : $ramPct% used ($availMb / $totalMb MB free)")
+        appendLine("Battery   : $batPct% | ${String.format(Locale.US, "%.1f°C", tempC)} (${telemetry.batteryInfo.chargeSource})")
+        appendLine("Storage   : $freeStorage free")
+        append("Network   : $netText (${telemetry.networkSnapshot.networkSubType})")
+      }
 
     val mins = elapsedSeconds / 60L
     val secs = elapsedSeconds % 60L
     bindings.timerReadoutView.text =
       String.format(Locale.US, "%02d:%02d%s", mins, secs, if (timerRunning) " •" else "")
     bindings.timerToggleBtn.text = if (timerRunning) "Pause" else "Start"
+    bindings.recTileBtn.text = if (isRecording) "Stop Rec" else "Screen Rec"
+    bindings.hudToggleBtn.text = if (prefs.hudOverlayEnabled) "HUD ON" else "HUD"
+    bindings.opacityReadoutText.text =
+      if (isIndo) "Transparansi: ${(prefs.floatingAlpha * 100f).safeRoundToInt()}%"
+      else "Opacity: ${(prefs.floatingAlpha * 100f).safeRoundToInt()}%"
   }
+
+  private fun classifyLoad(pct: Int?): Pair<String, String> =
+    when {
+      pct == null -> "N/A" to TEXT_MUTED
+      pct >= 85 -> "Critical" to COLOR_RED
+      pct >= 65 -> "High Usage" to COLOR_AMBER
+      pct >= 40 -> "Normal" to COLOR_CYAN
+      else -> "Good" to COLOR_GREEN
+    }
+
+  private fun classifyRam(usedPct: Int): Pair<String, String> =
+    when {
+      usedPct >= 88 -> "Critical" to COLOR_RED
+      usedPct >= 75 -> "High Usage" to COLOR_AMBER
+      usedPct >= 55 -> "Normal" to COLOR_CYAN
+      else -> "Good" to COLOR_GREEN
+    }
 
   fun populateGamesTab(
     context: Context,
@@ -655,6 +1157,7 @@ object DrxControlIsland2Builder {
     games: List<GameEntity>,
     tweaksManager: SystemTweaksManager,
     isIndo: Boolean,
+    activeGamePkg: String? = null,
     onLaunchGame: (GameEntity) -> Unit,
     onOpenLibrary: () -> Unit,
   ) {
@@ -672,8 +1175,8 @@ object DrxControlIsland2Builder {
           text =
             if (isIndo) "Belum ada game di pustaka DRX. Buka Pustaka Game untuk memindai game terpasang."
             else "No games in DRX library yet. Open Game Library to scan installed games."
-          setTextColor(TEXT_SILVER.toColorInt())
-          setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+          setTextColor(COLOR_SILVER.toColorInt())
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
           typeface = DrxOverlayFonts.interRegular(context)
         }
       )
@@ -687,6 +1190,7 @@ object DrxControlIsland2Builder {
           games = recent,
           tweaksManager = tweaksManager,
           isIndo = isIndo,
+          activeGamePkg = activeGamePkg,
           onLaunchGame = onLaunchGame,
         )
       }
@@ -698,6 +1202,7 @@ object DrxControlIsland2Builder {
           games = favorites,
           tweaksManager = tweaksManager,
           isIndo = isIndo,
+          activeGamePkg = activeGamePkg,
           onLaunchGame = onLaunchGame,
         )
       }
@@ -708,6 +1213,7 @@ object DrxControlIsland2Builder {
         games = installed,
         tweaksManager = tweaksManager,
         isIndo = isIndo,
+        activeGamePkg = activeGamePkg,
         onLaunchGame = onLaunchGame,
       )
     }
@@ -717,14 +1223,14 @@ object DrxControlIsland2Builder {
         text = if (isIndo) "Kelola Pustaka Game" else "Manage Game Library"
         gravity = Gravity.CENTER
         setTextColor(TEXT_PRIMARY.toColorInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         minHeight = dp(context, 42)
         typeface = DrxOverlayFonts.interSemiBold(context)
         background =
           GradientDrawable().apply {
-            setColor(BG_TILE.toColorInt())
-            setStroke(1, STROKE_CYAN.toColorInt())
-            cornerRadius = dp(context, 14).toFloat()
+            setColor(BG_SECONDARY.toColorInt())
+            setStroke(1, COLOR_BLUE.toColorInt())
+            cornerRadius = dp(context, 12).toFloat()
           }
         setOnClickListener { onOpenLibrary() }
       }
@@ -738,6 +1244,7 @@ object DrxControlIsland2Builder {
     games: List<GameEntity>,
     tweaksManager: SystemTweaksManager,
     isIndo: Boolean,
+    activeGamePkg: String?,
     onLaunchGame: (GameEntity) -> Unit,
   ) {
     val card = createCardBox(context)
@@ -745,18 +1252,28 @@ object DrxControlIsland2Builder {
       TextView(context).apply {
         text = title
         setTextColor(COLOR_CYAN.toColorInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         typeface = DrxOverlayFonts.manropeSemiBold(context)
         setPadding(0, 0, 0, dp(context, 6))
       }
     )
 
+    val dateFmt = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
     games.forEachIndexed { idx, game ->
+      val isActive = activeGamePkg != null && activeGamePkg == game.packageName
       val row =
         LinearLayout(context).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
           setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5))
+          if (isActive) {
+            background =
+              GradientDrawable().apply {
+                setColor("#17283D".toColorInt())
+                setStroke(1, COLOR_CYAN.toColorInt())
+                cornerRadius = dp(context, 10).toFloat()
+              }
+          }
           if (idx < games.lastIndex) {
             layoutParams =
               LinearLayout.LayoutParams(
@@ -768,9 +1285,9 @@ object DrxControlIsland2Builder {
       val iconView =
         ImageView(context).apply {
           val drawable = tweaksManager.loadAppIconDrawable(game.packageName)
-          if (drawable != null) setImageDrawable(drawable)
-          else setImageResource(R.drawable.drx_logo)
+          if (drawable != null) setImageDrawable(drawable) else setImageResource(R.drawable.drx_logo)
           scaleType = ImageView.ScaleType.FIT_CENTER
+          contentDescription = game.appName
           layoutParams =
             LinearLayout.LayoutParams(dp(context, 30), dp(context, 30)).apply {
               marginEnd = dp(context, 8)
@@ -781,22 +1298,32 @@ object DrxControlIsland2Builder {
           orientation = LinearLayout.VERTICAL
           layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-      infoCol.addView(
+      val nameRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+      nameRow.addView(
         TextView(context).apply {
           text = game.appName
           setTextColor(TEXT_PRIMARY.toColorInt())
-          setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
           maxLines = 1
           ellipsize = TextUtils.TruncateAt.END
           typeface = DrxOverlayFonts.interSemiBold(context)
+          layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
       )
+      if (isActive) {
+        nameRow.addView(createStatusChip(context, "ACTIVE", COLOR_GREEN))
+      }
+      infoCol.addView(nameRow)
+      val playedText =
+        if (game.lastPlayedAt > 0L) dateFmt.format(Date(game.lastPlayedAt))
+        else if (isIndo) "Siap" else "Ready"
       infoCol.addView(
         TextView(context).apply {
-          text = "${game.category} • ${game.profileName.uppercase()}"
+          text = "${game.profileName.uppercase()} | $playedText"
           setTextColor(TEXT_MUTED.toColorInt())
-          setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
           maxLines = 1
+          ellipsize = TextUtils.TruncateAt.END
           typeface = DrxOverlayFonts.interRegular(context)
         }
       )
@@ -805,12 +1332,12 @@ object DrxControlIsland2Builder {
           text = if (isIndo) "Main" else "Launch"
           gravity = Gravity.CENTER
           setTextColor(TEXT_PRIMARY.toColorInt())
-          setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
           typeface = DrxOverlayFonts.interSemiBold(context)
           background =
             GradientDrawable().apply {
               setColor(COLOR_BLUE.toColorInt())
-              cornerRadius = dp(context, 12).toFloat()
+              cornerRadius = dp(context, 10).toFloat()
             }
           setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
           setOnClickListener { onLaunchGame(game) }
@@ -861,8 +1388,8 @@ object DrxControlIsland2Builder {
         contentDescription = contentDesc
         background =
           GradientDrawable().apply {
-            setColor(BG_TILE.toColorInt())
-            setStroke(1, "#3315D9FF".toColorInt())
+            setColor(BG_SECONDARY.toColorInt())
+            setStroke(1, BORDER_DEFAULT.toColorInt())
             cornerRadius = dp(context, 12).toFloat()
           }
         layoutParams =
@@ -888,8 +1415,7 @@ object DrxControlIsland2Builder {
         ImageView(context).apply {
           setImageDrawable(appDrawable)
           scaleType = ImageView.ScaleType.FIT_CENTER
-          layoutParams =
-            FrameLayout.LayoutParams(dp(context, 24), dp(context, 24), Gravity.CENTER)
+          layoutParams = FrameLayout.LayoutParams(dp(context, 24), dp(context, 24), Gravity.CENTER)
         }
       )
     } else {
@@ -916,7 +1442,7 @@ object DrxControlIsland2Builder {
         TextView(context).apply {
           text = label
           gravity = Gravity.CENTER
-          setTextColor(TEXT_SILVER.toColorInt())
+          setTextColor(COLOR_SILVER.toColorInt())
           setTextSize(TypedValue.COMPLEX_UNIT_SP, 7.5f)
           typeface = DrxOverlayFonts.interBold(context)
         }
@@ -924,6 +1450,80 @@ object DrxControlIsland2Builder {
       box.addView(col)
     }
     return box
+  }
+
+  private fun createRailButton(
+    context: Context,
+    label: String,
+    iconRes: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+  ): ControlIsland2Bindings.RailButtonRefs {
+    val container =
+      LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(context, 48)
+        background =
+          GradientDrawable().apply {
+            setColor(if (selected) BG_SECONDARY.toColorInt() else Color.TRANSPARENT)
+            setStroke(1, if (selected) COLOR_BLUE.toColorInt() else Color.TRANSPARENT)
+            cornerRadius = dp(context, 12).toFloat()
+          }
+        setPadding(dp(context, 3), dp(context, 6), dp(context, 4), dp(context, 6))
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply { bottomMargin = dp(context, 4) }
+        setOnClickListener { onClick() }
+      }
+
+    val indicator =
+      View(context).apply {
+        background =
+          GradientDrawable().apply {
+            setColor(COLOR_CYAN.toColorInt())
+            cornerRadius = dp(context, 3).toFloat()
+          }
+        visibility = if (selected) View.VISIBLE else View.INVISIBLE
+        layoutParams =
+          LinearLayout.LayoutParams(dp(context, 3), dp(context, 24)).apply {
+            marginEnd = dp(context, 4)
+          }
+      }
+
+    val stack =
+      LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+      }
+    val icon =
+      ImageView(context).apply {
+        setImageResource(iconRes)
+        setColorFilter((if (selected) COLOR_CYAN else TEXT_MUTED).toColorInt())
+        contentDescription = label
+        layoutParams = LinearLayout.LayoutParams(dp(context, 17), dp(context, 17))
+      }
+    val textView =
+      TextView(context).apply {
+        text = label
+        gravity = Gravity.CENTER
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setTextColor((if (selected) COLOR_CYAN else TEXT_MUTED).toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+        typeface =
+          if (selected) DrxOverlayFonts.interBold(context) else DrxOverlayFonts.interMedium(context)
+        setPadding(0, dp(context, 2), 0, 0)
+      }
+    stack.addView(icon)
+    stack.addView(textView)
+
+    container.addView(indicator)
+    container.addView(stack)
+    return ControlIsland2Bindings.RailButtonRefs(container, indicator, icon, textView)
   }
 
   private fun appendMetricBar(
@@ -936,7 +1536,7 @@ object DrxControlIsland2Builder {
       LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(context, 1), 0, dp(context, 1))
+        setPadding(0, dp(context, 2), 0, dp(context, 2))
       }
     val lbl =
       TextView(context).apply {
@@ -965,22 +1565,53 @@ object DrxControlIsland2Builder {
         fontFeatureSettings = "tnum"
         maxLines = 1
         typeface = DrxOverlayFonts.interSemiBold(context)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply { marginEnd = dp(context, 4) }
       }
+    val statusBadge = createStatusChip(context, "N/A", TEXT_MUTED)
     row.addView(lbl)
     row.addView(bar)
     row.addView(valueText)
+    row.addView(statusBadge)
     parent.addView(row)
-    return ControlIsland2Bindings.MetricBarRefs(valueText, bar)
+    return ControlIsland2Bindings.MetricBarRefs(valueText, bar, statusBadge)
   }
 
   private fun updateMetricBar(
     refs: ControlIsland2Bindings.MetricBarRefs,
     text: String,
     progressPct: Int,
+    statusText: String,
+    statusHex: String,
   ) {
     refs.valueText.text = text
     refs.progressBar.progress = progressPct.coerceIn(0, 100)
+    styleStatusChip(refs.statusBadge, statusText, statusHex)
+  }
+
+  private fun createStatusChip(context: Context, text: String, hex: String): TextView =
+    TextView(context).apply {
+      this.text = text
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 8f)
+      typeface = DrxOverlayFonts.interBold(context)
+      maxLines = 1
+      setPadding(dp(context, 5), dp(context, 1), dp(context, 5), dp(context, 1))
+      styleStatusChip(this, text, hex)
+    }
+
+  private fun styleStatusChip(view: TextView, text: String, hex: String) {
+    val c = hex.toColorInt()
+    view.text = text
+    view.setTextColor(c)
+    view.background =
+      GradientDrawable().apply {
+        setColor(Color.argb(32, Color.red(c), Color.green(c), Color.blue(c)))
+        setStroke(1, Color.argb(120, Color.red(c), Color.green(c), Color.blue(c)))
+        cornerRadius = 99f
+      }
   }
 
   private fun createBarDrawable(accentHex: String): GradientDrawable =
@@ -994,8 +1625,8 @@ object DrxControlIsland2Builder {
       orientation = LinearLayout.VERTICAL
       background =
         GradientDrawable().apply {
-          setColor(BG_CARD.toColorInt())
-          setStroke(1, STROKE_GLASS.toColorInt())
+          setColor(BG_PANEL.toColorInt())
+          setStroke(1, BORDER_DEFAULT.toColorInt())
           cornerRadius = dp(context, 16).toFloat()
         }
       layoutParams =
@@ -1003,60 +1634,35 @@ object DrxControlIsland2Builder {
           LinearLayout.LayoutParams.MATCH_PARENT,
           LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply { bottomMargin = dp(context, 7) }
-      setPadding(dp(context, 9), dp(context, 8), dp(context, 9), dp(context, 8))
+      setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
     }
 
-  private fun createHeaderActionBtn(
+  private fun createHeaderVectorBtn(
     context: Context,
-    symbol: String,
-    textHex: String,
+    iconRes: Int,
+    tintHex: String,
     desc: String,
     onClick: () -> Unit,
-  ): TextView =
-    TextView(context).apply {
-      text = symbol
+  ): FrameLayout =
+    FrameLayout(context).apply {
       contentDescription = desc
-      gravity = Gravity.CENTER
-      setTextColor(textHex.toColorInt())
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-      typeface = DrxOverlayFonts.interSemiBold(context)
       background =
         GradientDrawable().apply {
-          setColor(BG_TILE.toColorInt())
-          setStroke(1, STROKE_GLASS.toColorInt())
-          cornerRadius = dp(context, 14).toFloat()
+          setColor(BG_SECONDARY.toColorInt())
+          setStroke(1, BORDER_DEFAULT.toColorInt())
+          cornerRadius = dp(context, 12).toFloat()
         }
       layoutParams =
-        LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)).apply {
+        LinearLayout.LayoutParams(dp(context, 34), dp(context, 34)).apply {
           marginStart = dp(context, 4)
         }
-      setOnClickListener { onClick() }
-    }
-
-  private fun createTabButton(
-    context: Context,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-  ): TextView =
-    TextView(context).apply {
-      text = label
-      gravity = Gravity.CENTER
-      setTextColor((if (selected) COLOR_CYAN else TEXT_MUTED).toColorInt())
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-      typeface =
-        if (selected) DrxOverlayFonts.interBold(context)
-        else DrxOverlayFonts.interMedium(context)
-      background =
-        GradientDrawable().apply {
-          setColor((if (selected) BG_TILE else BG_CARD).toColorInt())
-          setStroke(1, (if (selected) COLOR_BLUE else STROKE_GLASS).toColorInt())
-          cornerRadius = dp(context, 14).toFloat()
+      addView(
+        ImageView(context).apply {
+          setImageResource(iconRes)
+          setColorFilter(tintHex.toColorInt())
+          layoutParams = FrameLayout.LayoutParams(dp(context, 17), dp(context, 17), Gravity.CENTER)
         }
-      layoutParams =
-        LinearLayout.LayoutParams(0, dp(context, 34), 1f).apply {
-          marginEnd = dp(context, 6)
-        }
+      )
       setOnClickListener { onClick() }
     }
 
@@ -1069,13 +1675,13 @@ object DrxControlIsland2Builder {
     TextView(context).apply {
       text = label
       gravity = Gravity.CENTER
-      setTextColor((if (selected) Color.WHITE else TEXT_SILVER).let { if (it is Int) it else TEXT_SILVER.toColorInt() })
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+      setTextColor(if (selected) Color.WHITE else COLOR_SILVER.toColorInt())
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
       typeface = DrxOverlayFonts.interSemiBold(context)
       background =
         GradientDrawable().apply {
-          setColor((if (selected) COLOR_BLUE else BG_TILE).toColorInt())
-          setStroke(1, (if (selected) COLOR_CYAN else STROKE_GLASS).toColorInt())
+          setColor((if (selected) COLOR_BLUE else BG_SECONDARY).toColorInt())
+          setStroke(1, (if (selected) COLOR_CYAN else BORDER_DEFAULT).toColorInt())
           cornerRadius = dp(context, 12).toFloat()
         }
       layoutParams =
@@ -1085,45 +1691,65 @@ object DrxControlIsland2Builder {
       setOnClickListener { onClick() }
     }
 
-  private fun createToolTile(
+  private fun createVectorToolTile(
     context: Context,
     label: String,
+    iconRes: Int,
     highlighted: Boolean,
     animationsEnabled: Boolean,
     onClick: () -> Unit,
-  ): TextView =
-    TextView(context).apply {
-      text = label
-      gravity = Gravity.CENTER
-      maxLines = 2
-      ellipsize = TextUtils.TruncateAt.END
-      setTextColor(TEXT_PRIMARY.toColorInt())
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-      typeface = DrxOverlayFonts.interSemiBold(context)
-      background =
-        GradientDrawable().apply {
-          setColor((if (highlighted) "#2A1525" else BG_TILE).toColorInt())
-          setStroke(1, (if (highlighted) COLOR_RED else STROKE_GLASS).toColorInt())
-          cornerRadius = dp(context, 12).toFloat()
-        }
-      layoutParams =
-        LinearLayout.LayoutParams(0, dp(context, 42), 1f).apply {
-          marginEnd = dp(context, 5)
-        }
-      setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 4))
-      setOnClickListener { onClick() }
-      if (animationsEnabled) {
-        @Suppress("ClickableViewAccessibility")
-        setOnTouchListener { v, ev ->
-          when (ev.action) {
-            MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80L).start()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-              v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+  ): Pair<LinearLayout, TextView> {
+    val tile =
+      LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background =
+          GradientDrawable().apply {
+            setColor((if (highlighted) "#2A1525" else BG_SECONDARY).toColorInt())
+            setStroke(1, (if (highlighted) COLOR_RED else BORDER_DEFAULT).toColorInt())
+            cornerRadius = dp(context, 12).toFloat()
           }
-          false
+        layoutParams =
+          LinearLayout.LayoutParams(0, dp(context, 44), 1f).apply {
+            marginEnd = dp(context, 5)
+          }
+        setPadding(dp(context, 8), dp(context, 4), dp(context, 6), dp(context, 4))
+        setOnClickListener { onClick() }
+        if (animationsEnabled) {
+          @Suppress("ClickableViewAccessibility")
+          setOnTouchListener { v, ev ->
+            when (ev.action) {
+              MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80L).start()
+              MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+            }
+            false
+          }
         }
       }
-    }
+    val iconView =
+      ImageView(context).apply {
+        setImageResource(iconRes)
+        setColorFilter((if (highlighted) COLOR_RED else COLOR_CYAN).toColorInt())
+        layoutParams =
+          LinearLayout.LayoutParams(dp(context, 16), dp(context, 16)).apply {
+            marginEnd = dp(context, 6)
+          }
+      }
+    val textView =
+      TextView(context).apply {
+        text = label
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        setTextColor(TEXT_PRIMARY.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        typeface = DrxOverlayFonts.interSemiBold(context)
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+      }
+    tile.addView(iconView)
+    tile.addView(textView)
+    return tile to textView
+  }
 
   private fun createCompactActionBtn(
     context: Context,
@@ -1135,19 +1761,21 @@ object DrxControlIsland2Builder {
       text = label
       gravity = Gravity.CENTER
       maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
       setTextColor(TEXT_PRIMARY.toColorInt())
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
       typeface = DrxOverlayFonts.interSemiBold(context)
       background =
         GradientDrawable().apply {
           setColor(bgHex.toColorInt())
-          setStroke(1, STROKE_GLASS.toColorInt())
+          setStroke(1, BORDER_DEFAULT.toColorInt())
           cornerRadius = dp(context, 12).toFloat()
         }
       layoutParams =
         LinearLayout.LayoutParams(0, dp(context, 34), 1f).apply {
           marginEnd = dp(context, 5)
         }
+      setPadding(dp(context, 6), 0, dp(context, 6), 0)
       setOnClickListener { onClick() }
     }
 

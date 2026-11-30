@@ -11,4 +11,5 @@
     <string name="event_reminder_channel_desc">Scheduled reminders for game events, tournaments, and rewards.</string>
     <string name="update_channel_name">DRX App Updates</string>
     <string name="update_channel_desc">Alerts when a verified new DRX GAME TURBO PRO version is available.</string>
+    <string name="screen_rec_countdown_fmt">DRX REC • %1$d</string>
 </resources>

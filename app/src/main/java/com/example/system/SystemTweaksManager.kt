@@ -700,6 +700,97 @@ class SystemTweaksManager(private val context: Context) {
     }
   }
 
+  fun detectCurrentForegroundPackage(
+    lookbackMs: Long = 3_600_000L,
+    minTimestampMs: Long = 0L,
+    previousForegroundPkg: String? = null,
+  ): String? {
+    if (!hasUsageStatsPermission()) return null
+    return try {
+      val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+        ?: return previousForegroundPkg
+      val end = System.currentTimeMillis()
+      val start = maxOf((end - lookbackMs).coerceAtLeast(0L), minTimestampMs)
+      if (start >= end) return previousForegroundPkg
+      val events = usm.queryEvents(start, end) ?: return previousForegroundPkg
+      resolveCurrentForegroundFromUsageEvents(
+        events = events,
+        previousForegroundPkg = previousForegroundPkg,
+      )
+    } catch (_: Throwable) {
+      previousForegroundPkg
+    }
+  }
+
+  internal fun resolveCurrentForegroundFromUsageEvents(
+    events: UsageEvents,
+    previousForegroundPkg: String? = null,
+  ): String? {
+    val event = UsageEvents.Event()
+    val activePackages = LinkedHashMap<String, Long>()
+    val resumedType =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        UsageEvents.Event.ACTIVITY_RESUMED
+      } else {
+        @Suppress("DEPRECATION")
+        UsageEvents.Event.MOVE_TO_FOREGROUND
+      }
+    val pausedType =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        UsageEvents.Event.ACTIVITY_PAUSED
+      } else {
+        @Suppress("DEPRECATION")
+        UsageEvents.Event.MOVE_TO_BACKGROUND
+      }
+    var latestResumedPkg: String? = null
+    var latestResumedTs = -1L
+
+    while (events.hasNextEvent()) {
+      events.getNextEvent(event)
+      val pkg = event.packageName ?: continue
+      when (event.eventType) {
+        resumedType -> {
+          activePackages[pkg] = event.timeStamp
+          if (event.timeStamp >= latestResumedTs) {
+            latestResumedTs = event.timeStamp
+            latestResumedPkg = pkg
+          }
+        }
+        pausedType,
+        UsageEvents.Event.ACTIVITY_STOPPED -> {
+          val prevTs = activePackages[pkg]
+          if (prevTs != null && event.timeStamp >= prevTs) {
+            activePackages.remove(pkg)
+          }
+        }
+      }
+    }
+
+    return activePackages.entries.maxByOrNull { it.value }?.key
+      ?: latestResumedPkg
+      ?: previousForegroundPkg
+  }
+
+  fun isGamePackage(
+    packageName: String,
+    trackedGames: Set<String> = emptySet(),
+  ): Boolean {
+    if (packageName.isBlank() || packageName == context.packageName) return false
+    if (trackedGames.contains(packageName)) return true
+    val lower = packageName.lowercase()
+    if (knownGameKeywords.any { (kw, _) -> lower.contains(kw) }) return true
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val ai = context.packageManager.getApplicationInfo(packageName, 0)
+        ai.category == ApplicationInfo.CATEGORY_GAME
+      } else {
+        false
+      }
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
   fun getAllPermissionStates(): List<PermissionStateItem> {
     val micGranted =
       ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==

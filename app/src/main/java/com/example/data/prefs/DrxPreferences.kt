@@ -54,6 +54,7 @@ data class DrxUserPrefs(
   val floatingHandleAlpha: Float = 0.72f, // 0.25..1.0
   val floatingAutoHide: Boolean = true,
   val floatingAutoCloseOnExit: Boolean = false,
+  val floatingAutoGameControlEnabled: Boolean = true,
   val floatingHapticsEnabled: Boolean = true,
   val floatingSwipeSensitivity: Float = 1.0f,
   val floatingPinnedApps: Set<String> = emptySet(),
@@ -104,7 +105,10 @@ data class DrxUserPrefs(
   val manualYtSubscribers: String = "",
   val manualTtFollowers: String = "",
   val cachedYtMetric: String = "",
+  val cachedYtViewCount: String = "",
+  val cachedYtVideoCount: String = "",
   val cachedTtMetric: String = "",
+  val cachedSupporterTtMetric: String = "",
   val cachedSocialTimestampMs: Long = 0L,
   // Live HUD Overlay & Diagnostics / Storage prefs
   val hudOverlayEnabled: Boolean = false,
@@ -225,6 +229,7 @@ class DrxPreferences(private val context: Context) {
     val FLOATING_HANDLE_ALPHA = floatPreferencesKey("floating_handle_alpha")
     val FLOATING_AUTO_HIDE = booleanPreferencesKey("floating_auto_hide")
     val FLOATING_AUTO_CLOSE_ON_EXIT = booleanPreferencesKey("floating_auto_close_on_exit")
+    val FLOATING_AUTO_GAME_CONTROL = booleanPreferencesKey("floating_auto_game_control")
     val FLOATING_HAPTICS = booleanPreferencesKey("floating_haptics")
     val FLOATING_SWIPE_SENS = floatPreferencesKey("floating_swipe_sens")
     val FLOATING_PINNED_APPS = stringSetPreferencesKey("floating_pinned_apps")
@@ -270,7 +275,10 @@ class DrxPreferences(private val context: Context) {
     val MANUAL_YT_SUBS = stringPreferencesKey("manual_yt_subs")
     val MANUAL_TT_FOLLOWERS = stringPreferencesKey("manual_tt_followers")
     val CACHED_YT_METRIC = stringPreferencesKey("cached_yt_metric")
+    val CACHED_YT_VIEW_COUNT = stringPreferencesKey("cached_yt_view_count")
+    val CACHED_YT_VIDEO_COUNT = stringPreferencesKey("cached_yt_video_count")
     val CACHED_TT_METRIC = stringPreferencesKey("cached_tt_metric")
+    val CACHED_SUPPORTER_TT_METRIC = stringPreferencesKey("cached_supporter_tt_metric")
     val CACHED_SOCIAL_TS_MS = longPreferencesKey("cached_social_ts_ms")
     val HUD_OVERLAY_ENABLED = booleanPreferencesKey("hud_overlay_enabled")
     val HUD_MODE = stringPreferencesKey("hud_mode")
@@ -345,6 +353,7 @@ class DrxPreferences(private val context: Context) {
         floatingHandleAlpha = p[Keys.FLOATING_HANDLE_ALPHA] ?: 0.72f,
         floatingAutoHide = p[Keys.FLOATING_AUTO_HIDE] ?: true,
         floatingAutoCloseOnExit = p[Keys.FLOATING_AUTO_CLOSE_ON_EXIT] ?: false,
+        floatingAutoGameControlEnabled = p[Keys.FLOATING_AUTO_GAME_CONTROL] ?: true,
         floatingHapticsEnabled = p[Keys.FLOATING_HAPTICS] ?: true,
         floatingSwipeSensitivity = p[Keys.FLOATING_SWIPE_SENS] ?: 1.0f,
         floatingPinnedApps = p[Keys.FLOATING_PINNED_APPS] ?: emptySet(),
@@ -395,7 +404,10 @@ class DrxPreferences(private val context: Context) {
         manualYtSubscribers = p[Keys.MANUAL_YT_SUBS] ?: "",
         manualTtFollowers = p[Keys.MANUAL_TT_FOLLOWERS] ?: "",
         cachedYtMetric = p[Keys.CACHED_YT_METRIC] ?: "",
+        cachedYtViewCount = p[Keys.CACHED_YT_VIEW_COUNT] ?: "",
+        cachedYtVideoCount = p[Keys.CACHED_YT_VIDEO_COUNT] ?: "",
         cachedTtMetric = p[Keys.CACHED_TT_METRIC] ?: "",
+        cachedSupporterTtMetric = p[Keys.CACHED_SUPPORTER_TT_METRIC] ?: "",
         cachedSocialTimestampMs = p[Keys.CACHED_SOCIAL_TS_MS] ?: 0L,
         hudOverlayEnabled = p[Keys.HUD_OVERLAY_ENABLED] ?: false,
         hudMode = HudDisplayMode.entries.find { it.id == p[Keys.HUD_MODE] } ?: HudDisplayMode.STANDARD,
@@ -486,6 +498,10 @@ class DrxPreferences(private val context: Context) {
 
   suspend fun setFloatingAutoCloseOnExit(enabled: Boolean) {
     context.drxDataStore.edit { it[Keys.FLOATING_AUTO_CLOSE_ON_EXIT] = enabled }
+  }
+
+  suspend fun setFloatingAutoGameControl(enabled: Boolean) {
+    context.drxDataStore.edit { it[Keys.FLOATING_AUTO_GAME_CONTROL] = enabled }
   }
 
   suspend fun setFloatingAppearance(alpha: Float, scale: Float) {
@@ -717,10 +733,20 @@ class DrxPreferences(private val context: Context) {
     }
   }
 
-  suspend fun saveSocialMetricsCache(ytMetric: String, ttMetric: String, timestampMs: Long) {
+  suspend fun saveSocialMetricsCache(
+    ytMetric: String,
+    ttMetric: String,
+    timestampMs: Long,
+    supporterTtMetric: String = "",
+    ytViewCount: String = "",
+    ytVideoCount: String = "",
+  ) {
     context.drxDataStore.edit {
       if (ytMetric.isNotBlank()) it[Keys.CACHED_YT_METRIC] = ytMetric.trim()
       if (ttMetric.isNotBlank()) it[Keys.CACHED_TT_METRIC] = ttMetric.trim()
+      if (supporterTtMetric.isNotBlank()) it[Keys.CACHED_SUPPORTER_TT_METRIC] = supporterTtMetric.trim()
+      if (ytViewCount.isNotBlank()) it[Keys.CACHED_YT_VIEW_COUNT] = ytViewCount.trim()
+      if (ytVideoCount.isNotBlank()) it[Keys.CACHED_YT_VIDEO_COUNT] = ytVideoCount.trim()
       it[Keys.CACHED_SOCIAL_TS_MS] = timestampMs
     }
   }

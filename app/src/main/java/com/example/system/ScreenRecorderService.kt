@@ -1525,7 +1525,7 @@ class ScreenRecorderService : Service() {
     val wm = getSystemService(WindowManager::class.java) ?: return
     val existing = countdownOverlayView
     if (existing != null && existing.isAttachedToWindow) {
-      existing.text = "DRX REC • $secondsRemaining"
+      existing.text = getString(R.string.screen_rec_countdown_fmt, secondsRemaining)
       return
     }
     val overlayType =
@@ -1547,7 +1547,7 @@ class ScreenRecorderService : Service() {
       }
     val badge =
       TextView(this).apply {
-        text = "DRX REC • $secondsRemaining"
+        text = getString(R.string.screen_rec_countdown_fmt, secondsRemaining)
         setTextColor("#F5F8FF".toColorInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         typeface = DrxOverlayFonts.manropeBold(this@ScreenRecorderService)

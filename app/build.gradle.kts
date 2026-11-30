@@ -16,8 +16,8 @@ android {
     applicationId = "com.derrex.gameturbo"
     minSdk = 24
     targetSdk = 36
-    versionCode = 9
-    versionName = "1.30.0"
+    versionCode = 10
+    versionName = "1.31.0"
     buildConfigField("String", "BUILD_DATE", "\"${LocalDate.now()}\"")
     val defaultUpdateUrl =
       (System.getenv("DRX_UPDATE_MANIFEST_URL")
@@ -33,15 +33,20 @@ android {
         runCatching { envFile.inputStream().use { stream -> load(stream) } }
       }
     }
-    fun resolveOptionalSecret(name: String): String =
-      (System.getenv(name)
-        ?: dotEnvProps.getProperty(name)
-        ?: project.findProperty(name)?.toString()
-        ?: "")
+    fun resolveOptionalSecret(vararg names: String): String =
+      names.firstNotNullOfOrNull { key ->
+        System.getenv(key)?.takeIf { it.isNotBlank() }
+          ?: dotEnvProps.getProperty(key)?.takeIf { it.isNotBlank() }
+          ?: project.findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
+      }.orEmpty()
         .trim()
         .replace("\"", "\\\"")
-    buildConfigField("String", "YOUTUBE_API_KEY", "\"${resolveOptionalSecret("YOUTUBE_API_KEY")}\"")
-    buildConfigField("String", "YOUTUBE_CHANNEL_ID", "\"${resolveOptionalSecret("YOUTUBE_CHANNEL_ID")}\"")
+    buildConfigField("String", "YOUTUBE_API_KEY", "\"${resolveOptionalSecret("YOUTUBE_API_KEY", "YT_API_KEY")}\"")
+    buildConfigField("String", "YOUTUBE_CHANNEL_ID", "\"${resolveOptionalSecret("YOUTUBE_CHANNEL_ID", "YOUTUBE_USER_ID", "CHANNEL_ID", "USER_ID")}\"")
+    buildConfigField("String", "SOCIAL_PROXY_BASE_URL", "\"${resolveOptionalSecret("SOCIAL_PROXY_BASE_URL")}\"")
+    buildConfigField("String", "TIKTOK_RESEARCH_ACCESS_TOKEN", "\"${resolveOptionalSecret("TIKTOK_RESEARCH_ACCESS_TOKEN", "TIKTOK_ACCESS_TOKEN", "TIKTOK_TOKEN")}\"")
+    buildConfigField("String", "TIKTOK_CLIENT_KEY", "\"${resolveOptionalSecret("TIKTOK_CLIENT_KEY")}\"")
+    buildConfigField("String", "TIKTOK_CLIENT_SECRET", "\"${resolveOptionalSecret("TIKTOK_CLIENT_SECRET")}\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -141,6 +146,10 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
   ignoreList.add("YOUTUBE_API_KEY")
   ignoreList.add("YOUTUBE_CHANNEL_ID")
+  ignoreList.add("SOCIAL_PROXY_BASE_URL")
+  ignoreList.add("TIKTOK_RESEARCH_ACCESS_TOKEN")
+  ignoreList.add("TIKTOK_CLIENT_KEY")
+  ignoreList.add("TIKTOK_CLIENT_SECRET")
 }
 
 // Some unused dependencies are commented out below instead of being removed.
@@ -170,7 +179,7 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.coil.compose)
-  // implementation(libs.converter.moshi)
+  implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:
   // implementation(libs.firebase.firestore)
@@ -185,11 +194,11 @@ dependencies {
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  // implementation(libs.logging.interceptor)
-  // implementation(libs.moshi.kotlin)
-  // implementation(libs.okhttp)
+  implementation(libs.logging.interceptor)
+  implementation(libs.moshi.kotlin)
+  implementation(libs.okhttp)
   // implementation(libs.play.services.location)
-  // implementation(libs.retrofit)
+  implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

@@ -35,3 +35,25 @@
 -keepclassmembers class * implements android.os.Parcelable {
     public static final android.os.Parcelable$Creator CREATOR;
 }
+
+# Keep Retrofit2, OkHttp3, and Moshi DTOs for Release R8 builds
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault
+-keepclassmembers,allowshrinking,allowobfuscation interface * {
+    @retrofit2.http.* <methods>;
+}
+-dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement
+-dontwarn javax.annotation.**
+-dontwarn kotlin.Unit
+-dontwarn retrofit2.Platform
+-dontwarn retrofit2.Platform$Java8
+-keep class com.example.data.remote.** { *; }
+-keepclassmembers class com.example.data.remote.** {
+    @com.squareup.moshi.Json <fields>;
+    <init>(...);
+}
+-keepclassmembers class * {
+    @com.squareup.moshi.FromJson <methods>;
+    @com.squareup.moshi.ToJson <methods>;
+}
+-keep class kotlin.Metadata { *; }
+

@@ -24,6 +24,34 @@ object DrxUpdateCatalog {
   val entries: List<AppUpdateEntry> =
     listOf(
       AppUpdateEntry(
+        versionNumber = "1.31.0",
+        releaseDate = "2026-11-30",
+        title = "DRX Game Space Control Center, Auto Floating Control & Social Community",
+        badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.FIXED, UpdateBadgeType.SECURITY),
+        newFeatures =
+          listOf(
+            "Merombak Floating HUD menjadi DRX GAME SPACE (Performance Control Center) dengan navigasi rel vertikal 6 ikon vektor (Perf, Tools, Apps, Monitor, Custom, Settings), gauge FPS animasi, badge status telemetri, dan 10 Gaming Tools cepat.",
+            "Menghadirkan Auto Floating Control yang memunculkan HUD otomatis saat game berada di foreground dan menyembunyikannya dengan rapi saat keluar ke launcher atau layar DRX tanpa memutus layanan.",
+            "Menghadirkan SocialCounterViewModel berbasis Retrofit, OkHttp, dan Moshi untuk YouTube Data API v3, TikTok Research API (@ahmdmlyadi_ dan supporter terkunci NANAY @naila27302), cache lokal, dan stempel Last Updated.",
+          ),
+        improvements =
+          listOf(
+            "Menyelaraskan seluruh Floating HUD bebas emoji menggunakan ikon vektor tajam serta kontrol kustomisasi opacity, skala panel, posisi tepi, dan auto-hide langsung di panel.",
+            "Memindahkan konfigurasi API sosial ke Secrets & BuildConfig tanpa key literal di repositori.",
+          ),
+        bugFixes =
+          listOf(
+            "Memperbaiki masalah Floating HUD yang tetap tertinggal di luar game atau hilang permanen setelah berpindah aplikasi / Recent Apps.",
+            "Menampilkan status jujur API Access Required / API Key Not Configured saat kuota atau otorisasi API pihak ketiga tidak tersedia.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Mengoptimalkan DrxCircularFpsGaugeView dengan caching SweepGradient di onSizeChanged serta pembersihan seluruh peringatan Android Lint.",
+          ),
+        additionalNotes =
+          "Versi v1.31.0 (versionCode 10) menjaga profil supporter read-only NANAY (@naila27302) serta 100% kejujuran metrik OS tanpa root.",
+      ),
+      AppUpdateEntry(
         versionNumber = "1.30.0",
         releaseDate = "2026-11-26",
         title = "DRX Aether Reconstruction — iOS-Inspired Futuristic Gaming Ecosystem",

@@ -229,7 +229,10 @@ interface AppStrings {
   val officialSupporterBadge: String
   val supporterDescription: String
   val socialCountersTitle: String
+  val socialCommunityTitle: String
   val dataUnavailableLabel: String
+  val apiAccessRequiredLabel: String
+  val apiKeyMissingLabel: String
   val lastUpdatedLabel: String
   val refreshStatsBtn: String
   val appInfoSectionTitle: String
@@ -652,7 +655,10 @@ object IndonesianStrings : AppStrings {
   override val officialSupporterBadge = "OFFICIAL SUPPORTER"
   override val supporterDescription = "Special appreciation to Nanay for supporting DRX GAME TURBO PRO."
   override val socialCountersTitle = "SOCIAL COUNTERS"
+  override val socialCommunityTitle = "DRX SOCIAL COMMUNITY"
   override val dataUnavailableLabel = "Data Unavailable"
+  override val apiAccessRequiredLabel = "API Access Required"
+  override val apiKeyMissingLabel = "API Key Not Configured"
   override val lastUpdatedLabel = "Pembaruan Terakhir"
   override val refreshStatsBtn = "Refresh"
   override val appInfoSectionTitle = "APPLICATION INFORMATION"
@@ -1046,7 +1052,10 @@ object EnglishStrings : AppStrings {
   override val officialSupporterBadge = "OFFICIAL SUPPORTER"
   override val supporterDescription = "Special appreciation to Nanay for supporting DRX GAME TURBO PRO."
   override val socialCountersTitle = "SOCIAL COUNTERS"
+  override val socialCommunityTitle = "DRX SOCIAL COMMUNITY"
   override val dataUnavailableLabel = "Data Unavailable"
+  override val apiAccessRequiredLabel = "API Access Required"
+  override val apiKeyMissingLabel = "API Key Not Configured"
   override val lastUpdatedLabel = "Last Updated"
   override val refreshStatsBtn = "Refresh"
   override val appInfoSectionTitle = "APPLICATION INFORMATION"

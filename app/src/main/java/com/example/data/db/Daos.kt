@@ -240,6 +240,9 @@ interface GameProfileAutomationDao {
   @Query("SELECT * FROM game_profile_automations ORDER BY updatedAtMs DESC")
   fun observeAll(): Flow<List<GameProfileAutomationEntity>>
 
+  @Query("SELECT * FROM game_profile_automations ORDER BY updatedAtMs DESC")
+  suspend fun getAllSnapshot(): List<GameProfileAutomationEntity>
+
   @Query("SELECT * FROM game_profile_automations WHERE packageName = :packageName LIMIT 1")
   suspend fun getByPackage(packageName: String): GameProfileAutomationEntity?
 
@@ -252,3 +255,58 @@ interface GameProfileAutomationDao {
   @Query("DELETE FROM game_profile_automations")
   suspend fun clearAll()
 }
+
+@Dao
+interface GameStorageHistoryDao {
+  @Query("SELECT * FROM game_storage_history ORDER BY recordedAtMs DESC LIMIT 300")
+  fun observeAll(): Flow<List<GameStorageHistoryEntity>>
+
+  @Query("SELECT * FROM game_storage_history WHERE packageName = :packageName ORDER BY recordedAtMs DESC LIMIT 2")
+  suspend fun getLatestTwoForPackage(packageName: String): List<GameStorageHistoryEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(item: GameStorageHistoryEntity): Long
+
+  @Query("DELETE FROM game_storage_history")
+  suspend fun clearAll()
+}
+
+@Dao
+interface PermissionAuditDao {
+  @Query("SELECT * FROM permission_audit_logs ORDER BY timestampMs DESC LIMIT 120")
+  fun observeAll(): Flow<List<PermissionAuditEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(item: PermissionAuditEntity): Long
+
+  @Query("DELETE FROM permission_audit_logs")
+  suspend fun clearAll()
+}
+
+@Dao
+interface RemoteAnnouncementDao {
+  @Query("SELECT * FROM remote_announcements ORDER BY publishedAt DESC, cachedAtMs DESC LIMIT 120")
+  fun observeAll(): Flow<List<RemoteAnnouncementEntity>>
+
+  @Query("SELECT * FROM remote_announcements ORDER BY publishedAt DESC, cachedAtMs DESC LIMIT 120")
+  suspend fun getAllSnapshot(): List<RemoteAnnouncementEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAll(items: List<RemoteAnnouncementEntity>)
+
+  @Query("UPDATE remote_announcements SET isRead = 1 WHERE id = :id")
+  suspend fun markRead(id: String)
+
+  @Query("UPDATE remote_announcements SET isRead = 1 WHERE isRead = 0")
+  suspend fun markAllRead()
+
+  @Query("UPDATE remote_announcements SET isDismissed = 1, isRead = 1 WHERE id = :id")
+  suspend fun markDismissed(id: String)
+
+  @Query("DELETE FROM remote_announcements WHERE id = :id")
+  suspend fun deleteById(id: String)
+
+  @Query("DELETE FROM remote_announcements")
+  suspend fun clearAll()
+}
+

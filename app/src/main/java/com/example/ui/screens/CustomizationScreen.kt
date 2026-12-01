@@ -50,11 +50,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.Tune
+import com.example.data.model.AnimationIntensity
 import com.example.data.model.DrxEdition
 import com.example.data.model.DrxThemePreset
+import com.example.data.model.FloatingPanelStyle
+import com.example.data.model.HudIconStyle
 import com.example.data.model.LanguageMode
+import com.example.data.model.StatDisplayDensity
+import com.example.data.model.TextScalePreset
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
+import com.example.system.safeRoundToInt
+import com.example.ui.theme.DrxCustomSlider
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxHairlineDivider
 import com.example.ui.theme.DrxNotificationBanner
@@ -63,6 +71,7 @@ import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxSectionHeader
 import com.example.ui.theme.DrxStatusPill
+import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.LocalDrxColors
 import com.example.ui.viewmodel.DrxMainViewModel
 
@@ -281,6 +290,170 @@ fun CustomizationScreen(
             modifier = Modifier.weight(1f).testTag("reset_wallpaper_btn"),
           )
         }
+      }
+    }
+
+    // Customization Studio (Live Preview + 5 Style Selectors + Floating Alpha)
+    item {
+      DrxGlassCard(
+        accentColor = drxColors.neonCyan,
+        highlighted = true,
+        cornerRadius = 22.dp,
+        modifier = Modifier.testTag("customization_studio_card"),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Default.Tune, contentDescription = null, tint = drxColors.neonCyan, modifier = Modifier.size(20.dp))
+          Spacer(Modifier.width(8.dp))
+          DrxSectionHeader(title = strings.customizationStudioTitle)
+        }
+        Spacer(Modifier.height(10.dp))
+
+        // Live Preview Card
+        val previewBorder =
+          when (prefs.floatingPanelStyle) {
+            FloatingPanelStyle.CYBER_GRID -> drxColors.neonCyan
+            FloatingPanelStyle.MINIMAL_HUD -> drxColors.glassBorder
+            FloatingPanelStyle.DRX_GLASS -> drxColors.electricBlue
+          }
+        Surface(
+          shape = RoundedCornerShape(if (prefs.floatingPanelStyle == FloatingPanelStyle.MINIMAL_HUD) 14.dp else 18.dp),
+          color = drxColors.secondaryBg.copy(alpha = prefs.floatingAlpha.coerceIn(0.55f, 1.0f)),
+          border = BorderStroke(1.2.dp, previewBorder),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "HUD 2.0 • ${if (isIndo) prefs.floatingPanelStyle.labelId else prefs.floatingPanelStyle.labelEn}",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = drxColors.neonCyan,
+              )
+              DrxStatusPill(
+                text = if (isIndo) prefs.hudIconStyle.labelId else prefs.hudIconStyle.labelEn,
+                color = drxColors.electricBlue,
+              )
+            }
+            Text(
+              text =
+                if (prefs.statDisplayDensity == StatDisplayDensity.COMPACT) "FPS 60 • RAM 52% • 36.2°C"
+                else "FPS 60.0 • CPU OS Restricted • RAM 4.1 GB Free • Temp 36.2°C • Ping 24 ms",
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = "${if (isIndo) "Animasi" else "Motion"}: ${if (isIndo) prefs.animationIntensity.labelId else prefs.animationIntensity.labelEn} • ${if (isIndo) "Teks" else "Text"}: ${if (isIndo) prefs.textScalePreset.labelId else prefs.textScalePreset.labelEn}",
+              style = DrxTypographyTokens.caption,
+              color = drxColors.silver,
+            )
+          }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+          text = if (isIndo) "Gaya Panel Floating" else "Floating Panel Style",
+          style = MaterialTheme.typography.labelLarge,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          FloatingPanelStyle.entries.forEach { style ->
+            DrxFilterPill(
+              label = if (isIndo) style.labelId else style.labelEn,
+              selected = prefs.floatingPanelStyle == style,
+              onClick = { viewModel.setCustomizationStudioConfig(floatingPanelStyle = style) },
+              modifier = Modifier.testTag("studio_panel_${style.id}"),
+            )
+          }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text = if (isIndo) "Intensitas Animasi" else "Animation Intensity",
+          style = MaterialTheme.typography.labelLarge,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          AnimationIntensity.entries.forEach { intensity ->
+            DrxFilterPill(
+              label = if (isIndo) intensity.labelId else intensity.labelEn,
+              selected = prefs.animationIntensity == intensity,
+              onClick = { viewModel.setCustomizationStudioConfig(animationIntensity = intensity) },
+              modifier = Modifier.testTag("studio_anim_${intensity.id}"),
+            )
+          }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text = if (isIndo) "Kepadatan Data Telemetri" else "Telemetry Stat Density",
+          style = MaterialTheme.typography.labelLarge,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          StatDisplayDensity.entries.forEach { density ->
+            DrxFilterPill(
+              label = if (isIndo) density.labelId else density.labelEn,
+              selected = prefs.statDisplayDensity == density,
+              onClick = { viewModel.setCustomizationStudioConfig(statDisplayDensity = density) },
+              modifier = Modifier.testTag("studio_density_${density.id}"),
+            )
+          }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text = if (isIndo) "Skala Ukuran Teks" else "UI Text Scale Preset",
+          style = MaterialTheme.typography.labelLarge,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          TextScalePreset.entries.forEach { scale ->
+            DrxFilterPill(
+              label = if (isIndo) scale.labelId else scale.labelEn,
+              selected = prefs.textScalePreset == scale,
+              onClick = { viewModel.setCustomizationStudioConfig(textScalePreset = scale) },
+              modifier = Modifier.testTag("studio_text_scale_${scale.id}"),
+            )
+          }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text = if (isIndo) "Gaya Ikon HUD" else "HUD Icon Style",
+          style = MaterialTheme.typography.labelLarge,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          HudIconStyle.entries.forEach { iconStyle ->
+            DrxFilterPill(
+              label = if (isIndo) iconStyle.labelId else iconStyle.labelEn,
+              selected = prefs.hudIconStyle == iconStyle,
+              onClick = { viewModel.setCustomizationStudioConfig(hudIconStyle = iconStyle) },
+              modifier = Modifier.testTag("studio_icon_${iconStyle.id}"),
+            )
+          }
+        }
+
+        DrxHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+          Text(
+            text = if (isIndo) "Transparansi Floating HUD" else "Floating HUD Opacity",
+            style = MaterialTheme.typography.labelLarge,
+          )
+          Text(
+            text = "${(prefs.floatingAlpha * 100f).safeRoundToInt(90)}%",
+            style = DrxTypographyTokens.numericReadout,
+            color = drxColors.neonCyan,
+          )
+        }
+        DrxCustomSlider(
+          value = prefs.floatingAlpha.coerceIn(0.55f, 1.0f),
+          onValueChange = { next -> viewModel.updateFloatingAppearance(next, prefs.floatingScale) },
+          valueRange = 0.55f..1.0f,
+        )
       }
     }
 

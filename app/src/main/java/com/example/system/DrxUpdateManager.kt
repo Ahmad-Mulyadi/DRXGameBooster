@@ -75,9 +75,14 @@ object UpdatePolicyEngine {
     targetVersionCode: Int,
     lastOfferedVersionCode: Int,
     skipCount: Int,
+    forceUpdate: Boolean = false,
+    minSupportedAppVersionCode: Int = 1,
   ): UpdateOfferPolicyState {
     if (targetVersionCode <= currentVersionCode || targetVersionCode <= 0) {
       return UpdateOfferPolicyState.NONE
+    }
+    if (forceUpdate || currentVersionCode < minSupportedAppVersionCode) {
+      return UpdateOfferPolicyState.MANDATORY_REQUIRED
     }
     if (lastOfferedVersionCode != targetVersionCode) {
       return UpdateOfferPolicyState.OPTIONAL_OFFER_1
@@ -270,11 +275,20 @@ object UpdatePolicyEngine {
         obj.has("fileSizeBytes") && obj.optLong("fileSizeBytes", 0L) > 0L -> obj.optLong("fileSizeBytes", 0L)
         else -> obj.optLong("apkSize", 0L).coerceAtLeast(0L)
       }
+    val hasExplicitMinSdk = obj.has("minSdkVersion") && obj.optInt("minSdkVersion", 0) > 0
     val minSdk =
-      if (obj.has("minimumSupportedVersion") && obj.optInt("minimumSupportedVersion", 0) > 0) {
+      if (hasExplicitMinSdk) {
+        obj.optInt("minSdkVersion", 24)
+      } else if (obj.has("minimumSupportedVersion") && obj.optInt("minimumSupportedVersion", 0) >= 21) {
         obj.optInt("minimumSupportedVersion", 24)
       } else {
-        obj.optInt("minSdkVersion", 24)
+        24
+      }
+    val minSupportedAppVersion =
+      when {
+        obj.has("minSupportedAppVersionCode") -> obj.optInt("minSupportedAppVersionCode", 1).coerceAtLeast(1)
+        hasExplicitMinSdk && obj.has("minimumSupportedVersion") -> obj.optInt("minimumSupportedVersion", 1).coerceAtLeast(1)
+        else -> 1
       }
     val releaseType =
       obj.optString("releaseType", "").ifBlank { obj.optString("apkType", "release") }
@@ -285,16 +299,19 @@ object UpdatePolicyEngine {
     val dlUrl =
       obj.optString("downloadUrl", "").ifBlank { obj.optString("apkUrl", "") }
     val notesList = parseStringOrArray(obj, "releaseNotes")
+    val changelogFallback = obj.optString("changelog", "")
     val releaseNotesJoined =
       if (notesList.isNotEmpty()) notesList.joinToString("\n")
-      else obj.optString("releaseNotes", "")
+      else obj.optString("releaseNotes", "").ifBlank { changelogFallback }
     val bugFixes = parseStringOrArray(obj, "bugFixes")
     val improvements = parseStringOrArray(obj, "improvements")
     val releaseChannel =
       obj.optString("releaseChannel", "").ifBlank { obj.optString("channel", "stable") }
+    val forceUpdate = obj.optBoolean("forceUpdate", false)
     val mandatory =
-      if (obj.has("isMandatorySuggested")) obj.optBoolean("isMandatorySuggested", false)
-      else obj.optBoolean("mandatory", false)
+      forceUpdate ||
+        if (obj.has("isMandatorySuggested")) obj.optBoolean("isMandatorySuggested", false)
+        else obj.optBoolean("mandatory", false)
 
     return UpdateManifest(
       versionName = obj.optString("versionName", BuildConfig.VERSION_NAME),
@@ -314,6 +331,8 @@ object UpdatePolicyEngine {
       bugFixes = bugFixes,
       improvements = improvements,
       releaseChannel = releaseChannel,
+      forceUpdate = forceUpdate,
+      minSupportedAppVersionCode = minSupportedAppVersion,
     )
   }
 

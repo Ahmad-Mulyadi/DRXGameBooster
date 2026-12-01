@@ -54,6 +54,8 @@ class NetworkDiagnosticsManager {
       var lost = 0
       val count = probeCount.coerceIn(4, 20)
 
+      val totalSteps = count + if (includeSpeedTest) 8 else 0
+
       for (i in 0 until count) {
         val rtt = measureSinglePing(host)
         if (rtt != null) {
@@ -61,10 +63,11 @@ class NetworkDiagnosticsManager {
         } else {
           lost++
         }
-        onProgress((i + 1).toFloat() / (count + if (includeSpeedTest) 4 else 0))
+        onProgress((i + 1).toFloat() / totalSteps)
         delay(90)
       }
 
+      val canMeasureSpeed = includeSpeedTest && samples.isNotEmpty()
       val avgPing = if (samples.isNotEmpty()) samples.average().toFloat() else 0f
       val jitter =
         if (samples.size >= 2) {
@@ -79,13 +82,23 @@ class NetworkDiagnosticsManager {
       val packetLossPct = (lost.toFloat() / count.toFloat()) * 100f
 
       val downloadMbps =
-        if (includeSpeedTest && samples.isNotEmpty()) {
+        if (canMeasureSpeed) {
           measureDownloadMbps { p ->
-            val base = count.toFloat() / (count + 4)
-            onProgress(base + p * (4f / (count + 4)))
+            val base = count.toFloat() / totalSteps
+            onProgress(base + p * (4f / totalSteps))
           }
         } else {
           0f
+        }
+
+      val (uploadMbps, uploadNote) =
+        if (canMeasureSpeed) {
+          measureUploadMbps { p ->
+            val base = (count + 4).toFloat() / totalSteps
+            onProgress(base + p * (4f / totalSteps))
+          }
+        } else {
+          0f to if (samples.isEmpty()) "Offline or endpoint unreachable" else "Speed test skipped"
         }
       onProgress(1f)
 
@@ -99,6 +112,15 @@ class NetworkDiagnosticsManager {
           (100f - pingPenalty - jitterPenalty - lossPenalty).roundToInt().coerceIn(5, 100)
         }
 
+      val qualitySummary =
+        when {
+          samples.isEmpty() -> "Offline / Unreachable"
+          stabilityScore >= 85 && avgPing <= 45f && packetLossPct == 0f -> "Competitive Ready"
+          stabilityScore >= 70 && packetLossPct < 3f -> "Stable for Gaming"
+          stabilityScore >= 50 -> "Moderate Jitter / Latency"
+          else -> "Unstable Connection"
+        }
+
       NetworkDiagnosticResult(
         host = host.trim().ifBlank { "1.1.1.1" },
         pingMs = avgPing,
@@ -108,6 +130,9 @@ class NetworkDiagnosticsManager {
         stabilityScore = stabilityScore,
         samplesMs = samples,
         networkType = networkType,
+        uploadMbps = uploadMbps,
+        uploadNote = uploadNote,
+        qualitySummary = qualitySummary,
       )
     }
 
@@ -125,7 +150,7 @@ class NetworkDiagnosticsManager {
           connectTimeout = 3500
           readTimeout = 5000
           requestMethod = "GET"
-          setRequestProperty("User-Agent", "DRXGameTurboPro/1.0")
+          setRequestProperty("User-Agent", "DRXGameTurboPro/1.35")
         }
         conn.connect()
         if (conn.responseCode in 200..299) {
@@ -133,7 +158,7 @@ class NetworkDiagnosticsManager {
           val buffer = ByteArray(16 * 1024)
           var totalBytes = 0L
           val startNs = System.nanoTime()
-          val maxDurationNs = 3_500_000_000L
+          val maxDurationNs = 3_000_000_000L
           while (true) {
             val read = input.read(buffer)
             if (read == -1) break
@@ -156,5 +181,52 @@ class NetworkDiagnosticsManager {
       }
     }
     return 0f
+  }
+
+  private fun measureUploadMbps(onFraction: (Float) -> Unit): Pair<Float, String> {
+    val uploadUrls =
+      listOf(
+        "https://speed.cloudflare.com/__up",
+        "https://httpbin.org/post",
+      )
+    val payloadChunk = ByteArray(32 * 1024) { 0x5A }
+    val targetTotalBytes = 512 * 1024 // 512 KB lightweight probe to conserve mobile data
+    for (urlStr in uploadUrls) {
+      var conn: HttpURLConnection? = null
+      try {
+        val url = URL(urlStr)
+        conn = (url.openConnection() as HttpURLConnection).apply {
+          connectTimeout = 3500
+          readTimeout = 5000
+          requestMethod = "POST"
+          doOutput = true
+          setFixedLengthStreamingMode(targetTotalBytes)
+          setRequestProperty("User-Agent", "DRXGameTurboPro/1.35")
+          setRequestProperty("Content-Type", "application/octet-stream")
+        }
+        val startNs = System.nanoTime()
+        var written = 0
+        conn.outputStream.use { out ->
+          while (written < targetTotalBytes) {
+            val toWrite = minOf(payloadChunk.size, targetTotalBytes - written)
+            out.write(payloadChunk, 0, toWrite)
+            written += toWrite
+            onFraction((written.toFloat() / targetTotalBytes.toFloat()).coerceIn(0f, 1f))
+          }
+          out.flush()
+        }
+        val code = conn.responseCode
+        val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+        if (code in 200..299 && written > 0) {
+          val mbps = ((written * 8.0) / elapsedSec / 1_000_000.0).toFloat()
+          return mbps to "Measured via HTTPS POST (512 KB sample; results vary by server load)"
+        }
+      } catch (_: Throwable) {
+        // Try fallback endpoint
+      } finally {
+        conn?.disconnect()
+      }
+    }
+    return 0f to "Upload endpoint unreachable or blocked by network"
   }
 }

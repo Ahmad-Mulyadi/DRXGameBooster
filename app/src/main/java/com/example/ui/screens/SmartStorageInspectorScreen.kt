@@ -78,6 +78,7 @@ fun SmartStorageInspectorScreen(
   val lifecycleOwner = LocalLifecycleOwner.current
   val prefs by diagnosticsViewModel.userPrefs.collectAsStateWithLifecycle()
   val snapshot by diagnosticsViewModel.smartStorage.collectAsStateWithLifecycle()
+  val detailedGames by diagnosticsViewModel.detailedGameStorage.collectAsStateWithLifecycle()
   val isRefreshing by diagnosticsViewModel.isRefreshingStorage.collectAsStateWithLifecycle()
   val isClearing by diagnosticsViewModel.isClearingCache.collectAsStateWithLifecycle()
   val actionBanner by diagnosticsViewModel.actionBanner.collectAsStateWithLifecycle()
@@ -274,7 +275,44 @@ fun SmartStorageInspectorScreen(
         }
       }
 
-      if (snap.topGamesStorage.isNotEmpty()) {
+      if (detailedGames.isNotEmpty()) {
+        item {
+          DrxSectionHeader(title = if (isIndo) "Rincian Penyimpanan Game & Delta" else "Detailed Game Storage & Delta")
+        }
+        items(detailedGames, key = { it.packageName }) { detail ->
+          DrxGlassCard(contentPadding = PaddingValues(12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(detail.appName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                  text = "v${detail.versionName} • ${detail.packageName}",
+                  style = DrxTypographyTokens.caption,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              Text(
+                text = detail.totalBytes?.let { TimeAndSizeFormatters.formatBytesAuto(it) } ?: if (detail.storageAccessRestricted) "Restricted" else "-",
+                style = DrxTypographyTokens.numericReadout,
+                color = drxColors.neonCyan,
+              )
+            }
+            if (detail.appBytes != null || detail.dataBytes != null || detail.cacheBytes != null) {
+              Spacer(Modifier.height(6.dp))
+              val deltaPart = detail.deltaBytes?.let { d ->
+                val sign = if (d >= 0L) "+" else "-"
+                " • Delta: $sign${TimeAndSizeFormatters.formatBytesAuto(kotlin.math.abs(d))}"
+              } ?: ""
+              Text(
+                text = "App ${detail.appBytes?.let { TimeAndSizeFormatters.formatBytesAuto(it) } ?: "-"} • Data ${detail.dataBytes?.let { TimeAndSizeFormatters.formatBytesAuto(it) } ?: "-"} • Cache ${detail.cacheBytes?.let { TimeAndSizeFormatters.formatBytesAuto(it) } ?: "-"}$deltaPart",
+                style = DrxTypographyTokens.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      } else if (snap.topGamesStorage.isNotEmpty()) {
         item {
           DrxSectionHeader(title = if (isIndo) "Ukuran Game Teratas (StorageStatsManager)" else "Top Installed Games (StorageStatsManager)")
         }

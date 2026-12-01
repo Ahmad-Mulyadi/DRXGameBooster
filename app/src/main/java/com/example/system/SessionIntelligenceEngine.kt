@@ -1,17 +1,27 @@
 package com.example.system
 
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.os.PowerManager
 import com.example.data.db.GameEntity
 import com.example.data.db.GameSessionEntity
+import com.example.data.db.NetworkTestEntity
+import com.example.data.model.BackgroundActivityCandidate
 import com.example.data.model.DayActivityBucket
+import com.example.data.model.GameHealthBadge
+import com.example.data.model.GameHealthScoreSummary
 import com.example.data.model.SessionComparisonMetric
 import com.example.data.model.SessionIntelligenceSummary
 import com.example.data.model.SystemGameUsageSummary
+import com.example.data.model.SystemTelemetry
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 object SessionIntelligenceEngine {
 
@@ -225,5 +235,167 @@ object SessionIntelligenceEngine {
         appendLine("- ${fmt.format(Date(s.startedAt))} | ${s.gameName} | ${TimeAndSizeFormatters.formatDurationCompact(s.durationMs, isIndo)} | ${s.profileUsed} | ${s.batteryStartPercent}%->${s.batteryEndPercent}% | ${String.format(Locale.US, "%.1f°C", s.peakTempC)}")
       }
     }
+  }
+
+  fun formatExportJson(
+    summary: SessionIntelligenceSummary,
+    sessions: List<GameSessionEntity>,
+    healthScore: GameHealthScoreSummary?,
+  ): String {
+    val root = JSONObject()
+    root.put("app", "DRX GAME TURBO PRO")
+    root.put("generatedAtMs", System.currentTimeMillis())
+    root.put("totalGamingTimeMs", summary.totalGamingTimeMs)
+    root.put("totalSessionsCount", summary.totalSessionsCount)
+    root.put("averageSessionDurationMs", summary.averageSessionDurationMs)
+    root.put("mostPlayedGameName", summary.mostPlayedGameName ?: JSONObject.NULL)
+    if (healthScore != null) {
+      val hs = JSONObject()
+      hs.put("score", healthScore.score)
+      hs.put("badge", healthScore.badge.id)
+      hs.put("summary", healthScore.breakdownSummary)
+      root.put("gameHealthScore", hs)
+    }
+    val arr = JSONArray()
+    sessions.take(40).forEach { s ->
+      arr.put(
+        JSONObject().apply {
+          put("gameName", s.gameName)
+          put("packageName", s.gamePackageName)
+          put("startedAt", s.startedAt)
+          put("endedAt", s.endedAt)
+          put("durationMs", s.durationMs)
+          put("profileUsed", s.profileUsed)
+          put("batteryStartPercent", s.batteryStartPercent)
+          put("batteryEndPercent", s.batteryEndPercent)
+          put("peakTempC", s.peakTempC.toDouble())
+        }
+      )
+    }
+    root.put("sessions", arr)
+    return root.toString(2)
+  }
+
+  fun computeHealthScore(
+    telemetry: SystemTelemetry,
+    recentWarningsCount: Int,
+    latestNetworkTest: NetworkTestEntity?,
+    isIndo: Boolean,
+  ): GameHealthScoreSummary {
+    var score = 100
+    val notes = mutableListOf<String>()
+
+    val usedRam = telemetry.memoryInfo.usedPercent
+    when {
+      telemetry.memoryInfo.lowMemory || usedRam >= 90f -> {
+        score -= 26
+        notes += if (isIndo) "RAM sangat padat" else "RAM critically tight"
+      }
+      usedRam >= 78f -> {
+        score -= 14
+        notes += if (isIndo) "RAM mulai penuh" else "Elevated RAM pressure"
+      }
+      else -> notes += if (isIndo) "RAM sehat" else "RAM healthy"
+    }
+
+    val temp = telemetry.batteryInfo.temperatureC
+    when {
+      telemetry.thermalStatusCode >= PowerManager.THERMAL_STATUS_SEVERE || temp >= 43f -> {
+        score -= 26
+        notes += if (isIndo) "Suhu tinggi" else "High thermal load"
+      }
+      telemetry.thermalStatusCode >= PowerManager.THERMAL_STATUS_MODERATE || temp >= 39.5f -> {
+        score -= 12
+        notes += if (isIndo) "Mulai hangat" else "Warm thermal state"
+      }
+      else -> notes += if (isIndo) "Thermal aman" else "Thermal normal"
+    }
+
+    val freeMb = telemetry.storageInfo.freeBytes / (1024L * 1024L)
+    if (freeMb in 1L..512L) {
+      score -= 15
+      notes += if (isIndo) "Storage rendah" else "Low storage"
+    } else if (freeMb in 513L..1500L) {
+      score -= 6
+    }
+
+    if (telemetry.batteryInfo.levelPercent in 1..15 && !telemetry.batteryInfo.isCharging) {
+      score -= 10
+      notes += if (isIndo) "Baterai lemah" else "Low battery"
+    }
+
+    if (latestNetworkTest != null) {
+      when {
+        latestNetworkTest.stabilityScore < 55 -> {
+          score -= 15
+          notes += if (isIndo) "Jaringan labil" else "Unstable network"
+        }
+        latestNetworkTest.stabilityScore < 75 -> score -= 7
+      }
+    } else if (!telemetry.networkSnapshot.isConnected) {
+      score -= 10
+    }
+
+    if (recentWarningsCount > 0) {
+      score -= (recentWarningsCount * 3).coerceAtMost(12)
+    }
+
+    val bounded = score.coerceIn(20, 100)
+    val badge =
+      when {
+        bounded >= 86 -> GameHealthBadge.EXCELLENT
+        bounded >= 72 -> GameHealthBadge.GOOD
+        bounded >= 55 -> GameHealthBadge.NORMAL
+        else -> GameHealthBadge.NEEDS_ATTENTION
+      }
+    return GameHealthScoreSummary(
+      score = bounded,
+      badge = badge,
+      breakdownSummary = notes.take(3).joinToString(" • "),
+    )
+  }
+
+  fun detectBackgroundActivity(
+    context: Context,
+    gamePackages: Set<String>,
+    hasUsageAccess: Boolean,
+    windowMs: Long = 15L * 60_000L,
+  ): List<BackgroundActivityCandidate> {
+    if (!hasUsageAccess) return emptyList()
+    val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyList()
+    val now = System.currentTimeMillis()
+    val stats = runCatching { usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - windowMs, now) }.getOrNull().orEmpty()
+    val pm = context.packageManager
+    val selfPkg = context.packageName
+
+    return stats
+      .asSequence()
+      .filter { item ->
+        val pkg = item.packageName ?: return@filter false
+        pkg != selfPkg &&
+          pkg !in gamePackages &&
+          !pkg.startsWith("com.android.systemui") &&
+          !pkg.startsWith("com.android.launcher") &&
+          !pkg.startsWith("com.google.android.apps.nexuslauncher") &&
+          item.lastTimeUsed >= now - windowMs &&
+          item.totalTimeInForeground >= 15_000L
+      }
+      .sortedByDescending { it.lastTimeUsed }
+      .distinctBy { it.packageName }
+      .take(6)
+      .map { item ->
+        val label =
+          runCatching {
+            val info = pm.getApplicationInfo(item.packageName, 0)
+            pm.getApplicationLabel(info).toString()
+          }.getOrNull()?.takeIf { it.isNotBlank() } ?: item.packageName.substringAfterLast('.')
+        BackgroundActivityCandidate(
+          packageName = item.packageName,
+          appName = label,
+          totalForegroundMs = item.totalTimeInForeground,
+          lastTimeUsedMs = item.lastTimeUsed,
+        )
+      }
+      .toList()
   }
 }

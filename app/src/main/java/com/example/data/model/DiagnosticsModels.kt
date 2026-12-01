@@ -38,6 +38,18 @@ data class LagCauseFinding(
   val explanation: String,
   val evidence: String,
   val recommendation: String,
+  val impactLevel: String = "",
+  val possibleCauses: List<String> = emptyList(),
+  val postCheckStatus: String = "",
+)
+
+data class LagSnapshotDelta(
+  val previousTimestampMs: Long,
+  val ramDeltaMb: Long,
+  val tempDeltaC: Float,
+  val storageDeltaMb: Long,
+  val pingDeltaMs: Float?,
+  val summary: String,
 )
 
 data class LagDiagnosticReport(

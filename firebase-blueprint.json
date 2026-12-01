@@ -1,0 +1,84 @@
+{
+  "projectName": "DRX GAME TURBO PRO Control System",
+  "collections": {
+    "announcements": {
+      "description": "Remote announcements published via Discord Owner Bot & Backend API",
+      "fields": {
+        "id": "string",
+        "title": "string",
+        "description": "string",
+        "category": "GENERAL|IMPORTANT|UPDATE|EVENT|MAINTENANCE|SECURITY|GAMING_TIPS|FEATURE_NEWS|SYSTEM_NOTICE",
+        "imageUrl": "string (https optional)",
+        "buttonText": "string",
+        "buttonUrl": "string (https or drx:// route optional)",
+        "priority": "LOW|NORMAL|HIGH|CRITICAL",
+        "targetVersion": "string (optional)",
+        "targetAudience": "ALL|OUTDATED|LATEST",
+        "showOnce": "boolean",
+        "soundEnabled": "boolean",
+        "enabled": "boolean",
+        "isPopup": "boolean",
+        "publishDate": "timestamp|epochMs",
+        "expirationDate": "timestamp|epochMs|null",
+        "createdAt": "timestamp|epochMs",
+        "updatedAt": "timestamp|epochMs",
+        "publishedAt": "timestamp|epochMs",
+        "createdBy": "string",
+        "updatedBy": "string"
+      }
+    },
+    "app_updates": {
+      "description": "Verified Android APK update releases published via Build Integration or Discord Bot",
+      "fields": {
+        "versionName": "string",
+        "versionCode": "number",
+        "packageName": "string",
+        "downloadUrl": "string (https)",
+        "checksumSha256": "string (64-char hex)",
+        "fileSize": "number",
+        "releaseNotes": "string",
+        "forceUpdate": "boolean",
+        "minimumSupportedVersion": "number",
+        "createdAt": "timestamp|epochMs"
+      }
+    },
+    "app_config": {
+      "description": "Global remote switches for maintenance mode, popup visibility, and latest version",
+      "fields": {
+        "maintenanceEnabled": "boolean",
+        "maintenanceTitle": "string",
+        "maintenanceDescription": "string",
+        "estimatedCompletion": "string",
+        "latestVersionCode": "number",
+        "latestVersionName": "string",
+        "announcementEnabled": "boolean",
+        "popupEnabled": "boolean",
+        "updatedAt": "timestamp|epochMs"
+      }
+    },
+    "devices": {
+      "description": "Anonymous device installation telemetry & optional FCM token registry",
+      "fields": {
+        "installationId": "string",
+        "fcmToken": "string",
+        "appVersion": "string",
+        "appVersionCode": "number",
+        "lastActiveAt": "timestamp|epochMs",
+        "notificationPreferences": "map"
+      }
+    },
+    "audit_logs": {
+      "description": "Immutable Discord owner & admin action audit trail",
+      "fields": {
+        "actionId": "string",
+        "command": "string",
+        "ownerId": "string",
+        "guildId": "string",
+        "action": "string",
+        "target": "string",
+        "timestamp": "timestamp|epochMs",
+        "result": "SUCCESS|FAILED|DENIED"
+      }
+    }
+  }
+}

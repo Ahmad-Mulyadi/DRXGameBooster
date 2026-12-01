@@ -19,6 +19,9 @@ class DrxRepository(private val database: DrxDatabase) {
   private val stabilityWarningDao = database.stabilityWarningDao()
   private val sessionTimelineEventDao = database.sessionTimelineEventDao()
   private val gameProfileAutomationDao = database.gameProfileAutomationDao()
+  private val gameStorageHistoryDao = database.gameStorageHistoryDao()
+  private val permissionAuditDao = database.permissionAuditDao()
+  private val remoteAnnouncementDao = database.remoteAnnouncementDao()
 
   val allGames: Flow<List<GameEntity>> = gameDao.observeAllGames()
   val allSessions: Flow<List<GameSessionEntity>> = sessionDao.observeAllSessions()
@@ -36,6 +39,9 @@ class DrxRepository(private val database: DrxDatabase) {
   val stabilityWarnings: Flow<List<StabilityWarningEntity>> = stabilityWarningDao.observeAll()
   val sessionTimelineEvents: Flow<List<SessionTimelineEventEntity>> = sessionTimelineEventDao.observeAll()
   val gameProfileAutomations: Flow<List<GameProfileAutomationEntity>> = gameProfileAutomationDao.observeAll()
+  val gameStorageHistory: Flow<List<GameStorageHistoryEntity>> = gameStorageHistoryDao.observeAll()
+  val permissionAuditLogs: Flow<List<PermissionAuditEntity>> = permissionAuditDao.observeAll()
+  val remoteAnnouncements: Flow<List<RemoteAnnouncementEntity>> = remoteAnnouncementDao.observeAll()
 
   suspend fun getNotesSnapshot(): List<GamingNoteEntity> = allNotes.first()
 
@@ -101,6 +107,8 @@ class DrxRepository(private val database: DrxDatabase) {
     sessionReportDao.clearAll()
     stabilityWarningDao.clearAll()
     sessionTimelineEventDao.clearAll()
+    gameStorageHistoryDao.clearAll()
+    permissionAuditDao.clearAll()
   }
 
   suspend fun insertAnnouncement(item: AnnouncementHistoryEntity) {
@@ -226,6 +234,9 @@ class DrxRepository(private val database: DrxDatabase) {
     sessionTimelineEventDao.clearAll()
   }
 
+  suspend fun getAllGameProfileAutomationsSnapshot(): List<GameProfileAutomationEntity> =
+    gameProfileAutomationDao.getAllSnapshot()
+
   suspend fun getGameProfileAutomation(packageName: String): GameProfileAutomationEntity? =
     gameProfileAutomationDao.getByPackage(packageName)
 
@@ -233,8 +244,80 @@ class DrxRepository(private val database: DrxDatabase) {
     gameProfileAutomationDao.upsert(item)
   }
 
+  suspend fun importGameProfileAutomations(items: List<GameProfileAutomationEntity>) {
+    items.forEach { gameProfileAutomationDao.upsert(it) }
+  }
+
   suspend fun deleteGameProfileAutomation(packageName: String) {
     gameProfileAutomationDao.deleteByPackage(packageName)
+  }
+
+  suspend fun clearGameProfileAutomations() {
+    gameProfileAutomationDao.clearAll()
+  }
+
+  suspend fun recordGameStorageSnapshots(items: List<GameStorageHistoryEntity>) {
+    items.forEach { gameStorageHistoryDao.insert(it) }
+  }
+
+  suspend fun getLatestStorageDeltaForPackage(packageName: String, currentTotalBytes: Long): Long? {
+    val latest = gameStorageHistoryDao.getLatestTwoForPackage(packageName)
+    val baseline = latest.firstOrNull() ?: return null
+    return currentTotalBytes - baseline.totalBytes
+  }
+
+  suspend fun logPermissionAudit(permissionKey: String, actionLabel: String, granted: Boolean) {
+    permissionAuditDao.insert(
+      PermissionAuditEntity(
+        permissionKey = permissionKey,
+        actionLabel = actionLabel,
+        granted = granted,
+      )
+    )
+  }
+
+  suspend fun clearPermissionAuditLogs() {
+    permissionAuditDao.clearAll()
+  }
+
+  suspend fun getRemoteAnnouncementsSnapshot(): List<RemoteAnnouncementEntity> =
+    remoteAnnouncementDao.getAllSnapshot()
+
+  suspend fun syncRemoteAnnouncementsPreservingFlags(incoming: List<RemoteAnnouncementEntity>) {
+    val existingById = remoteAnnouncementDao.getAllSnapshot().associateBy { it.id }
+    val merged =
+      incoming.map { item ->
+        val prev = existingById[item.id]
+        if (prev != null) {
+          item.copy(isRead = prev.isRead, isDismissed = prev.isDismissed)
+        } else {
+          item
+        }
+      }
+    if (merged.isNotEmpty()) {
+      remoteAnnouncementDao.upsertAll(merged)
+    }
+    // Remove announcements deleted/unpublished on server from active cache
+    val incomingIds = incoming.mapTo(HashSet()) { it.id }
+    existingById.keys.filterNot { it in incomingIds }.forEach { staleId ->
+      remoteAnnouncementDao.deleteById(staleId)
+    }
+  }
+
+  suspend fun markRemoteAnnouncementRead(id: String) {
+    remoteAnnouncementDao.markRead(id)
+  }
+
+  suspend fun markAllRemoteAnnouncementsRead() {
+    remoteAnnouncementDao.markAllRead()
+  }
+
+  suspend fun markRemoteAnnouncementDismissed(id: String) {
+    remoteAnnouncementDao.markDismissed(id)
+  }
+
+  suspend fun clearRemoteAnnouncements() {
+    remoteAnnouncementDao.clearAll()
   }
 
   suspend fun clearAllData() {
@@ -252,5 +335,8 @@ class DrxRepository(private val database: DrxDatabase) {
     stabilityWarningDao.clearAll()
     sessionTimelineEventDao.clearAll()
     gameProfileAutomationDao.clearAll()
+    gameStorageHistoryDao.clearAll()
+    permissionAuditDao.clearAll()
+    remoteAnnouncementDao.clearAll()
   }
 }

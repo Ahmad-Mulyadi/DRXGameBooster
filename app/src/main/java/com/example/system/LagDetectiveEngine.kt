@@ -1,10 +1,12 @@
 package com.example.system
 
 import android.os.PowerManager
+import com.example.data.db.LagReportEntity
 import com.example.data.model.LagCategory
 import com.example.data.model.LagCauseFinding
 import com.example.data.model.LagDiagnosticReport
 import com.example.data.model.LagMetricTileData
+import com.example.data.model.LagSnapshotDelta
 import com.example.data.model.LagStatus
 import com.example.data.model.LagThresholdConfig
 import com.example.data.model.NetworkDiagnosticResult
@@ -470,6 +472,8 @@ class LagDetectiveEngine {
           if (cpuRatioPct == null) " Raw CPU load restricted by Android OS." else ""
       }
 
+    val enrichedFindings = findings.map { enrichFinding(it, isIndo) }
+
     return LagDiagnosticReport(
       timestampMs = System.currentTimeMillis(),
       overallStatus = worstStatus,
@@ -478,7 +482,7 @@ class LagDetectiveEngine {
       confidencePercent = confidence,
       completenessNote = completenessNote,
       metricTiles = tiles,
-      findings = findings,
+      findings = enrichedFindings,
       recommendationSummary =
         prioritizedFinding?.recommendation
           ?: if (isIndo) "Perangkat dalam kondisi optimal untuk bermain." else "Device is in healthy gaming condition.",
@@ -491,6 +495,108 @@ class LagDetectiveEngine {
       networkPingMs = networkDiag?.pingMs,
       networkJitterMs = networkDiag?.jitterMs,
       networkLossPercent = networkDiag?.packetLossPercent,
+    )
+  }
+
+  private fun enrichFinding(f: LagCauseFinding, isIndo: Boolean): LagCauseFinding {
+    val impact =
+      when (f.status) {
+        LagStatus.HIGH_LOAD, LagStatus.UNSTABLE -> if (isIndo) "Tinggi" else "High"
+        LagStatus.WARNING -> if (isIndo) "Sedang" else "Moderate"
+        LagStatus.DATA_UNAVAILABLE -> if (isIndo) "Terbatas OS" else "OS Restricted"
+        LagStatus.NORMAL -> if (isIndo) "Rendah (Aman)" else "Low (Healthy)"
+      }
+    val causes =
+      when (f.category) {
+        LagCategory.CPU_PRESSURE ->
+          if (f.status == LagStatus.DATA_UNAVAILABLE) {
+            listOf(
+              if (isIndo) "Android 8+ memblokir /proc/stat bagi aplikasi non-root" else "Android 8+ restricts /proc/stat for non-root apps"
+            )
+          } else if (f.status == LagStatus.NORMAL) {
+            listOf(if (isIndo) "Beban komputasi seimbang" else "Balanced CPU load")
+          } else {
+            listOf(
+              if (isIndo) "Banyak proses latar belakang aktif" else "Heavy background app activity",
+              if (isIndo) "Setelan grafis game melebihi kapasitas termal/CPU" else "In-game graphics preset stressing CPU cores",
+            )
+          }
+        LagCategory.MEMORY_PRESSURE ->
+          if (f.status == LagStatus.NORMAL) {
+            listOf(if (isIndo) "Kapasitas RAM tersedia memadai" else "Sufficient free RAM headroom")
+          } else {
+            listOf(
+              if (isIndo) "Aplikasi sosial/browser masih menumpuk di memori" else "Cached background apps holding RAM",
+              if (isIndo) "Sesi game lama memicu akumulasi aset tekstur" else "Long session asset accumulation in memory",
+            )
+          }
+        LagCategory.THERMAL_CONDITION ->
+          if (f.status == LagStatus.NORMAL) {
+            listOf(if (isIndo) "Disipasi panas perangkat terkendali" else "Device heat dissipation is normal")
+          } else {
+            listOf(
+              if (isIndo) "Bermain sambil mengisi daya meningkatkan panas baterai" else "Charging while gaming raises battery heat",
+              if (isIndo) "Kecerahan layar tinggi atau sirkulasi udara tertutup" else "High screen brightness or blocked airflow/case",
+            )
+          }
+        LagCategory.NETWORK_INSTABILITY ->
+          if (f.status == LagStatus.NORMAL) {
+            listOf(if (isIndo) "Rute jaringan menuju endpoint stabil" else "Network path to probe endpoint is steady")
+          } else {
+            listOf(
+              if (isIndo) "Interferensi Wi-Fi 2.4GHz atau sinyal seluler lemah" else "Wi-Fi 2.4GHz congestion or weak cellular signal",
+              if (isIndo) "Sinkronisasi/unduhan latar belakang mengonsumsi bandwidth" else "Background downloads or sync saturating bandwidth",
+            )
+          }
+        LagCategory.STORAGE_PRESSURE ->
+          if (f.status == LagStatus.NORMAL) {
+            listOf(if (isIndo) "Ruang I/O dan cache shader memadai" else "Adequate free I/O and shader cache space")
+          } else {
+            listOf(
+              if (isIndo) "Rekaman/media besar memenuhi penyimpanan internal" else "Large recordings/media consuming internal storage",
+              if (isIndo) "Cache beberapa game besar menumpuk" else "Accumulated game cache data",
+            )
+          }
+      }
+    val postCheck =
+      when (f.status) {
+        LagStatus.NORMAL -> if (isIndo) "Lolos • Siap Bermain" else "Passed • Ready"
+        LagStatus.DATA_UNAVAILABLE -> if (isIndo) "Indikator Alternatif Aktif" else "Fallback Signals Active"
+        LagStatus.WARNING -> if (isIndo) "Pantau Ulang Setelah Optimasi" else "Re-scan After Quick Action"
+        LagStatus.HIGH_LOAD, LagStatus.UNSTABLE -> if (isIndo) "Perlu Tindakan Sebelum Match" else "Action Recommended Before Match"
+      }
+    return f.copy(
+      impactLevel = impact,
+      possibleCauses = causes,
+      postCheckStatus = postCheck,
+    )
+  }
+
+  fun compareWithPreviousReport(
+    current: LagDiagnosticReport,
+    previous: LagReportEntity,
+    isIndo: Boolean,
+  ): LagSnapshotDelta {
+    val ramDelta = current.ramFreeMb - previous.ramFreeMb
+    val tempDelta = current.batteryTempC - previous.batteryTempC
+    val storageDeltaMb = (current.storageFreeBytes - previous.storageFreeBytes) / (1024L * 1024L)
+    val pingDelta =
+      if (current.networkPingMs != null && previous.networkLatencyMs != null) {
+        current.networkPingMs - previous.networkLatencyMs
+      } else null
+    val summary =
+      if (isIndo) {
+        "Dibandingkan cek sebelumnya (${previous.overallStatus}): RAM ${if (ramDelta >= 0) "+" else ""}${ramDelta} MB, Suhu ${String.format(Locale.US, "%+.1f°C", tempDelta)}, Storage ${if (storageDeltaMb >= 0) "+" else ""}${storageDeltaMb} MB"
+      } else {
+        "Compared to previous check (${previous.overallStatus}): RAM ${if (ramDelta >= 0) "+" else ""}${ramDelta} MB, Temp ${String.format(Locale.US, "%+.1f°C", tempDelta)}, Storage ${if (storageDeltaMb >= 0) "+" else ""}${storageDeltaMb} MB"
+      }
+    return LagSnapshotDelta(
+      previousTimestampMs = previous.timestampMs,
+      ramDeltaMb = ramDelta,
+      tempDeltaC = tempDelta,
+      storageDeltaMb = storageDeltaMb,
+      pingDeltaMs = pingDelta,
+      summary = summary,
     )
   }
 

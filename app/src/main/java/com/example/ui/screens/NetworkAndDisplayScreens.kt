@@ -328,7 +328,16 @@ fun NetworkToolsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text(res.host, style = MaterialTheme.typography.titleMedium, color = drxColors.silver)
+            Column(modifier = Modifier.weight(1f)) {
+              Text(res.host, style = MaterialTheme.typography.titleMedium, color = drxColors.silver)
+              if (res.qualitySummary.isNotBlank()) {
+                Text(
+                  text = res.qualitySummary,
+                  style = DrxTypographyTokens.caption,
+                  color = drxColors.optimalGreen,
+                )
+              }
+            }
             DrxStatusPill(
               text = "${strings.stabilityLabel}: ${res.stabilityScore}/100",
               color = drxColors.neonCyan,
@@ -339,7 +348,25 @@ fun NetworkToolsScreen(
             MetricTile(strings.pingLabel, String.format(Locale.US, "%.1f ms", res.pingMs))
             MetricTile(strings.jitterLabel, String.format(Locale.US, "%.1f ms", res.jitterMs))
             MetricTile(strings.packetLossLabel, String.format(Locale.US, "%.0f%%", res.packetLossPercent))
-            MetricTile(strings.speedLabel, String.format(Locale.US, "%.1f Mbps", res.downloadMbps))
+          }
+          Spacer(Modifier.height(10.dp))
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            MetricTile(
+              if (isIndo) "Unduh" else "Download",
+              String.format(Locale.US, "%.1f Mbps", res.downloadMbps),
+            )
+            MetricTile(
+              if (isIndo) "Unggah" else "Upload",
+              String.format(Locale.US, "%.1f Mbps", res.uploadMbps),
+            )
+          }
+          if (res.uploadNote.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = res.uploadNote,
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
         }
       }

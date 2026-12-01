@@ -449,17 +449,39 @@ fun UpdateCenterScreen(
             )
           }
 
+          val minRequiredCode = maxOf(target.minSupportedAppVersionCode, prefs.remoteMinimumSupportedVersion)
+          val belowMinSupported = BuildConfig.VERSION_CODE < minRequiredCode
+          if (target.forceUpdate || belowMinSupported) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+              text =
+                if (isIndo) {
+                  "Wajib Diperbarui: rilis ini menandai pembaruan wajib atau versi aplikasi di bawah batas minimum (#$minRequiredCode)."
+                } else {
+                  "Mandatory Update: this release enforces force-update or minimum supported build #$minRequiredCode."
+                },
+              style = MaterialTheme.typography.bodySmall,
+              color = drxColors.alertCrimson,
+            )
+          }
+
           if (uiState.pipelineState == DrxUpdatePipelineState.DOWNLOADING) {
             Spacer(Modifier.height(10.dp))
             DrxCustomProgressBar(progress = uiState.downloadProgress.coerceIn(0f, 1f))
             Spacer(Modifier.height(4.dp))
+            val speedText =
+              if (uiState.downloadSpeedBytesPerSec > 0L) {
+                " • ${TimeAndSizeFormatters.formatBytesAuto(uiState.downloadSpeedBytesPerSec)}/s"
+              } else {
+                ""
+              }
             Text(
               text =
-                if (uiState.totalBytes > 0L) {
+                (if (uiState.totalBytes > 0L) {
                   "${TimeAndSizeFormatters.formatBytesAuto(uiState.downloadedBytes)} / ${TimeAndSizeFormatters.formatBytesAuto(uiState.totalBytes)}"
                 } else {
                   TimeAndSizeFormatters.formatBytesAuto(uiState.downloadedBytes)
-                },
+                }) + speedText,
               style = DrxTypographyTokens.caption,
               color = drxColors.neonCyan,
             )
@@ -724,9 +746,20 @@ fun SmartUpdateOfferModal(
         )
 
         Spacer(Modifier.height(10.dp))
-        if (isMandatory) {
+        val belowMinSupported =
+          BuildConfig.VERSION_CODE < target.minSupportedAppVersionCode
+        if (isMandatory || target.forceUpdate || belowMinSupported) {
           Text(
-            text = strings.updateMandatoryNotice,
+            text =
+              when {
+                target.forceUpdate || belowMinSupported ->
+                  if (isIndo) {
+                    "Pembaruan ini diwajibkan oleh sistem kontrol DRX agar fitur tetap kompatibel."
+                  } else {
+                    "This update is required by DRX remote version policy to stay compatible."
+                  }
+                else -> strings.updateMandatoryNotice
+              },
             style = MaterialTheme.typography.bodySmall,
             color = drxColors.alertCrimson,
           )
@@ -754,8 +787,16 @@ fun SmartUpdateOfferModal(
           Spacer(Modifier.height(10.dp))
           DrxCustomProgressBar(progress = uiState.downloadProgress.coerceIn(0f, 1f))
           Spacer(Modifier.height(4.dp))
+          val speedSuffix =
+            if (uiState.pipelineState == DrxUpdatePipelineState.DOWNLOADING &&
+              uiState.downloadSpeedBytesPerSec > 0L
+            ) {
+              " (${TimeAndSizeFormatters.formatBytesAuto(uiState.downloadSpeedBytesPerSec)}/s)"
+            } else {
+              ""
+            }
           Text(
-            text = uiState.statusMessage,
+            text = uiState.statusMessage + speedSuffix,
             style = DrxTypographyTokens.caption,
             color = drxColors.neonCyan,
           )

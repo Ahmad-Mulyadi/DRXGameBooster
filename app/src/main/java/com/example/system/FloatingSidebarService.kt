@@ -1073,6 +1073,26 @@ class FloatingSidebarService : Service() {
         collapseControlCenter()
         openMiniWindow(MiniWindowType.TIMER, isIndo)
       },
+      onQuickPingProbe = {
+        triggerHaptic(14L)
+        panelBindings?.feedbackLine?.text =
+          if (isIndo) "Mengukur ping TCP 1.1.1.1..." else "Probing TCP ping 1.1.1.1..."
+        serviceScope.launch {
+          val rttMs = NetworkDiagnosticsManager().measureSinglePing("1.1.1.1")
+          withContext(Dispatchers.Main) {
+            panelBindings?.feedbackLine?.text =
+              if (rttMs != null) {
+                "Ping 1.1.1.1: ${rttMs.toInt()} ms"
+              } else {
+                if (isIndo) "Ping 1.1.1.1: Offline / Tidak terjangkau" else "Ping 1.1.1.1: Offline / Unreachable"
+              }
+          }
+        }
+      },
+      onOpenCalculatorMiniWindow = {
+        collapseControlCenter()
+        openMiniWindow(MiniWindowType.CALCULATOR, isIndo)
+      },
       onAdjustOpacity = { nextAlpha ->
         val clamped = nextAlpha.coerceIn(0.55f, 1.0f)
         currentPrefs = currentPrefs.copy(floatingAlpha = clamped)

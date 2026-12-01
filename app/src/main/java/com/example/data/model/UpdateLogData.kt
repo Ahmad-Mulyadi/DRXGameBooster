@@ -24,6 +24,36 @@ object DrxUpdateCatalog {
   val entries: List<AppUpdateEntry> =
     listOf(
       AppUpdateEntry(
+        versionNumber = "1.35.0",
+        releaseDate = "2026-12-01",
+        title = "DRX Live Announcement, Discord Control System & Major Intelligence Expansion",
+        badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.FIXED, UpdateBadgeType.SECURITY),
+        newFeatures =
+          listOf(
+            "Meluncurkan DRX Live Announcement & Discord Owner Control System: popup pengumuman jarak jauh bergaya Dark Purple-Black & Neon Violet dengan banner HTTPS Coil, deep link drx://, maintenance banner/screen, cache offline Room v8, sinkronisasi WorkManager 6 jam, dan pengiriman feedback langsung.",
+            "Menghadirkan DRX Gaming Assistant Engine (rekomendasi persiapan pre-game, catatan suhu/RAM/jaringan/penyimpanan, dan ringkasan tren sesi) serta Security & Privacy Center (audit izin sensitif, kebijakan nol-root, dan log audit lokal).",
+            "Memperluas Floating HUD 2.0 dengan quick TCP ping probe nyata di Tools tab serta tombol mini window kalkulator.",
+            "Menghadirkan Customization Studio (5 preset panel floating, intensitas animasi, kepadatan statistik, skala teks global, gaya ikon HUD + live preview) dan Smart Automation (auto-restore profil setelah sesi, auto-stop HUD opsional, peringatan baterai/thermal/storage).",
+          ),
+        improvements =
+          listOf(
+            "Menambahkan Session Health Score 0–100, Background Activity Detector, grafik timeline sesi, ekspor laporan JSON, serta komparasi delta antar laporan pada Lag Detective 6-sektor.",
+            "Menambahkan estimasi Upload Mbps nyata pada Network Monitor, inspektor penyimpanan per-game detail dengan riwayat delta ukuran, serta ekspor/impor profil otomasi JSON.",
+            "Mendukung kebijakan forceUpdate & minimumSupportedVersion serta kecepatan unduh real-time pada Smart Auto APK Updater.",
+          ),
+        bugFixes =
+          listOf(
+            "Memperbaiki propagasi konfigurasi Floating Panel Style, Animation Intensity, HudIconStyle, dan TextScalePreset ke seluruh antarmuka.",
+            "Memastikan aplikasi tetap berjalan mulus secara offline maupun saat backend DRX Control belum dikonfigurasi tanpa crash atau pemblokiran.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Migrasi Room Database v8 (MIGRATION_7_8) yang aman untuk tabel remote_announcements serta throttling kalkulasi telemetri.",
+          ),
+        additionalNotes =
+          "Versi v1.35.0 (versionCode 11) tetap menjaga profil supporter read-only NANAY (@naila27302), tanpa root, tanpa AccessibilityService, dan 100% kejujuran metrik OS.",
+      ),
+      AppUpdateEntry(
         versionNumber = "1.31.0",
         releaseDate = "2026-11-30",
         title = "DRX Game Space Control Center, Auto Floating Control & Social Community",

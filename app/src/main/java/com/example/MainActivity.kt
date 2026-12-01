@@ -70,8 +70,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -86,6 +89,7 @@ import com.example.data.model.DrxUpdatePipelineState
 import com.example.data.model.LanguageMode
 import com.example.data.model.SessionGuardAlertType
 import com.example.data.model.UpdateOfferPolicyState
+import com.example.data.remote.DrxControlSyncState
 import com.example.i18n.LocalStrings
 import com.example.i18n.stringsFor
 import com.example.ui.screens.AboutScreen
@@ -101,6 +105,8 @@ import com.example.ui.screens.DisplayTouchScreen
 import com.example.ui.screens.DownloadCenterScreen
 import com.example.ui.screens.DrxBoostAnimationOverlay
 import com.example.ui.screens.DrxCinematicIntroOverlay
+import com.example.ui.screens.DrxLiveAnnouncementModal
+import com.example.ui.screens.DrxMaintenanceScreen
 import com.example.ui.screens.FloatingSidebarScreen
 import com.example.ui.screens.GameActivityCenterScreen
 import com.example.ui.screens.GameCompatibilityScreen
@@ -111,6 +117,7 @@ import com.example.ui.screens.GameNotificationViewerScreen
 import com.example.ui.screens.GameProfileAutomationScreen
 import com.example.ui.screens.GameResourceReportScreen
 import com.example.ui.screens.GamesScreen
+import com.example.ui.screens.GamingAssistantScreen
 import com.example.ui.screens.GamingFocusModeScreen
 import com.example.ui.screens.GamingHealthScreen
 import com.example.ui.screens.LagDetectiveScreen
@@ -123,6 +130,7 @@ import com.example.ui.screens.ProfileHubScreen
 import com.example.ui.screens.ProfilesScreen
 import com.example.ui.screens.ScreenRecorderScreen
 import com.example.ui.screens.ScreenshotScreen
+import com.example.ui.screens.SecurityPrivacyScreen
 import com.example.ui.screens.SessionGuardScreen
 import com.example.ui.screens.SessionIntelligenceScreen
 import com.example.ui.screens.SessionRecapModal
@@ -198,7 +206,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    pendingDeepRoute.value = intent?.getStringExtra("open_route")
+    pendingDeepRoute.value = intent?.getStringExtra("open_route") ?: intent?.dataString
     enableEdgeToEdge()
     setContent {
       val mainViewModel: DrxMainViewModel = viewModel()
@@ -214,8 +222,13 @@ class MainActivity : ComponentActivity() {
       val prefs by mainViewModel.userPrefs.collectAsStateWithLifecycle()
       val strings = remember(prefs.language) { stringsFor(prefs.language) }
       val routeToOpen by pendingDeepRoute
+      val baseDensity = LocalDensity.current
+      val scaledDensity =
+        remember(baseDensity, prefs.textScalePreset) {
+          Density(baseDensity.density, baseDensity.fontScale * prefs.textScalePreset.scale)
+        }
 
-      CompositionLocalProvider(LocalStrings provides strings) {
+      CompositionLocalProvider(LocalStrings provides strings, LocalDensity provides scaledDensity) {
         DrxGameTurboTheme(
           darkTheme = prefs.darkMode,
           themePreset = prefs.themePreset,
@@ -239,7 +252,7 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    intent.getStringExtra("open_route")?.let { pendingDeepRoute.value = it }
+    (intent.getStringExtra("open_route") ?: intent.dataString)?.let { pendingDeepRoute.value = it }
   }
 
   override fun onStop() {
@@ -261,6 +274,7 @@ class MainActivity : ComponentActivity() {
     mainViewModelRef?.onHostAppResumed()
     mainViewModelRef?.refreshSystemStates()
     mainViewModelRef?.syncAnnouncementSchedule(false)
+    mainViewModelRef?.syncRemoteControl(forcePopupCheck = false)
     notificationsViewModelRef?.refreshNotificationAccess()
     updateViewModelRef?.refreshInstallPermissionState()
     updateViewModelRef?.checkForUpdatesAuto(forceRefresh = false)
@@ -311,6 +325,9 @@ fun DrxRootShell(
   val boostReadyToPlay by mainViewModel.boostReadyToPlay.collectAsStateWithLifecycle()
   val latestSessionRecap by mainViewModel.latestSessionRecap.collectAsStateWithLifecycle()
   val sessionGuardAlert by mainViewModel.sessionGuardAlert.collectAsStateWithLifecycle()
+  val activePopupAnnouncement by mainViewModel.activePopupAnnouncement.collectAsStateWithLifecycle()
+  val maintenanceDismissedThisSession by mainViewModel.maintenanceDismissedThisSession.collectAsStateWithLifecycle()
+  val controlSyncState by mainViewModel.controlSyncState.collectAsStateWithLifecycle()
 
   val customWallpaperBitmap by
     produceState<ImageBitmap?>(initialValue = null, key1 = prefs.customWallpaperPath) {
@@ -331,9 +348,48 @@ fun DrxRootShell(
       (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
     }
 
+  val handleDrxActionUrl: (String) -> Unit = { rawUrl ->
+    val target = rawUrl.trim()
+    if (target.isNotBlank()) {
+      if (target.startsWith("https://", ignoreCase = true)) {
+        runCatching {
+          val viewIntent = Intent(Intent.ACTION_VIEW, target.toUri()).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          context.startActivity(viewIntent)
+        }
+      } else {
+        val cleaned = target.removePrefix("drx://").trim().trimStart('/')
+        val resolvedRoute =
+          when (cleaned.lowercase()) {
+            "announcements", "announcement_center", "announcement" -> MainRoutes.ANNOUNCEMENT_CENTER
+            "updates", "update_center", "tool_update_center" -> ToolRoutes.UPDATE_CENTER
+            "update_news", "news", "tool_update_news" -> ToolRoutes.UPDATE_NEWS
+            "assistant", "gaming_assistant", "tool_gaming_assistant" -> ToolRoutes.GAMING_ASSISTANT
+            "security", "security_privacy", "privacy", "tool_security_privacy" -> ToolRoutes.SECURITY_PRIVACY
+            "lag", "lag_detective", "tool_lag_detective" -> ToolRoutes.LAG_DETECTIVE
+            "network", "tool_network" -> ToolRoutes.NETWORK
+            "booster", "tool_booster" -> ToolRoutes.BOOSTER
+            "storage", "storage_inspector", "tool_storage_inspector" -> ToolRoutes.STORAGE_INSPECTOR
+            "session", "session_intelligence", "tool_session_intelligence" -> ToolRoutes.SESSION_INTELLIGENCE
+            "customization", "tool_customization" -> MainRoutes.CUSTOMIZATION
+            "settings" -> MainRoutes.SETTINGS
+            "home" -> MainRoutes.HOME
+            "games" -> MainRoutes.GAMES
+            "tools" -> MainRoutes.TOOLS
+            else -> target
+          }
+        runCatching {
+          navController.navigate(resolvedRoute) { launchSingleTop = true }
+        }
+      }
+    }
+  }
+
   var showIntro by remember { mutableStateOf(true) }
   LaunchedEffect(Unit) {
     UpdateCheckWorker.enqueuePeriodicCheck(context)
+    mainViewModel.syncRemoteControl(forcePopupCheck = true)
   }
 
   LaunchedEffect(prefs.preferredDisplayModeId, activity) {
@@ -345,9 +401,7 @@ fun DrxRootShell(
 
   LaunchedEffect(pendingDeepRoute) {
     if (!pendingDeepRoute.isNullOrBlank()) {
-      runCatching {
-        navController.navigate(pendingDeepRoute) { launchSingleTop = true }
-      }
+      handleDrxActionUrl(pendingDeepRoute)
       onConsumeDeepRoute()
     }
   }
@@ -590,6 +644,7 @@ fun DrxRootShell(
                 onOpenProRecorder = { navController.navigate(ToolRoutes.SCREEN_RECORDER) },
                 onOpenStorageInspector = { navController.navigate(ToolRoutes.STORAGE_INSPECTOR) },
                 onOpenMediaGallery = { navController.navigate(ToolRoutes.MEDIA_GALLERY) },
+                onOpenSecurityPrivacy = { navController.navigate(ToolRoutes.SECURITY_PRIVACY) },
                 onBack = { navController.popBackStack() },
               )
             }
@@ -647,6 +702,7 @@ fun DrxRootShell(
                 prefs = prefs,
                 history = announcementHistory,
                 viewModel = mainViewModel,
+                onOpenActionUrl = { handleDrxActionUrl(it) },
                 onBack = { navController.popBackStack() },
               )
             }
@@ -952,6 +1008,19 @@ fun DrxRootShell(
                 onBack = { navController.popBackStack() },
               )
             }
+            composable(ToolRoutes.GAMING_ASSISTANT) {
+              GamingAssistantScreen(
+                viewModel = mainViewModel,
+                onNavigateRoute = { handleDrxActionUrl(it) },
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ToolRoutes.SECURITY_PRIVACY) {
+              SecurityPrivacyScreen(
+                viewModel = mainViewModel,
+                onBack = { navController.popBackStack() },
+              )
+            }
           }
         }
       }
@@ -1138,6 +1207,33 @@ fun DrxRootShell(
           }
         }
       }
+    }
+
+    // Remote DRX Live Announcement Popup Overlay (shows after intro finishes)
+    if (!showIntro && prefs.announcementsEnabled && prefs.remoteAnnouncementEnabled) {
+      DrxLiveAnnouncementModal(
+        announcement = activePopupAnnouncement,
+        animationsEnabled = prefs.animationsEnabled,
+        onDismiss = { item -> mainViewModel.dismissPopupAnnouncement(item) },
+        onActionClick = { item ->
+          mainViewModel.dismissPopupAnnouncement(item)
+          if (item.buttonUrl.isNotBlank()) {
+            handleDrxActionUrl(item.buttonUrl)
+          }
+        },
+      )
+    }
+
+    // Remote Maintenance Screen Overlay (controlled via Discord Owner Bot / DRX Control)
+    if (!showIntro && prefs.remoteMaintenanceEnabled && !maintenanceDismissedThisSession) {
+      DrxMaintenanceScreen(
+        title = prefs.remoteMaintenanceTitle,
+        description = prefs.remoteMaintenanceDesc,
+        eta = prefs.remoteMaintenanceEta,
+        isSyncing = controlSyncState == DrxControlSyncState.SYNCING,
+        onRecheck = { mainViewModel.syncRemoteControl(forcePopupCheck = false) },
+        onContinueOffline = { mainViewModel.dismissMaintenanceOverlayForSession() },
+      )
     }
   }
 }

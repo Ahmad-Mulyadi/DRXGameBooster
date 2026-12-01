@@ -52,11 +52,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.db.GameProfileAutomationEntity
 import com.example.data.model.GamingProfile
 import com.example.data.model.LanguageMode
 import com.example.i18n.LocalStrings
 import com.example.system.safeRoundToInt
+import kotlinx.coroutines.launch
 import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxCustomSwitch
 import com.example.ui.theme.DrxDangerButton
@@ -79,6 +91,8 @@ fun GameProfileAutomationScreen(
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   val activity = LocalActivity.current
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
 
   val prefs by viewModel.userPrefs.collectAsStateWithLifecycle()
   val automations by viewModel.gameProfileAutomations.collectAsStateWithLifecycle()
@@ -107,6 +121,10 @@ fun GameProfileAutomationScreen(
   }
   var duplicateSource by remember { mutableStateOf<GameProfileAutomationEntity?>(null) }
   var pendingDeleteAutomation by remember { mutableStateOf<GameProfileAutomationEntity?>(null) }
+  var showBackupDialog by remember { mutableStateOf(false) }
+  var backupJsonInput by remember { mutableStateOf("") }
+  var backupStatusText by remember { mutableStateOf<String?>(null) }
+  var confirmResetAll by remember { mutableStateOf(false) }
 
   LazyColumn(
     modifier =
@@ -178,6 +196,29 @@ fun GameProfileAutomationScreen(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          DrxSecondaryButton(
+            label = if (isIndo) "Backup / Pulihkan" else "Backup / Restore",
+            icon = Icons.Default.Download,
+            onClick = {
+              scope.launch {
+                backupJsonInput = viewModel.exportProfileAutomationsJson()
+                backupStatusText = null
+                showBackupDialog = true
+              }
+            },
+            modifier = Modifier.weight(1f).testTag("automation_backup_btn"),
+          )
+          if (automations.isNotEmpty()) {
+            DrxDangerButton(
+              label = if (isIndo) "Reset Semua" else "Reset All",
+              icon = Icons.Default.Restore,
+              onClick = { confirmResetAll = true },
+              modifier = Modifier.testTag("automation_reset_all_btn"),
+            )
+          }
+        }
       }
     }
 
@@ -315,6 +356,13 @@ fun GameProfileAutomationScreen(
     var screenshotEnabled by remember(draftInit) { mutableStateOf(draftInit.screenshotShortcutEnabled) }
     var timerEnabled by remember(draftInit) { mutableStateOf(draftInit.sessionTimerEnabled) }
     var displayModeId by remember(draftInit) { mutableIntStateOf(draftInit.performanceDisplayModeId) }
+    var muteNotifs by remember(draftInit) { mutableStateOf(draftInit.muteNotificationsDuringGame) }
+    var autoRestoreExit by remember(draftInit) { mutableStateOf(draftInit.autoRestoreOnExit) }
+    var shortcutTools by remember(draftInit) {
+      mutableStateOf(
+        draftInit.shortcutToolsCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+      )
+    }
 
     DrxCustomModal(
       title = if (isIndo) "Atur Otomatisasi Game" else "Configure Game Profile",
@@ -410,6 +458,29 @@ fun GameProfileAutomationScreen(
         AutomationToggleRow(if (isIndo) "Pintasan Perekam Layar" else "Recorder Shortcut", recorderEnabled) { recorderEnabled = it }
         AutomationToggleRow(if (isIndo) "Pintasan Screenshot" else "Screenshot Shortcut", screenshotEnabled) { screenshotEnabled = it }
         AutomationToggleRow(if (isIndo) "Timer Sesi Gaming" else "Session Timer", timerEnabled) { timerEnabled = it }
+        AutomationToggleRow(if (isIndo) "Bisukan Notifikasi Saat Bermain" else "Mute Notifications During Game", muteNotifs) { muteNotifs = it }
+        AutomationToggleRow(if (isIndo) "Pulihkan Profil Saat Keluar" else "Auto-Restore Profile on Exit", autoRestoreExit) { autoRestoreExit = it }
+
+        Text(
+          text = if (isIndo) "Alat Cepat HUD Terpilih" else "Quick HUD Tool Shortcuts",
+          style = MaterialTheme.typography.labelLarge,
+          color = drxColors.neonCyan,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          listOf("screenshot", "recorder", "notes", "calculator").forEach { toolKey ->
+            val selected = toolKey in shortcutTools
+            FilterChip(
+              selected = selected,
+              onClick = {
+                shortcutTools = if (selected) shortcutTools - toolKey else shortcutTools + toolKey
+              },
+              label = { Text(toolKey.replaceFirstChar { it.uppercase() }) },
+            )
+          }
+        }
 
         Spacer(Modifier.height(6.dp))
         DrxPrimaryButton(
@@ -432,6 +503,9 @@ fun GameProfileAutomationScreen(
                 sessionTimerEnabled = timerEnabled,
                 performanceDisplayModeId = displayModeId,
                 autoApplyOnForeground = autoApplyFg,
+                muteNotificationsDuringGame = muteNotifs,
+                shortcutToolsCsv = shortcutTools.joinToString(","),
+                autoRestoreOnExit = autoRestoreExit,
               )
             )
             editingEntity = null
@@ -515,6 +589,81 @@ fun GameProfileAutomationScreen(
           onClick = {
             viewModel.deleteGameProfileAutomation(target.packageName)
             pendingDeleteAutomation = null
+          },
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+
+  if (showBackupDialog) {
+    DrxCustomModal(
+      title = if (isIndo) "Backup & Impor Profil JSON" else "Backup & Restore JSON Profiles",
+      onDismiss = { showBackupDialog = false },
+    ) {
+      OutlinedTextField(
+        value = backupJsonInput,
+        onValueChange = { backupJsonInput = it },
+        label = { Text("JSON Payload") },
+        minLines = 4,
+        maxLines = 8,
+        modifier = Modifier.fillMaxWidth().testTag("automation_backup_json_input"),
+      )
+      backupStatusText?.let { st ->
+        Spacer(Modifier.height(6.dp))
+        Text(text = st, style = DrxTypographyTokens.caption, color = drxColors.neonCyan)
+      }
+      Spacer(Modifier.height(10.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Salin" else "Copy",
+          icon = Icons.Default.ContentCopy,
+          onClick = {
+            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cb?.setPrimaryClip(ClipData.newPlainText("DRX Profiles", backupJsonInput))
+            backupStatusText = if (isIndo) "Disalin ke clipboard" else "Copied to clipboard"
+          },
+          modifier = Modifier.weight(1f),
+        )
+        DrxPrimaryButton(
+          label = if (isIndo) "Impor" else "Import",
+          icon = Icons.Default.Upload,
+          onClick = {
+            viewModel.importProfileAutomationsJson(backupJsonInput) { count, err ->
+              backupStatusText =
+                err ?: if (isIndo) "$count profil dipulihkan" else "$count profile(s) imported"
+            }
+          },
+          modifier = Modifier.weight(1f).testTag("automation_import_json_btn"),
+        )
+      }
+    }
+  }
+
+  if (confirmResetAll) {
+    DrxCustomModal(
+      title = if (isIndo) "Reset Semua Otomatisasi" else "Reset All Automations",
+      onDismiss = { confirmResetAll = false },
+    ) {
+      Text(
+        text =
+          if (isIndo) "Hapus seluruh aturan profil game otomatis? Tindakan ini tidak bisa dibatalkan."
+          else "Delete all saved per-game profile automations? This cannot be undone.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(Modifier.height(12.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DrxSecondaryButton(
+          label = if (isIndo) "Batal" else "Cancel",
+          onClick = { confirmResetAll = false },
+          modifier = Modifier.weight(1f),
+        )
+        DrxDangerButton(
+          label = if (isIndo) "Reset" else "Reset",
+          onClick = {
+            viewModel.resetAllProfileAutomations()
+            confirmResetAll = false
           },
           modifier = Modifier.weight(1f),
         )

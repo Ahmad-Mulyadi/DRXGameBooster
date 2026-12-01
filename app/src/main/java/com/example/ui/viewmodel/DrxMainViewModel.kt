@@ -26,19 +26,28 @@ import com.example.data.db.DrxRepository
 import com.example.data.db.GameEntity
 import com.example.data.db.GameProfileAutomationEntity
 import com.example.data.db.GameSessionEntity
+import com.example.data.db.PermissionAuditEntity
+import com.example.data.db.RemoteAnnouncementEntity
 import com.example.data.db.SessionReportEntity
 import com.example.data.db.SessionTimelineEventEntity
+import com.example.data.model.AnimationIntensity
 import com.example.data.model.AppUsageSummary
+import com.example.data.model.BackgroundActivityCandidate
 import com.example.data.model.BoostReport
 import com.example.data.model.CombinedGameStatistics
 import com.example.data.model.DevicePerformanceState
 import com.example.data.model.DrxThemePreset
 import com.example.data.model.DrxUpdateCatalog
 import com.example.data.model.FloatingAppShortcut
+import com.example.data.model.FloatingPanelStyle
 import com.example.data.model.GameCategory
+import com.example.data.model.GameHealthBadge
+import com.example.data.model.GameHealthScoreSummary
 import com.example.data.model.GameResourceReport
+import com.example.data.model.GamingAssistantDigest
 import com.example.data.model.GamingProfile
 import com.example.data.model.HudDisplayMode
+import com.example.data.model.HudIconStyle
 import com.example.data.model.GlobalGamingStatistics
 import com.example.data.model.InstalledAppItem
 import com.example.data.model.LanguageMode
@@ -48,6 +57,7 @@ import com.example.data.model.PermissionStateItem
 import com.example.data.model.PreGameCheckReport
 import com.example.data.model.ProfileConfig
 import com.example.data.model.QuickOverlayProfile
+import com.example.data.model.SecurityAuditSnapshot
 import com.example.data.model.SessionComparisonMetric
 import com.example.data.model.SessionGuardAlert
 import com.example.data.model.SessionGuardAlertType
@@ -55,21 +65,29 @@ import com.example.data.model.SessionGuardStatus
 import com.example.data.model.SessionIntelligenceSummary
 import com.example.data.model.SessionRecapSummary
 import com.example.data.model.SessionTimelineEventType
+import com.example.data.model.StatDisplayDensity
 import com.example.data.model.SystemGameUsageSummary
 import com.example.data.model.SystemTelemetry
+import com.example.data.model.TextScalePreset
 import com.example.data.prefs.DrxPreferences
 import com.example.data.prefs.DrxUserPrefs
+import com.example.data.remote.DrxControlRemoteRepository
+import com.example.data.remote.DrxControlSyncState
+import com.example.data.remote.RemoteLatestUpdate
 import com.example.system.AnnouncementNotifier
 import com.example.system.AnnouncementSchedulePlanner
 import com.example.system.AnnouncementScheduler
 import com.example.system.DrxMediaStorageManager
+import com.example.system.DrxRemoteSyncWorker
 import com.example.system.FloatingSidebarService
 import com.example.system.GameResourceReportEngine
 import com.example.system.GameStatsCollector
+import com.example.system.GamingAssistantEngine
 import com.example.system.GamingFocusModeController
 import com.example.system.GamingFocusUiState
 import com.example.system.PreGameCheckEngine
 import com.example.system.ScreenRecorderStateHolder
+import com.example.system.SecurityAuditEngine
 import com.example.system.SessionGuardEvaluator
 import com.example.system.SessionIntelligenceEngine
 import com.example.system.SmartStorageInspectorEngine
@@ -266,6 +284,34 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   private val _sessionGuardAlert = MutableStateFlow<SessionGuardAlert?>(null)
   val sessionGuardAlert: StateFlow<SessionGuardAlert?> = _sessionGuardAlert.asStateFlow()
 
+  // v1.35.0 Gaming Assistant, Security & Privacy Center, and DRX Live Announcement Control
+  private val _gamingAssistantDigest = MutableStateFlow<GamingAssistantDigest?>(null)
+  val gamingAssistantDigest: StateFlow<GamingAssistantDigest?> = _gamingAssistantDigest.asStateFlow()
+
+  private val _securityAudit = MutableStateFlow<SecurityAuditSnapshot?>(null)
+  val securityAudit: StateFlow<SecurityAuditSnapshot?> = _securityAudit.asStateFlow()
+
+  val permissionAuditLogs: StateFlow<List<PermissionAuditEntity>> =
+    repository.permissionAuditLogs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val remoteAnnouncements: StateFlow<List<RemoteAnnouncementEntity>> =
+    repository.remoteAnnouncements.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  private val _controlSyncState = MutableStateFlow(DrxControlSyncState.UNCONFIGURED)
+  val controlSyncState: StateFlow<DrxControlSyncState> = _controlSyncState.asStateFlow()
+
+  private val _controlSyncMessage = MutableStateFlow("")
+  val controlSyncMessage: StateFlow<String> = _controlSyncMessage.asStateFlow()
+
+  private val _activePopupAnnouncement = MutableStateFlow<RemoteAnnouncementEntity?>(null)
+  val activePopupAnnouncement: StateFlow<RemoteAnnouncementEntity?> = _activePopupAnnouncement.asStateFlow()
+
+  private val _latestRemoteUpdate = MutableStateFlow<RemoteLatestUpdate?>(null)
+  val latestRemoteUpdate: StateFlow<RemoteLatestUpdate?> = _latestRemoteUpdate.asStateFlow()
+
+  private val _maintenanceDismissedThisSession = MutableStateFlow(false)
+  val maintenanceDismissedThisSession: StateFlow<Boolean> = _maintenanceDismissedThisSession.asStateFlow()
+
   private var focusTimerJob: Job? = null
   private var launchPrepJob: Job? = null
   private var launchCommitJob: Job? = null
@@ -364,6 +410,29 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       initialValue = SessionIntelligenceSummary(),
     )
 
+  private val _backgroundActivityCandidates = MutableStateFlow<List<BackgroundActivityCandidate>>(emptyList())
+  val backgroundActivityCandidates: StateFlow<List<BackgroundActivityCandidate>> =
+    _backgroundActivityCandidates.asStateFlow()
+
+  val gameHealthScore: StateFlow<GameHealthScoreSummary> =
+    combine(_telemetry, repository.recentNetworkTests, userPrefs) { tel, netTests, pref ->
+      val recentWarnings = 0
+      SessionIntelligenceEngine.computeHealthScore(
+        telemetry = tel,
+        recentWarningsCount = recentWarnings,
+        latestNetworkTest = netTests.firstOrNull(),
+        isIndo = pref.language == LanguageMode.INDONESIAN,
+      )
+    }.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = GameHealthScoreSummary(
+        score = 80,
+        badge = GameHealthBadge.GOOD,
+        breakdownSummary = "",
+      ),
+    )
+
   init {
     telemetryMonitor.startFpsMonitoring()
     observePersistedMonitoringState()
@@ -374,6 +443,11 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     refreshFloatingShortcuts()
     syncAnnouncementSchedule(forceReschedule = false)
     syncPersistentFloatingOverlayOnStartup()
+    DrxRemoteSyncWorker.enqueuePeriodic(appContext)
+    syncRemoteControl(forcePopupCheck = true)
+    refreshGamingAssistant(null)
+    refreshSecurityAudit()
+    refreshBackgroundActivityDetector()
   }
 
   private fun observePersistedMonitoringState() {
@@ -884,6 +958,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
 
     if (automation != null && automation.enabled) {
+      if (automation.autoRestoreOnExit && currentPrefs.autoRestoreProfileOnExit && currentPrefs.savedPreGameProfileId.isBlank()) {
+        prefs.setSavedPreGameProfileId(currentPrefs.activeProfile.id)
+      }
       applyGameProfileAutomation(automation, activity)
     } else if (config.autoFloatingSidebar && tweaksManager.canDrawOverlays()) {
       setFloatingSidebar(true, targetGamePackage = game.packageName)
@@ -1124,6 +1201,18 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
             recordingCount = capturedMedia.count { it.type == MediaItemType.VIDEO },
             screenshotCount = capturedMedia.count { it.type == MediaItemType.SCREENSHOT },
           )
+
+        val latestPrefs = prefs.prefsFlow.first()
+        if (latestPrefs.autoRestoreProfileOnExit && latestPrefs.savedPreGameProfileId.isNotBlank()) {
+          val prevProfile = GamingProfile.entries.find { it.id == latestPrefs.savedPreGameProfileId }
+          if (prevProfile != null) {
+            prefs.setActiveProfile(prevProfile)
+          }
+          prefs.setSavedPreGameProfileId("")
+        }
+        if (latestPrefs.autoStopHudOnSessionEnd && FloatingSidebarService.isRunning) {
+          setFloatingSidebar(false)
+        }
       } catch (_: Throwable) {
       }
     }
@@ -2215,6 +2304,297 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       appContext.filesDir.listFiles { f -> f.name.startsWith("supporter_avatar_") || f.name.startsWith("drx_wallpaper_") }?.forEach { it.delete() }
       prefs.resetAll()
     }
+  }
+
+  // --- v1.35.0 Gaming Assistant, Security Audit, Studio, Smart Automation, Profile Backup & DRX Remote Control ---
+
+  fun refreshGamingAssistant(selectedGame: GameEntity? = null) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val currentPrefs = prefs.prefsFlow.first()
+      val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
+      val snap = telemetryMonitor.readSnapshot()
+      val recentNet = repository.recentNetworkTests.first().firstOrNull()
+      val sessionsList = allSessions.value
+      val targetGame = selectedGame ?: games.value.maxByOrNull { it.lastPlayedAt }
+      _gamingAssistantDigest.value =
+        GamingAssistantEngine.buildDigest(
+          selectedGame = targetGame,
+          telemetry = snap,
+          sessions = sessionsList,
+          latestNetworkTest = recentNet,
+          isIndo = isIndo,
+        )
+    }
+  }
+
+  fun refreshSecurityAudit() {
+    viewModelScope.launch(Dispatchers.IO) {
+      val currentPrefs = prefs.prefsFlow.first()
+      val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
+      val mediaBytes = runCatching { DrxMediaStorageManager.loadGalleryItems(appContext).sumOf { it.sizeBytes } }.getOrDefault(0L)
+      val isRec = ScreenRecorderStateHolder.state.value.isRecording
+      _securityAudit.value =
+        SecurityAuditEngine.inspectSecurityAndPrivacy(
+          context = appContext,
+          tweaksManager = tweaksManager,
+          mediaFootprintBytes = mediaBytes,
+          isRecorderActive = isRec,
+          isMicPreviewActive = false,
+          isIndo = isIndo,
+        )
+    }
+  }
+
+  fun logPermissionAction(permissionKey: String, actionLabel: String, granted: Boolean) {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.logPermissionAudit(permissionKey, actionLabel, granted)
+      refreshSecurityAudit()
+    }
+  }
+
+  fun clearPermissionAuditLogs() {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.clearPermissionAuditLogs()
+    }
+  }
+
+  fun setCustomizationStudioConfig(
+    floatingPanelStyle: FloatingPanelStyle? = null,
+    animationIntensity: AnimationIntensity? = null,
+    statDisplayDensity: StatDisplayDensity? = null,
+    textScalePreset: TextScalePreset? = null,
+    hudIconStyle: HudIconStyle? = null,
+  ) {
+    viewModelScope.launch {
+      prefs.setCustomizationStudioConfig(
+        floatingPanelStyle = floatingPanelStyle,
+        animationIntensity = animationIntensity,
+        statDisplayDensity = statDisplayDensity,
+        textScalePreset = textScalePreset,
+        hudIconStyle = hudIconStyle,
+      )
+      notifyFloatingStyleChanged()
+    }
+  }
+
+  fun setSmartAutomationConfig(
+    autoRestoreProfileOnExit: Boolean? = null,
+    autoStopHudOnSessionEnd: Boolean? = null,
+    autoLowBatterySaverPrompt: Boolean? = null,
+    autoThermalWarningEnabled: Boolean? = null,
+    autoPostSessionReportEnabled: Boolean? = null,
+    autoLowStorageAlertEnabled: Boolean? = null,
+  ) {
+    viewModelScope.launch {
+      prefs.setSmartAutomationConfig(
+        autoRestoreProfileOnExit = autoRestoreProfileOnExit,
+        autoStopHudOnSessionEnd = autoStopHudOnSessionEnd,
+        autoLowBatterySaverPrompt = autoLowBatterySaverPrompt,
+        autoThermalWarningEnabled = autoThermalWarningEnabled,
+        autoPostSessionReportEnabled = autoPostSessionReportEnabled,
+        autoLowStorageAlertEnabled = autoLowStorageAlertEnabled,
+      )
+    }
+  }
+
+  fun refreshBackgroundActivityDetector() {
+    viewModelScope.launch(Dispatchers.IO) {
+      val gamePkgs = games.value.map { it.packageName }.toSet()
+      val hasAccess = tweaksManager.hasUsageStatsPermission()
+      val candidates =
+        SessionIntelligenceEngine.detectBackgroundActivity(
+          context = appContext,
+          gamePackages = gamePkgs,
+          hasUsageAccess = hasAccess,
+        )
+      _backgroundActivityCandidates.value = candidates
+    }
+  }
+
+  fun buildSessionExportReportJson(): String =
+    SessionIntelligenceEngine.formatExportJson(
+      summary = sessionIntelligence.value,
+      sessions = allSessions.value,
+      healthScore = gameHealthScore.value,
+    )
+
+  suspend fun exportProfileAutomationsJson(): String = withContext(Dispatchers.IO) {
+    val list = repository.getAllGameProfileAutomationsSnapshot()
+    val arr = org.json.JSONArray()
+    list.forEach { a ->
+      arr.put(
+        org.json.JSONObject().apply {
+          put("packageName", a.packageName)
+          put("appName", a.appName)
+          put("enabled", a.enabled)
+          put("gamingProfileId", a.gamingProfileId)
+          put("hudLayoutId", a.hudLayoutId)
+          put("fpsMonitorEnabled", a.fpsMonitorEnabled)
+          put("floatingSidebarEnabled", a.floatingSidebarEnabled)
+          put("networkMonitorEnabled", a.networkMonitorEnabled)
+          put("quickToolsEnabled", a.quickToolsEnabled)
+          put("recorderShortcutEnabled", a.recorderShortcutEnabled)
+          put("screenshotShortcutEnabled", a.screenshotShortcutEnabled)
+          put("sessionTimerEnabled", a.sessionTimerEnabled)
+          put("performanceDisplayModeId", a.performanceDisplayModeId)
+          put("autoApplyOnForeground", a.autoApplyOnForeground)
+          put("muteNotificationsDuringGame", a.muteNotificationsDuringGame)
+          put("shortcutToolsCsv", a.shortcutToolsCsv)
+          put("autoRestoreOnExit", a.autoRestoreOnExit)
+        }
+      )
+    }
+    org.json.JSONObject().apply {
+      put("schema", "drx-profile-automations-v1")
+      put("exportedAtMs", System.currentTimeMillis())
+      put("items", arr)
+    }.toString(2)
+  }
+
+  fun importProfileAutomationsJson(rawJson: String, onResult: (Int, String?) -> Unit) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val outcome =
+        runCatching {
+          val trimmed = rawJson.trim()
+          val arr =
+            if (trimmed.startsWith("[")) org.json.JSONArray(trimmed)
+            else org.json.JSONObject(trimmed).getJSONArray("items")
+          val parsed = mutableListOf<GameProfileAutomationEntity>()
+          for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val pkg = obj.optString("packageName", "").trim()
+            val name = obj.optString("appName", "").trim()
+            if (pkg.isBlank() || name.isBlank()) continue
+            parsed +=
+              GameProfileAutomationEntity(
+                packageName = pkg,
+                appName = name,
+                enabled = obj.optBoolean("enabled", true),
+                gamingProfileId = obj.optString("gamingProfileId", "balanced"),
+                hudLayoutId = obj.optString("hudLayoutId", "standard"),
+                fpsMonitorEnabled = obj.optBoolean("fpsMonitorEnabled", true),
+                floatingSidebarEnabled = obj.optBoolean("floatingSidebarEnabled", true),
+                networkMonitorEnabled = obj.optBoolean("networkMonitorEnabled", true),
+                quickToolsEnabled = obj.optBoolean("quickToolsEnabled", true),
+                recorderShortcutEnabled = obj.optBoolean("recorderShortcutEnabled", true),
+                screenshotShortcutEnabled = obj.optBoolean("screenshotShortcutEnabled", true),
+                sessionTimerEnabled = obj.optBoolean("sessionTimerEnabled", true),
+                performanceDisplayModeId = obj.optInt("performanceDisplayModeId", 0),
+                autoApplyOnForeground = obj.optBoolean("autoApplyOnForeground", true),
+                muteNotificationsDuringGame = obj.optBoolean("muteNotificationsDuringGame", false),
+                shortcutToolsCsv = obj.optString("shortcutToolsCsv", "screenshot,recorder,notes,calculator"),
+                autoRestoreOnExit = obj.optBoolean("autoRestoreOnExit", true),
+              )
+          }
+          if (parsed.isNotEmpty()) {
+            repository.importGameProfileAutomations(parsed)
+          }
+          parsed.size
+        }
+      withContext(Dispatchers.Main) {
+        outcome.fold(
+          onSuccess = { count -> onResult(count, null) },
+          onFailure = { err -> onResult(0, err.message ?: "Invalid JSON") },
+        )
+      }
+    }
+  }
+
+  fun resetAllProfileAutomations() {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.clearGameProfileAutomations()
+    }
+  }
+
+  fun syncRemoteControl(forcePopupCheck: Boolean = false) {
+    viewModelScope.launch(Dispatchers.IO) {
+      _controlSyncState.value = DrxControlSyncState.SYNCING
+      val currentPrefs = prefs.prefsFlow.first()
+      val result =
+        DrxControlRemoteRepository.syncBootstrap(
+          context = appContext,
+          prefs = currentPrefs,
+          prefsStore = prefs,
+          repository = repository,
+        )
+      _controlSyncState.value = result.syncState
+      _controlSyncMessage.value = result.statusMessage
+      result.latestUpdate?.let { _latestRemoteUpdate.value = it }
+      if (result.config?.maintenanceEnabled == false) {
+        _maintenanceDismissedThisSession.value = false
+      }
+      if (forcePopupCheck) {
+        val refreshedPrefs = prefs.prefsFlow.first()
+        val candidate =
+          DrxControlRemoteRepository.pickPopupCandidate(
+            announcements = result.announcements,
+            prefs = refreshedPrefs,
+          )
+        if (candidate != null) {
+          prefs.recordPopupShown(candidate.id)
+          _activePopupAnnouncement.value = candidate
+          DrxControlRemoteRepository.recordAnnouncementView(refreshedPrefs, candidate.id)
+        }
+      }
+    }
+  }
+
+  fun previewPopupAnnouncement(item: RemoteAnnouncementEntity) {
+    _activePopupAnnouncement.value = item
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.markRemoteAnnouncementRead(item.id)
+      val cur = prefs.prefsFlow.first()
+      DrxControlRemoteRepository.recordAnnouncementView(cur, item.id)
+    }
+  }
+
+  fun dismissPopupAnnouncement(item: RemoteAnnouncementEntity) {
+    if (_activePopupAnnouncement.value?.id == item.id) {
+      _activePopupAnnouncement.value = null
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      if (item.showOnce) {
+        repository.markRemoteAnnouncementDismissed(item.id)
+      } else {
+        repository.markRemoteAnnouncementRead(item.id)
+      }
+    }
+  }
+
+  fun markRemoteAnnouncementRead(id: String) {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.markRemoteAnnouncementRead(id)
+    }
+  }
+
+  fun markAllRemoteAnnouncementsRead() {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.markAllRemoteAnnouncementsRead()
+    }
+  }
+
+  fun sendControlFeedback(category: String, message: String, onResult: (Boolean, String) -> Unit) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val currentPrefs = prefs.prefsFlow.first()
+      val res = DrxControlRemoteRepository.submitFeedback(currentPrefs, category, message)
+      withContext(Dispatchers.Main) {
+        res.fold(
+          onSuccess = { msg -> onResult(true, msg) },
+          onFailure = { err -> onResult(false, err.message ?: "Gagal mengirim feedback") },
+        )
+      }
+    }
+  }
+
+  fun setControlApiBaseUrl(url: String) {
+    viewModelScope.launch {
+      prefs.setControlApiBaseUrl(url)
+      syncRemoteControl(forcePopupCheck = true)
+    }
+  }
+
+  fun dismissMaintenanceOverlayForSession() {
+    _maintenanceDismissedThisSession.value = true
   }
 
   private fun postBoostNotification(report: BoostReport, isIndo: Boolean) {

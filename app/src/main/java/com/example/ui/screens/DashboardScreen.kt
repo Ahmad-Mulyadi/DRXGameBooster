@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,9 +32,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
@@ -46,6 +49,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsEsports
@@ -53,6 +57,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Update
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material3.Icon
@@ -72,7 +77,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,11 +91,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
+import com.example.MainRoutes
 import com.example.data.db.GameEntity
 import com.example.data.model.BoostReport
 import com.example.data.model.DevicePerformanceState
 import com.example.data.model.DrxUpdateCatalog
 import com.example.data.model.DrxUpdatePipelineState
+import com.example.data.model.GameHealthBadge
 import com.example.data.model.GamingProfile
 import com.example.data.model.GlobalGamingStatistics
 import com.example.data.model.LanguageMode
@@ -156,6 +165,16 @@ fun DashboardScreen(
   val perfState by viewModel.devicePerformanceState.collectAsStateWithLifecycle()
   val isMonitoringActive by viewModel.isDeviceMonitoringActive.collectAsStateWithLifecycle()
   val autoProfileBanner by viewModel.lastAutoAppliedProfileBanner.collectAsStateWithLifecycle()
+  val remoteAnnouncements by viewModel.remoteAnnouncements.collectAsStateWithLifecycle()
+  val gameHealthScore by viewModel.gameHealthScore.collectAsStateWithLifecycle()
+  val unreadRemoteCount =
+    remember(remoteAnnouncements) {
+      remoteAnnouncements.count { it.enabled && !it.isRead && !it.isDismissed }
+    }
+  val latestRemoteHeadline =
+    remember(remoteAnnouncements) {
+      remoteAnnouncements.firstOrNull { it.enabled && !it.isDismissed }
+    }
   val isIndo = prefs.language == LanguageMode.INDONESIAN
 
   val tempC = telemetry.batteryInfo.temperatureC.sanitizeFinite(30f)
@@ -239,6 +258,116 @@ fun DashboardScreen(
           onClick = onNavigateSettings,
           modifier = Modifier.testTag("home_settings_button"),
         )
+      }
+    }
+
+    // Remote Maintenance Banner (when active via DRX Control / Discord Owner Bot)
+    if (prefs.remoteMaintenanceEnabled) {
+      item {
+        DrxMaintenanceBanner(
+          title = prefs.remoteMaintenanceTitle,
+          description = prefs.remoteMaintenanceDesc,
+          eta = prefs.remoteMaintenanceEta,
+          onOpenDetail = { onNavigateTool(MainRoutes.ANNOUNCEMENT_CENTER) },
+        )
+      }
+    }
+
+    // Live Announcements + Game Health Overview Strip
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        val annAccent = if (unreadRemoteCount > 0) drxColors.neonCyan else drxColors.electricBlue
+        DrxGlassCard(
+          accentColor = annAccent,
+          highlighted = unreadRemoteCount > 0,
+          cornerRadius = 20.dp,
+          contentPadding = PaddingValues(12.dp),
+          onClick = { onNavigateTool(MainRoutes.ANNOUNCEMENT_CENTER) },
+          modifier = Modifier.weight(1f).testTag("home_live_announcements_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+              Icon(
+                imageVector = Icons.Default.Campaign,
+                contentDescription = null,
+                tint = annAccent,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text = if (isIndo) "Pengumuman" else "Live Feed",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            if (unreadRemoteCount > 0) {
+              DrxStatusPill(text = "$unreadRemoteCount", color = drxColors.neonCyan)
+            }
+          }
+          Spacer(Modifier.height(6.dp))
+          Text(
+            text =
+              latestRemoteHeadline?.title?.ifBlank { null }
+                ?: if (isIndo) "Buka Pusat Pengumuman DRX" else "Open DRX Announcements",
+            style = DrxTypographyTokens.caption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        val healthColor =
+          when (gameHealthScore.badge) {
+            GameHealthBadge.EXCELLENT -> drxColors.optimalGreen
+            GameHealthBadge.GOOD -> drxColors.neonCyan
+            GameHealthBadge.NORMAL -> drxColors.warningAmber
+            GameHealthBadge.NEEDS_ATTENTION -> drxColors.alertCrimson
+          }
+        DrxGlassCard(
+          accentColor = healthColor,
+          cornerRadius = 20.dp,
+          contentPadding = PaddingValues(12.dp),
+          onClick = { onNavigateTool(ToolRoutes.SESSION_INTELLIGENCE) },
+          modifier = Modifier.weight(1f).testTag("home_game_health_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+              Icon(
+                imageVector = Icons.Default.VerifiedUser,
+                contentDescription = null,
+                tint = healthColor,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text = "Health",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+              )
+            }
+            DrxStatusPill(text = "${gameHealthScore.score}", color = healthColor)
+          }
+          Spacer(Modifier.height(6.dp))
+          Text(
+            text = if (isIndo) gameHealthScore.badge.labelId else gameHealthScore.badge.labelEn,
+            style = DrxTypographyTokens.caption,
+            color = healthColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
     }
 
@@ -1076,6 +1205,32 @@ fun DashboardScreen(
             modifier = Modifier.weight(1f).testTag("home_quick_lag_tile"),
           )
         }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          QuickToolTile(
+            label = if (isIndo) "Asisten" else "Assistant",
+            icon = Icons.Default.AutoAwesome,
+            active = false,
+            onClick = { onNavigateTool(ToolRoutes.GAMING_ASSISTANT) },
+            modifier = Modifier.weight(1f).testTag("home_quick_assistant_tile"),
+          )
+          QuickToolTile(
+            label = if (isIndo) "Keamanan" else "Security",
+            icon = Icons.Default.Security,
+            active = false,
+            onClick = { onNavigateTool(ToolRoutes.SECURITY_PRIVACY) },
+            modifier = Modifier.weight(1f).testTag("home_quick_security_tile"),
+          )
+          QuickToolTile(
+            label = if (isIndo) "Info Live" else "Live Info",
+            icon = Icons.Default.Campaign,
+            active = unreadRemoteCount > 0,
+            onClick = { onNavigateTool(MainRoutes.ANNOUNCEMENT_CENTER) },
+            modifier = Modifier.weight(1f).testTag("home_quick_announcements_tile"),
+          )
+        }
       }
     }
 
@@ -1152,6 +1307,64 @@ fun DashboardScreen(
                 contentDescription = strings.viewGameStatsBtn,
                 tint = drxColors.electricBlue,
               )
+            }
+          }
+
+          if (globalStats.weeklyChart.isNotEmpty()) {
+            val buckets = globalStats.weeklyChart.takeLast(7)
+            val maxDurationMs = buckets.maxOfOrNull { it.durationMs }?.coerceAtLeast(1L) ?: 1L
+            DrxGlassCard(
+              accentColor = drxColors.electricBlue,
+              cornerRadius = 22.dp,
+              onClick = { onNavigateTool(ToolRoutes.STATS) },
+              modifier = Modifier.testTag("home_weekly_chart_card"),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = if (isIndo) "Aktivitas Bermain 7 Hari" else "7-Day Gaming Activity",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+                DrxStatusPill(
+                  text = TimeAndSizeFormatters.formatDurationCompact(buckets.sumOf { it.durationMs }, isIndo),
+                  color = drxColors.electricBlue,
+                )
+              }
+              Spacer(Modifier.height(10.dp))
+              Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                val count = buckets.size.coerceAtLeast(1)
+                val gap = 10.dp.toPx()
+                val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(6f)
+                buckets.forEachIndexed { idx, bucket ->
+                  val ratio = (bucket.durationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0.08f, 1f)
+                  val barH = (size.height * ratio).coerceAtLeast(4.dp.toPx())
+                  val x = idx * (barW + gap)
+                  val y = size.height - barH
+                  drawRoundRect(
+                    color = if (bucket.durationMs > 0L) drxColors.neonCyan else drxColors.glassBorder,
+                    topLeft = Offset(x, y),
+                    size = Size(barW, barH),
+                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                  )
+                }
+              }
+              Spacer(Modifier.height(6.dp))
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                buckets.forEach { bucket ->
+                  Text(
+                    text = bucket.dayLabel.take(3),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                  )
+                }
+              }
             }
           }
         }

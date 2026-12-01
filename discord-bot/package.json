@@ -1,0 +1,19 @@
+{
+  "name": "drx-discord-owner-bot",
+  "version": "1.35.0",
+  "private": true,
+  "type": "module",
+  "description": "Discord Owner Control Bot for DRX GAME TURBO PRO",
+  "main": "src/bot.js",
+  "scripts": {
+    "register": "node src/registerCommands.js",
+    "start": "node src/bot.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3"
+  }
+}

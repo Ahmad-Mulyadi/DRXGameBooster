@@ -1,0 +1,76 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Announcements: readable by app clients when enabled; written strictly by Backend Admin SDK.
+    match /announcements/{announcementId} {
+      allow get, list: if resource.data.enabled == true;
+      allow create, update, delete: if false;
+    }
+
+    // App Updates: readable by app clients for version checks; written strictly by Backend Admin SDK / CI.
+    match /app_updates/{versionId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    // Global Remote Configuration (maintenance, popup flag, latest version pointer): read-only for clients.
+    match /app_config/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    // Anonymous Device Telemetry & FCM Token Registry:
+    // Clients can register/update their own anonymous installationId without admin escalation,
+    // and cannot read or enumerate other devices.
+    match /devices/{installationId} {
+      allow read, delete: if false;
+      allow create, update: if isNonEmptyString(installationId, 128)
+        && request.resource.data.keys().hasOnly([
+          'installationId',
+          'fcmToken',
+          'appVersion',
+          'appVersionCode',
+          'lastActiveAt',
+          'notificationPreferences'
+        ])
+        && isNonEmptyString(request.resource.data.installationId, 128)
+        && request.resource.data.installationId == installationId
+        && isOptionalString(request.resource.data, 'fcmToken', 512)
+        && isNonEmptyString(request.resource.data.appVersion, 32)
+        && request.resource.data.appVersionCode is int
+        && request.resource.data.appVersionCode > 0;
+    }
+
+    // User Feedback: write-only from clients via validated shape; read/managed by Backend Admin SDK.
+    match /feedback/{feedbackId} {
+      allow read, update, delete: if false;
+      allow create: if request.resource.data.keys().hasOnly([
+          'category',
+          'message',
+          'appVersion',
+          'createdAt'
+        ])
+        && isNonEmptyString(request.resource.data.category, 40)
+        && isNonEmptyString(request.resource.data.message, 1500)
+        && isOptionalString(request.resource.data, 'appVersion', 32);
+    }
+
+    // Admin Audit Logs: strictly server-side Admin SDK only.
+    match /audit_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -23,8 +23,11 @@ import androidx.core.graphics.toColorInt
 import com.example.MainRoutes
 import com.example.R
 import com.example.data.db.GameEntity
+import com.example.data.model.AnimationIntensity
 import com.example.data.model.FloatingAppShortcut
+import com.example.data.model.FloatingPanelStyle
 import com.example.data.model.GamingProfile
+import com.example.data.model.HudIconStyle
 import com.example.data.model.SystemTelemetry
 import com.example.data.model.VoicePreset
 import com.example.data.prefs.DrxUserPrefs
@@ -59,6 +62,8 @@ data class ControlIsland2Callbacks(
   val onToggleTimer: () -> Unit,
   val onResetTimer: () -> Unit,
   val onOpenTimerMiniWindow: () -> Unit = {},
+  val onQuickPingProbe: () -> Unit = {},
+  val onOpenCalculatorMiniWindow: () -> Unit = {},
   val onAdjustOpacity: (Float) -> Unit = {},
   val onAdjustScale: (Float) -> Unit = {},
   val onToggleEdgeSide: (Int) -> Unit = {},
@@ -180,6 +185,27 @@ object DrxControlIsland2Builder {
         gravity = Gravity.CENTER_VERTICAL
       }
 
+    val panelBgHex =
+      when (prefs.floatingPanelStyle) {
+        FloatingPanelStyle.CYBER_GRID -> "#F5050A14"
+        FloatingPanelStyle.MINIMAL_HUD -> "#DC0C121C"
+        FloatingPanelStyle.DRX_GLASS -> BG_ROOT
+      }
+    val panelBorderHex =
+      when (prefs.floatingPanelStyle) {
+        FloatingPanelStyle.CYBER_GRID -> COLOR_CYAN
+        FloatingPanelStyle.MINIMAL_HUD -> "#334155"
+        FloatingPanelStyle.DRX_GLASS -> BORDER_DEFAULT
+      }
+    val panelStrokeWidth =
+      when (prefs.floatingPanelStyle) {
+        FloatingPanelStyle.CYBER_GRID -> dp(context, 1).coerceAtLeast(2)
+        FloatingPanelStyle.MINIMAL_HUD -> 1
+        FloatingPanelStyle.DRX_GLASS -> dp(context, 1)
+      }
+    val tileAnimEnabled = prefs.animationsEnabled && prefs.animationIntensity != AnimationIntensity.OFF
+    val sharpMonoIcons = prefs.hudIconStyle == HudIconStyle.SHARP_MONO
+
     // 1. Left Quick App Sidebar Dock (8 items)
     val dockShell =
       LinearLayout(context).apply {
@@ -188,7 +214,7 @@ object DrxControlIsland2Builder {
         background =
           GradientDrawable().apply {
             setColor(BG_DOCK.toColorInt())
-            setStroke(dp(context, 1), BORDER_DEFAULT.toColorInt())
+            setStroke(dp(context, 1), panelBorderHex.toColorInt())
             cornerRadius = dp(context, 22).toFloat()
           }
         alpha = prefs.floatingAlpha.coerceIn(0.55f, 1.0f)
@@ -226,8 +252,8 @@ object DrxControlIsland2Builder {
           contentDesc = entry.contentDesc,
           appDrawable = iconDrawable,
           fallbackIconRes = entry.fallbackIconRes,
-          accentHex = entry.accentHex,
-          animationsEnabled = prefs.animationsEnabled,
+          accentHex = if (sharpMonoIcons) COLOR_SILVER else entry.accentHex,
+          animationsEnabled = tileAnimEnabled,
         ) {
           when (entry.actionKey) {
             "screenshot" -> callbacks.onScreenshot()
@@ -247,9 +273,9 @@ object DrxControlIsland2Builder {
         orientation = LinearLayout.VERTICAL
         background =
           GradientDrawable().apply {
-            setColor(BG_ROOT.toColorInt())
-            setStroke(dp(context, 1), BORDER_DEFAULT.toColorInt())
-            cornerRadius = dp(context, 24).toFloat()
+            setColor(panelBgHex.toColorInt())
+            setStroke(panelStrokeWidth, panelBorderHex.toColorInt())
+            cornerRadius = dp(context, if (prefs.floatingPanelStyle == FloatingPanelStyle.MINIMAL_HUD) 18 else 24).toFloat()
           }
         alpha = prefs.floatingAlpha.coerceIn(0.55f, 1.0f)
         setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
@@ -574,13 +600,14 @@ object DrxControlIsland2Builder {
       }
     )
 
-    val shotTile = createVectorToolTile(context, "Screenshot", R.drawable.ic_hud_screenshot, false, prefs.animationsEnabled, callbacks.onScreenshot)
+    val shotTile = createVectorToolTile(context, "Screenshot", R.drawable.ic_hud_screenshot, false, tileAnimEnabled, sharpMonoIcons, callbacks.onScreenshot)
     val recTile = createVectorToolTile(
       context,
       if (isRecording) "Stop Rec" else "Screen Rec",
       R.drawable.ic_hud_record,
       isRecording,
-      prefs.animationsEnabled,
+      tileAnimEnabled,
+      sharpMonoIcons,
       callbacks.onScreenRecorder,
     )
     val voiceTile = createVectorToolTile(
@@ -588,22 +615,25 @@ object DrxControlIsland2Builder {
       if (isVoicePreviewRunning) "Voice ON" else "Voice: ${voicePreset.name.take(5)}",
       R.drawable.ic_hud_voice,
       isVoicePreviewRunning,
-      prefs.animationsEnabled,
+      tileAnimEnabled,
+      sharpMonoIcons,
       callbacks.onVoiceChanger,
     )
-    val boostTile = createVectorToolTile(context, "Boost RAM", R.drawable.ic_hud_boost, false, prefs.animationsEnabled, callbacks.onBoostMemory)
-    val netTile = createVectorToolTile(context, "Net Test", R.drawable.ic_hud_network, false, prefs.animationsEnabled) {
+    val boostTile = createVectorToolTile(context, "Boost RAM", R.drawable.ic_hud_boost, false, tileAnimEnabled, sharpMonoIcons, callbacks.onBoostMemory)
+    val pingTile = createVectorToolTile(context, "Ping Probe", R.drawable.ic_hud_network, false, tileAnimEnabled, sharpMonoIcons, callbacks.onQuickPingProbe)
+    val calcTile = createVectorToolTile(context, "Calculator", R.drawable.ic_hud_notes, false, tileAnimEnabled, sharpMonoIcons, callbacks.onOpenCalculatorMiniWindow)
+    val netTile = createVectorToolTile(context, "Net Test", R.drawable.ic_hud_network, false, tileAnimEnabled, sharpMonoIcons) {
       callbacks.onOpenRoute(ToolRoutes.NETWORK)
     }
-    val lagTile = createVectorToolTile(context, "Lag Check", R.drawable.ic_hud_lag, false, prefs.animationsEnabled) {
+    val lagTile = createVectorToolTile(context, "Lag Check", R.drawable.ic_hud_lag, false, tileAnimEnabled, sharpMonoIcons) {
       callbacks.onOpenRoute(ToolRoutes.LAG_DETECTIVE)
     }
-    val touchTile = createVectorToolTile(context, "Touch Test", R.drawable.ic_hud_touch, false, prefs.animationsEnabled) {
+    val touchTile = createVectorToolTile(context, "Touch Test", R.drawable.ic_hud_touch, false, tileAnimEnabled, sharpMonoIcons) {
       callbacks.onOpenRoute(ToolRoutes.TOUCH_TEST)
     }
-    val notesTile = createVectorToolTile(context, "Notes", R.drawable.ic_hud_notes, false, prefs.animationsEnabled, callbacks.onQuickNotes)
-    val timerTile = createVectorToolTile(context, "Mini Timer", R.drawable.ic_hud_timer, false, prefs.animationsEnabled, callbacks.onOpenTimerMiniWindow)
-    val moreTile = createVectorToolTile(context, "More Tools", R.drawable.ic_rail_tools, false, prefs.animationsEnabled) {
+    val notesTile = createVectorToolTile(context, "Notes", R.drawable.ic_hud_notes, false, tileAnimEnabled, sharpMonoIcons, callbacks.onQuickNotes)
+    val timerTile = createVectorToolTile(context, "Mini Timer", R.drawable.ic_hud_timer, false, tileAnimEnabled, sharpMonoIcons, callbacks.onOpenTimerMiniWindow)
+    val moreTile = createVectorToolTile(context, "More Tools", R.drawable.ic_rail_tools, false, tileAnimEnabled, sharpMonoIcons) {
       callbacks.onOpenRoute(MainRoutes.TOOLS)
     }
 
@@ -611,6 +641,7 @@ object DrxControlIsland2Builder {
       listOf(
         shotTile to recTile,
         voiceTile to boostTile,
+        pingTile to calcTile,
         netTile to lagTile,
         touchTile to notesTile,
         timerTile to moreTile,
@@ -1697,6 +1728,7 @@ object DrxControlIsland2Builder {
     iconRes: Int,
     highlighted: Boolean,
     animationsEnabled: Boolean,
+    sharpMono: Boolean = false,
     onClick: () -> Unit,
   ): Pair<LinearLayout, TextView> {
     val tile =
@@ -1730,7 +1762,13 @@ object DrxControlIsland2Builder {
     val iconView =
       ImageView(context).apply {
         setImageResource(iconRes)
-        setColorFilter((if (highlighted) COLOR_RED else COLOR_CYAN).toColorInt())
+        val tintColor =
+          when {
+            highlighted -> COLOR_RED
+            sharpMono -> COLOR_SILVER
+            else -> COLOR_CYAN
+          }
+        setColorFilter(tintColor.toColorInt())
         layoutParams =
           LinearLayout.LayoutParams(dp(context, 16), dp(context, 16)).apply {
             marginEnd = dp(context, 6)

@@ -23,8 +23,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     StabilityWarningEntity::class,
     SessionTimelineEventEntity::class,
     GameProfileAutomationEntity::class,
+    GameStorageHistoryEntity::class,
+    PermissionAuditEntity::class,
+    RemoteAnnouncementEntity::class,
   ],
-  version = 6,
+  version = 8,
   exportSchema = false,
 )
 abstract class DrxDatabase : RoomDatabase() {
@@ -55,6 +58,12 @@ abstract class DrxDatabase : RoomDatabase() {
   abstract fun sessionTimelineEventDao(): SessionTimelineEventDao
 
   abstract fun gameProfileAutomationDao(): GameProfileAutomationDao
+
+  abstract fun gameStorageHistoryDao(): GameStorageHistoryDao
+
+  abstract fun permissionAuditDao(): PermissionAuditDao
+
+  abstract fun remoteAnnouncementDao(): RemoteAnnouncementDao
 
   companion object {
     @Volatile private var INSTANCE: DrxDatabase? = null
@@ -282,6 +291,78 @@ abstract class DrxDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_6_7 =
+      object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE `game_profile_automations` ADD COLUMN `muteNotificationsDuringGame` INTEGER NOT NULL DEFAULT 0"
+          )
+          db.execSQL(
+            "ALTER TABLE `game_profile_automations` ADD COLUMN `shortcutToolsCsv` TEXT NOT NULL DEFAULT 'screenshot,recorder,notes,calculator'"
+          )
+          db.execSQL(
+            "ALTER TABLE `game_profile_automations` ADD COLUMN `autoRestoreOnExit` INTEGER NOT NULL DEFAULT 1"
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `game_storage_history` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `packageName` TEXT NOT NULL,
+              `appName` TEXT NOT NULL,
+              `totalBytes` INTEGER NOT NULL,
+              `appBytes` INTEGER NOT NULL,
+              `dataBytes` INTEGER NOT NULL,
+              `cacheBytes` INTEGER NOT NULL,
+              `recordedAtMs` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `permission_audit_logs` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `permissionKey` TEXT NOT NULL,
+              `actionLabel` TEXT NOT NULL,
+              `granted` INTEGER NOT NULL,
+              `timestampMs` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+        }
+      }
+
+    val MIGRATION_7_8 =
+      object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `remote_announcements` (
+              `id` TEXT NOT NULL PRIMARY KEY,
+              `title` TEXT NOT NULL,
+              `description` TEXT NOT NULL,
+              `category` TEXT NOT NULL,
+              `imageUrl` TEXT NOT NULL,
+              `buttonText` TEXT NOT NULL,
+              `buttonUrl` TEXT NOT NULL,
+              `priority` TEXT NOT NULL,
+              `targetVersion` TEXT NOT NULL,
+              `targetAudience` TEXT NOT NULL,
+              `showOnce` INTEGER NOT NULL,
+              `soundEnabled` INTEGER NOT NULL,
+              `enabled` INTEGER NOT NULL,
+              `isPopup` INTEGER NOT NULL,
+              `publishDate` INTEGER NOT NULL,
+              `expirationDate` INTEGER NOT NULL,
+              `publishedAt` INTEGER NOT NULL,
+              `isRead` INTEGER NOT NULL,
+              `isDismissed` INTEGER NOT NULL,
+              `cachedAtMs` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+        }
+      }
+
     fun getInstance(context: Context): DrxDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -297,6 +378,8 @@ abstract class DrxDatabase : RoomDatabase() {
                 MIGRATION_3_4,
                 MIGRATION_4_5,
                 MIGRATION_5_6,
+                MIGRATION_6_7,
+                MIGRATION_7_8,
               )
               .build()
               .also { INSTANCE = it }

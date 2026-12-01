@@ -409,6 +409,16 @@ interface AppStrings {
   val openBatterySettingsBtn: String
   val batteryUnrestrictedLabel: String
   val batteryRestrictedLabel: String
+  // v1.35.0 Gaming Assistant, Security Center, Live Announcements, Studio & Automation
+  val gamingAssistantTitle: String
+  val gamingAssistantSub: String
+  val securityPrivacyTitle: String
+  val securityPrivacySub: String
+  val liveAnnouncementsTitle: String
+  val liveAnnouncementsSub: String
+  val customizationStudioTitle: String
+  val smartAutomationTitle: String
+  val maintenanceModeTitle: String
 
   fun profileName(profile: GamingProfile): String =
     when (profile) {
@@ -835,6 +845,15 @@ object IndonesianStrings : AppStrings {
   override val openBatterySettingsBtn = "Buka Pengaturan Baterai"
   override val batteryUnrestrictedLabel = "Tidak Dibatasi"
   override val batteryRestrictedLabel = "Dibatasi"
+  override val gamingAssistantTitle = "DRX Gaming Assistant"
+  override val gamingAssistantSub = "Rekomendasi cerdas pra-main berdasarkan RAM, suhu, jaringan & tren sesi"
+  override val securityPrivacyTitle = "Security & Privacy Center"
+  override val securityPrivacySub = "Audit izin Android, kebijakan nol-root & riwayat pemeriksaan izin lokal"
+  override val liveAnnouncementsTitle = "DRX Live Announcements"
+  override val liveAnnouncementsSub = "Pengumuman resmi remote, event, tips & jadwal pengingat harian"
+  override val customizationStudioTitle = "DRX Customization Studio"
+  override val smartAutomationTitle = "Smart Automation"
+  override val maintenanceModeTitle = "Mode Maintenance DRX"
 }
 
 object EnglishStrings : AppStrings {
@@ -1232,6 +1251,15 @@ object EnglishStrings : AppStrings {
   override val openBatterySettingsBtn = "Open Battery Settings"
   override val batteryUnrestrictedLabel = "Unrestricted"
   override val batteryRestrictedLabel = "Optimized"
+  override val gamingAssistantTitle = "DRX Gaming Assistant"
+  override val gamingAssistantSub = "Smart pre-game insights powered by real RAM, thermal, network & session trends"
+  override val securityPrivacyTitle = "Security & Privacy Center"
+  override val securityPrivacySub = "Android permission audit, zero-root policy & local permission check logs"
+  override val liveAnnouncementsTitle = "DRX Live Announcements"
+  override val liveAnnouncementsSub = "Official remote announcements, events, tips & smart daily reminders"
+  override val customizationStudioTitle = "DRX Customization Studio"
+  override val smartAutomationTitle = "Smart Automation"
+  override val maintenanceModeTitle = "DRX Maintenance Mode"
 }
 
 fun stringsFor(mode: LanguageMode): AppStrings =

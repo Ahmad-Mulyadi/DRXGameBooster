@@ -90,6 +90,8 @@ data class UpdateManifest(
   val bugFixes: List<String> = emptyList(),
   val improvements: List<String> = emptyList(),
   val releaseChannel: String = "stable",
+  val forceUpdate: Boolean = false,
+  val minSupportedAppVersionCode: Int = 1,
 ) {
   val apkFileName: String
     get() = localFileName

@@ -95,6 +95,8 @@ fun SessionIntelligenceScreen(
   val isIndo = prefs.language == LanguageMode.INDONESIAN
   val summary by viewModel.sessionIntelligence.collectAsStateWithLifecycle()
   val allSessions by viewModel.allSessions.collectAsStateWithLifecycle()
+  val healthScore by viewModel.gameHealthScore.collectAsStateWithLifecycle()
+  val bgCandidates by viewModel.backgroundActivityCandidates.collectAsStateWithLifecycle()
   val anims = prefs.animationsEnabled
 
   var chartMode by remember { mutableIntStateOf(0) } // 0 = 7d Daily, 1 = 4w Weekly
@@ -167,6 +169,30 @@ fun SessionIntelligenceScreen(
       }
     }
 
+  val saveJsonLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+      if (uri != null) {
+        scope.launch {
+          val ok =
+            withContext(Dispatchers.IO) {
+              val json = viewModel.buildSessionExportReportJson()
+              runCatching {
+                val out = context.contentResolver.openOutputStream(uri) ?: return@runCatching false
+                out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                true
+              }.getOrDefault(false)
+            }
+          exportIsError = !ok
+          exportStatusBanner =
+            if (ok) {
+              if (isIndo) "Laporan sesi berhasil diekspor (.json)." else "Session intelligence report exported (.json)."
+            } else {
+              if (isIndo) "Gagal menulis file JSON ke lokasi tujuan." else "Failed to write JSON report file."
+            }
+        }
+      }
+    }
+
   LazyColumn(
     modifier = Modifier.fillMaxSize().background(Color.Transparent),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
@@ -234,12 +260,126 @@ fun SessionIntelligenceScreen(
           )
         }
         Spacer(Modifier.height(8.dp))
-        DrxSecondaryButton(
-          label = strings.sessionRecapTitle,
-          icon = Icons.Default.Timer,
-          onClick = onOpenSessionRecap,
-          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("session_open_recap_btn"),
-        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          DrxSecondaryButton(
+            label = if (isIndo) "Ekspor .JSON" else "Export .JSON",
+            icon = Icons.Default.Download,
+            onClick = {
+              val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+              runCatching { saveJsonLauncher.launch("DRX_Session_Report_$stamp.json") }
+                .onFailure {
+                  exportIsError = true
+                  exportStatusBanner =
+                    if (isIndo) "Gagal membuka pemilih file JSON."
+                    else "Failed to open JSON file picker."
+                }
+            },
+            modifier = Modifier.weight(1f).testTag("session_save_json_btn"),
+          )
+          DrxSecondaryButton(
+            label = strings.sessionRecapTitle,
+            icon = Icons.Default.Timer,
+            onClick = onOpenSessionRecap,
+            modifier = Modifier.weight(1f).testTag("session_open_recap_btn"),
+          )
+        }
+      }
+    }
+
+    // v1.35.0 Game Health Score + Background Activity Detector
+    item {
+      DrxStaggeredEntrance(index = 0, animationsEnabled = anims) {
+        val badgeColor =
+          when (healthScore.score) {
+            in 86..100 -> drxColors.optimalGreen
+            in 72..85 -> drxColors.neonCyan
+            in 55..71 -> drxColors.warningAmber
+            else -> drxColors.alertCrimson
+          }
+        DrxGlassCard(
+          accentColor = badgeColor,
+          highlighted = true,
+          modifier = Modifier.testTag("session_health_score_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (isIndo) "Skor Kesehatan Gaming" else "Game Health Score",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              )
+              Text(
+                text = healthScore.breakdownSummary.ifBlank {
+                  if (isIndo) "Analisis RAM, thermal, storage & jaringan langsung"
+                  else "Live RAM, thermal, storage & network readiness"
+                },
+                style = DrxTypographyTokens.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            DrxStatusPill(
+              text = "${healthScore.score}/100 • ${if (isIndo) healthScore.badge.labelId else healthScore.badge.labelEn}",
+              color = badgeColor,
+            )
+          }
+
+          DrxHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = if (isIndo) "Detektor Aktivitas Latar (15 mnt)" else "Background Activity Detector (15m)",
+              style = MaterialTheme.typography.labelLarge,
+              color = drxColors.silver,
+            )
+            DrxSecondaryButton(
+              label = if (isIndo) "Pindai" else "Scan",
+              onClick = { viewModel.refreshBackgroundActivityDetector() },
+              modifier = Modifier.testTag("session_scan_bg_btn"),
+            )
+          }
+          Spacer(Modifier.height(6.dp))
+          if (bgCandidates.isEmpty()) {
+            Text(
+              text =
+                if (viewModel.tweaksManager.hasUsageStatsPermission()) {
+                  if (isIndo) "Tidak ada aplikasi non-game aktif lama di latar dalam 15 menit terakhir."
+                  else "No heavy non-game foreground apps detected in the last 15 minutes."
+                } else {
+                  if (isIndo) "Aktifkan Usage Access untuk mendeteksi aplikasi latar yang baru aktif."
+                  else "Enable Usage Access to detect recent heavy background apps."
+                },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            bgCandidates.forEach { app ->
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                  text = app.appName,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.weight(1f),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = TimeAndSizeFormatters.formatDurationCompact(app.totalForegroundMs, isIndo),
+                  style = DrxTypographyTokens.caption,
+                  color = drxColors.warningAmber,
+                )
+              }
+            }
+          }
+        }
       }
     }
 

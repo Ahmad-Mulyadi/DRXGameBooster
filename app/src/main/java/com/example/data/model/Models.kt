@@ -187,6 +187,9 @@ data class NetworkDiagnosticResult(
   val stabilityScore: Int,
   val samplesMs: List<Float>,
   val networkType: String,
+  val uploadMbps: Float = 0f,
+  val uploadNote: String = "",
+  val qualitySummary: String = "",
 )
 
 data class PermissionStateItem(
@@ -641,6 +644,149 @@ data class SessionGuardStatus(
   val statusLabel: String,
 )
 
+enum class FloatingPanelStyle(val id: String, val labelEn: String, val labelId: String) {
+  DRX_GLASS("drx_glass", "DRX Glass", "DRX Kaca"),
+  CYBER_GRID("cyber_grid", "Cyber Grid", "Grid Siber"),
+  MINIMAL_HUD("minimal_hud", "Minimal HUD", "HUD Minimal"),
+  ;
+
+  companion object {
+    fun fromId(raw: String): FloatingPanelStyle =
+      entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: DRX_GLASS
+  }
+}
+
+enum class AnimationIntensity(val id: String, val labelEn: String, val labelId: String) {
+  FULL("full", "Full", "Penuh"),
+  REDUCED("reduced", "Reduced", "Ringan"),
+  OFF("off", "Off", "Mati"),
+  ;
+
+  companion object {
+    fun fromId(raw: String): AnimationIntensity =
+      entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: FULL
+  }
+}
+
+enum class StatDisplayDensity(val id: String, val labelEn: String, val labelId: String) {
+  COMPACT("compact", "Compact", "Ringkas"),
+  DETAILED("detailed", "Detailed", "Detail"),
+  ;
+
+  companion object {
+    fun fromId(raw: String): StatDisplayDensity =
+      entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: DETAILED
+  }
+}
+
+enum class TextScalePreset(
+  val id: String,
+  val scale: Float,
+  val labelEn: String,
+  val labelId: String,
+) {
+  SMALL("small", 0.92f, "Small", "Kecil"),
+  DEFAULT("default", 1.0f, "Default", "Standar"),
+  LARGE("large", 1.12f, "Large", "Besar"),
+  ;
+
+  companion object {
+    fun fromId(raw: String): TextScalePreset =
+      entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: DEFAULT
+  }
+}
+
+enum class HudIconStyle(val id: String, val labelEn: String, val labelId: String) {
+  NEON_VECTOR("neon_vector", "Neon Vector", "Vektor Neon"),
+  SHARP_MONO("sharp_mono", "Sharp Mono", "Mono Tegas"),
+  ;
+
+  companion object {
+    fun fromId(raw: String): HudIconStyle =
+      entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: NEON_VECTOR
+  }
+}
+
+enum class GameHealthBadge(val id: String, val labelEn: String, val labelId: String) {
+  EXCELLENT("excellent", "Excellent", "Sangat Baik"),
+  GOOD("good", "Good", "Baik"),
+  NORMAL("normal", "Normal", "Normal"),
+  NEEDS_ATTENTION("needs_attention", "Needs Attention", "Perlu Perhatian"),
+}
+
+data class GameHealthScoreSummary(
+  val score: Int,
+  val badge: GameHealthBadge,
+  val breakdownSummary: String,
+)
+
+data class BackgroundActivityCandidate(
+  val packageName: String,
+  val appName: String,
+  val totalForegroundMs: Long,
+  val lastTimeUsedMs: Long,
+)
+
+data class GameLibraryDetailEntry(
+  val packageName: String,
+  val appName: String,
+  val versionName: String,
+  val versionCode: Long,
+  val firstInstallTimeMs: Long?,
+  val lastOpenedAtMs: Long?,
+  val totalPlaytimeMs: Long,
+  val appBytes: Long?,
+  val dataBytes: Long?,
+  val cacheBytes: Long?,
+  val totalBytes: Long?,
+  val deltaBytes: Long?,
+  val storageAccessRestricted: Boolean,
+)
+
+data class GamingAssistantTip(
+  val id: String,
+  val title: String,
+  val body: String,
+  val actionRoute: String? = null,
+  val actionLabel: String? = null,
+)
+
+data class GamingAssistantDigest(
+  val targetGameName: String?,
+  val targetCategory: GameCategory,
+  val recommendedProfile: GamingProfile,
+  val profileReason: String,
+  val contextTips: List<GamingAssistantTip>,
+  val liveAlerts: List<String>,
+  val networkSummary: String,
+  val lastSessionSummary: String,
+  val troubleshootingItems: List<Pair<String, String>>,
+  val generatedAtMs: Long = System.currentTimeMillis(),
+)
+
+data class PermissionAuditEntry(
+  val key: String,
+  val title: String,
+  val purpose: String,
+  val isGranted: Boolean,
+  val isSpecialSetting: Boolean,
+)
+
+data class SecurityAuditSnapshot(
+  val packageName: String,
+  val versionName: String,
+  val versionCode: Long,
+  val isDebugBuild: Boolean,
+  val signingSha256Short: String,
+  val noRootVerified: Boolean,
+  val noAccessibilityServiceVerified: Boolean,
+  val activeScreenCaptureOrMicNote: String,
+  val dbFootprintBytes: Long,
+  val cacheFootprintBytes: Long,
+  val mediaFootprintBytes: Long,
+  val permissions: List<PermissionAuditEntry>,
+  val checkedAtMs: Long = System.currentTimeMillis(),
+)
 
 
 

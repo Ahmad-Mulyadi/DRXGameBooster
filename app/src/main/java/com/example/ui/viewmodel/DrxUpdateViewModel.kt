@@ -36,6 +36,7 @@ data class DrxUpdateUiState(
   val downloadProgress: Float = 0f,
   val downloadedBytes: Long = 0L,
   val totalBytes: Long = 0L,
+  val downloadSpeedBytesPerSec: Long = 0L,
   val stagedApkFile: File? = null,
   val verificationResult: ApkVerificationResult? = null,
   val statusMessage: String = "",
@@ -340,11 +341,15 @@ class DrxUpdateViewModel(application: Application) : AndroidViewModel(applicatio
 
     val policy =
       if (eval.isInstallableUpdate && best != null) {
+        val effectiveMinSupported =
+          maxOf(best.minSupportedAppVersionCode, latestPrefs.remoteMinimumSupportedVersion)
         UpdatePolicyEngine.evaluateSkipPolicy(
           currentVersionCode = currentVc,
           targetVersionCode = best.versionCode,
           lastOfferedVersionCode = latestPrefs.lastOfferedUpdateVersionCode,
           skipCount = latestPrefs.updateSkipCount,
+          forceUpdate = best.forceUpdate || best.isMandatorySuggested,
+          minSupportedAppVersionCode = effectiveMinSupported,
         )
       } else {
         UpdateOfferPolicyState.NONE
@@ -479,17 +484,22 @@ class DrxUpdateViewModel(application: Application) : AndroidViewModel(applicatio
         downloadProgress = 0f,
         downloadedBytes = 0L,
         totalBytes = manifest.fileSizeBytes,
+        downloadSpeedBytesPerSec = 0L,
         errorMessage = null,
         statusMessage = "Downloading ${manifest.localFileName.ifBlank { "APK" }}...",
       )
 
+    val downloadStartedAtMs = System.currentTimeMillis()
     val dlResult =
       updateManager.downloadOrStageApk(manifest) { progress, downloaded, total ->
+        val elapsedSec = ((System.currentTimeMillis() - downloadStartedAtMs) / 1000.0).coerceAtLeast(0.25)
+        val speedBps = (downloaded / elapsedSec).toLong().coerceAtLeast(0L)
         _uiState.value =
           _uiState.value.copy(
             downloadProgress = progress,
             downloadedBytes = downloaded,
             totalBytes = total,
+            downloadSpeedBytesPerSec = speedBps,
           )
       }
 
@@ -696,6 +706,8 @@ class DrxUpdateViewModel(application: Application) : AndroidViewModel(applicatio
           targetVersionCode = target.versionCode,
           lastOfferedVersionCode = updated.lastOfferedUpdateVersionCode,
           skipCount = updated.updateSkipCount,
+          forceUpdate = target.forceUpdate || target.isMandatorySuggested,
+          minSupportedAppVersionCode = maxOf(target.minSupportedAppVersionCode, updated.remoteMinimumSupportedVersion),
         )
       _uiState.value =
         _uiState.value.copy(

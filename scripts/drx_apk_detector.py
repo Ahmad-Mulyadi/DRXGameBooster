@@ -14,12 +14,17 @@ from __future__ import annotations
 import datetime as dt
 import glob
 import hashlib
+import hmac
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
 import zipfile
 from typing import Any, Dict, List, Optional
 
@@ -485,7 +490,66 @@ def scan_and_generate() -> Dict[str, Any]:
             check=False,
         )
 
+    push_to_control_backend(manifest_doc)
     return manifest_doc
+
+
+def push_to_control_backend(manifest_doc: Dict[str, Any]) -> None:
+    base_url = os.environ.get("DRX_CONTROL_API_BASE_URL", "").strip().rstrip("/")
+    admin_secret = os.environ.get("DRX_ADMIN_API_SECRET", "").strip()
+    hmac_secret = os.environ.get("DRX_CONTROL_HMAC_SECRET", "").strip()
+    download_url = str(manifest_doc.get("downloadUrl", "") or "").strip()
+
+    if not base_url or not admin_secret:
+        return
+    if not download_url.startswith("https://"):
+        print(
+            "[DRX APK DETECTOR] Skipping DRX Control Backend push: set DRX_UPDATE_BASE_URL (https://) to publish downloadUrl.",
+            file=sys.stderr,
+        )
+        return
+    if int(manifest_doc.get("versionCode", 0) or 0) <= 0:
+        return
+
+    path = "/api/v1/admin/updates"
+    payload = {
+        "versionName": manifest_doc.get("versionName", ""),
+        "versionCode": manifest_doc.get("versionCode", 0),
+        "packageName": manifest_doc.get("applicationId", "com.derrex.gameturbo"),
+        "downloadUrl": download_url,
+        "checksumSha256": manifest_doc.get("sha256", ""),
+        "fileSize": manifest_doc.get("fileSize", 0),
+        "releaseNotes": manifest_doc.get("releaseNotes", ""),
+        "forceUpdate": str(os.environ.get("DRX_FORCE_UPDATE", "")).lower() in ("1", "true", "yes"),
+        "minimumSupportedVersion": int(
+            os.environ.get("DRX_MIN_SUPPORTED_VERSION_CODE", manifest_doc.get("versionCode", 1)) or 1
+        ),
+    }
+    raw_body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {admin_secret}",
+    }
+    if hmac_secret:
+        ts_ms = str(int(time.time() * 1000))
+        nonce = uuid.uuid4().hex
+        msg = f"{ts_ms}.{nonce}.POST.{path}.{raw_body}".encode("utf-8")
+        sig = hmac.new(hmac_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+        headers["x-drx-timestamp"] = ts_ms
+        headers["x-drx-nonce"] = nonce
+        headers["x-drx-signature"] = sig
+
+    req = urllib.request.Request(
+        f"{base_url}{path}",
+        data=raw_body.encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            print(f"[DRX APK DETECTOR] Control Backend publish HTTP {resp.status}")
+    except Exception as exc:
+        print(f"[DRX APK DETECTOR] Control Backend publish skipped/failed: {exc}", file=sys.stderr)
 
 
 if __name__ == "__main__":

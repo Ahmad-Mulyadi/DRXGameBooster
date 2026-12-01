@@ -11,18 +11,25 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AnimationIntensity
 import com.example.data.model.DrxThemePreset
+import com.example.data.model.FloatingPanelStyle
 import com.example.data.model.GamingProfile
 import com.example.data.model.HudDisplayMode
+import com.example.data.model.HudIconStyle
 import com.example.data.model.LanguageMode
 import com.example.data.model.LaunchAnimationQuality
 import com.example.data.model.ProfileConfig
 import com.example.data.model.QuickOverlayProfile
 import com.example.data.model.SoundPreset
+import com.example.data.model.StatDisplayDensity
+import com.example.data.model.TextScalePreset
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.drxDataStore: DataStore<Preferences> by preferencesDataStore(name = "drx_prefs")
@@ -152,6 +159,32 @@ data class DrxUserPrefs(
   val sessionGuardThermalEnabled: Boolean = true,
   val sessionGuardThermalC: Float = 41.0f,
   val deviceMonitoringActive: Boolean = true,
+  // v1.35.0 Customization Studio & Smart Automation
+  val floatingPanelStyle: FloatingPanelStyle = FloatingPanelStyle.DRX_GLASS,
+  val animationIntensity: AnimationIntensity = AnimationIntensity.FULL,
+  val statDisplayDensity: StatDisplayDensity = StatDisplayDensity.DETAILED,
+  val textScalePreset: TextScalePreset = TextScalePreset.DEFAULT,
+  val hudIconStyle: HudIconStyle = HudIconStyle.NEON_VECTOR,
+  val autoRestoreProfileOnExit: Boolean = true,
+  val autoStopHudOnSessionEnd: Boolean = false,
+  val autoLowBatterySaverPrompt: Boolean = true,
+  val autoThermalWarningEnabled: Boolean = true,
+  val autoPostSessionReportEnabled: Boolean = true,
+  val autoLowStorageAlertEnabled: Boolean = true,
+  val savedPreGameProfileId: String = "",
+  // v1.35.0 DRX Control & Live Announcement System
+  val controlApiBaseUrl: String = "",
+  val deviceInstallationId: String = "",
+  val remoteMaintenanceEnabled: Boolean = false,
+  val remoteMaintenanceTitle: String = "",
+  val remoteMaintenanceDesc: String = "",
+  val remoteMaintenanceEta: String = "",
+  val remoteAnnouncementEnabled: Boolean = true,
+  val remotePopupEnabled: Boolean = true,
+  val remoteMinimumSupportedVersion: Int = 1,
+  val lastRemoteSyncAtMs: Long = 0L,
+  val lastPopupShownAtMs: Long = 0L,
+  val lastPopupAnnouncementId: String = "",
 ) {
   fun resolveProfileConfig(profile: GamingProfile = activeProfile): ProfileConfig =
     when (profile) {
@@ -316,6 +349,30 @@ class DrxPreferences(private val context: Context) {
     val SESSION_GUARD_THERMAL_ENABLED = booleanPreferencesKey("session_guard_thermal_enabled")
     val SESSION_GUARD_THERMAL_C = floatPreferencesKey("session_guard_thermal_c")
     val DEVICE_MONITORING_ACTIVE = booleanPreferencesKey("device_monitoring_active")
+    val FLOATING_PANEL_STYLE = stringPreferencesKey("floating_panel_style")
+    val ANIMATION_INTENSITY = stringPreferencesKey("animation_intensity")
+    val STAT_DISPLAY_DENSITY = stringPreferencesKey("stat_display_density")
+    val TEXT_SCALE_PRESET = stringPreferencesKey("text_scale_preset")
+    val HUD_ICON_STYLE = stringPreferencesKey("hud_icon_style")
+    val AUTO_RESTORE_PROFILE_ON_EXIT = booleanPreferencesKey("auto_restore_profile_on_exit")
+    val AUTO_STOP_HUD_ON_SESSION_END = booleanPreferencesKey("auto_stop_hud_on_session_end")
+    val AUTO_LOW_BATTERY_SAVER_PROMPT = booleanPreferencesKey("auto_low_battery_saver_prompt")
+    val AUTO_THERMAL_WARNING_ENABLED = booleanPreferencesKey("auto_thermal_warning_enabled")
+    val AUTO_POST_SESSION_REPORT_ENABLED = booleanPreferencesKey("auto_post_session_report_enabled")
+    val AUTO_LOW_STORAGE_ALERT_ENABLED = booleanPreferencesKey("auto_low_storage_alert_enabled")
+    val SAVED_PRE_GAME_PROFILE_ID = stringPreferencesKey("saved_pre_game_profile_id")
+    val CONTROL_API_BASE_URL = stringPreferencesKey("control_api_base_url")
+    val DEVICE_INSTALLATION_ID = stringPreferencesKey("device_installation_id")
+    val REMOTE_MAINTENANCE_ENABLED = booleanPreferencesKey("remote_maintenance_enabled")
+    val REMOTE_MAINTENANCE_TITLE = stringPreferencesKey("remote_maintenance_title")
+    val REMOTE_MAINTENANCE_DESC = stringPreferencesKey("remote_maintenance_desc")
+    val REMOTE_MAINTENANCE_ETA = stringPreferencesKey("remote_maintenance_eta")
+    val REMOTE_ANNOUNCEMENT_ENABLED = booleanPreferencesKey("remote_announcement_enabled")
+    val REMOTE_POPUP_ENABLED = booleanPreferencesKey("remote_popup_enabled")
+    val REMOTE_MIN_SUPPORTED_VERSION = intPreferencesKey("remote_min_supported_version")
+    val LAST_REMOTE_SYNC_AT_MS = longPreferencesKey("last_remote_sync_at_ms")
+    val LAST_POPUP_SHOWN_AT_MS = longPreferencesKey("last_popup_shown_at_ms")
+    val LAST_POPUP_ANNOUNCEMENT_ID = stringPreferencesKey("last_popup_announcement_id")
   }
 
   val prefsFlow: Flow<DrxUserPrefs> =
@@ -445,6 +502,30 @@ class DrxPreferences(private val context: Context) {
         sessionGuardThermalEnabled = p[Keys.SESSION_GUARD_THERMAL_ENABLED] ?: true,
         sessionGuardThermalC = (p[Keys.SESSION_GUARD_THERMAL_C] ?: 41.0f).coerceIn(36.0f, 47.0f),
         deviceMonitoringActive = p[Keys.DEVICE_MONITORING_ACTIVE] ?: true,
+        floatingPanelStyle = FloatingPanelStyle.fromId(p[Keys.FLOATING_PANEL_STYLE] ?: ""),
+        animationIntensity = AnimationIntensity.fromId(p[Keys.ANIMATION_INTENSITY] ?: ""),
+        statDisplayDensity = StatDisplayDensity.fromId(p[Keys.STAT_DISPLAY_DENSITY] ?: ""),
+        textScalePreset = TextScalePreset.fromId(p[Keys.TEXT_SCALE_PRESET] ?: ""),
+        hudIconStyle = HudIconStyle.fromId(p[Keys.HUD_ICON_STYLE] ?: ""),
+        autoRestoreProfileOnExit = p[Keys.AUTO_RESTORE_PROFILE_ON_EXIT] ?: true,
+        autoStopHudOnSessionEnd = p[Keys.AUTO_STOP_HUD_ON_SESSION_END] ?: false,
+        autoLowBatterySaverPrompt = p[Keys.AUTO_LOW_BATTERY_SAVER_PROMPT] ?: true,
+        autoThermalWarningEnabled = p[Keys.AUTO_THERMAL_WARNING_ENABLED] ?: true,
+        autoPostSessionReportEnabled = p[Keys.AUTO_POST_SESSION_REPORT_ENABLED] ?: true,
+        autoLowStorageAlertEnabled = p[Keys.AUTO_LOW_STORAGE_ALERT_ENABLED] ?: true,
+        savedPreGameProfileId = p[Keys.SAVED_PRE_GAME_PROFILE_ID] ?: "",
+        controlApiBaseUrl = p[Keys.CONTROL_API_BASE_URL] ?: "",
+        deviceInstallationId = p[Keys.DEVICE_INSTALLATION_ID] ?: "",
+        remoteMaintenanceEnabled = p[Keys.REMOTE_MAINTENANCE_ENABLED] ?: false,
+        remoteMaintenanceTitle = p[Keys.REMOTE_MAINTENANCE_TITLE] ?: "",
+        remoteMaintenanceDesc = p[Keys.REMOTE_MAINTENANCE_DESC] ?: "",
+        remoteMaintenanceEta = p[Keys.REMOTE_MAINTENANCE_ETA] ?: "",
+        remoteAnnouncementEnabled = p[Keys.REMOTE_ANNOUNCEMENT_ENABLED] ?: true,
+        remotePopupEnabled = p[Keys.REMOTE_POPUP_ENABLED] ?: true,
+        remoteMinimumSupportedVersion = (p[Keys.REMOTE_MIN_SUPPORTED_VERSION] ?: 1).coerceAtLeast(1),
+        lastRemoteSyncAtMs = p[Keys.LAST_REMOTE_SYNC_AT_MS] ?: 0L,
+        lastPopupShownAtMs = p[Keys.LAST_POPUP_SHOWN_AT_MS] ?: 0L,
+        lastPopupAnnouncementId = p[Keys.LAST_POPUP_ANNOUNCEMENT_ID] ?: "",
       )
     }
 
@@ -949,6 +1030,92 @@ class DrxPreferences(private val context: Context) {
 
   suspend fun setDeviceMonitoringActive(enabled: Boolean) {
     context.drxDataStore.edit { it[Keys.DEVICE_MONITORING_ACTIVE] = enabled }
+  }
+
+  suspend fun setCustomizationStudioConfig(
+    floatingPanelStyle: FloatingPanelStyle? = null,
+    animationIntensity: AnimationIntensity? = null,
+    statDisplayDensity: StatDisplayDensity? = null,
+    textScalePreset: TextScalePreset? = null,
+    hudIconStyle: HudIconStyle? = null,
+  ) {
+    context.drxDataStore.edit { p ->
+      floatingPanelStyle?.let { p[Keys.FLOATING_PANEL_STYLE] = it.id }
+      animationIntensity?.let {
+        p[Keys.ANIMATION_INTENSITY] = it.id
+        p[Keys.ANIMATIONS] = (it != AnimationIntensity.OFF)
+      }
+      statDisplayDensity?.let { p[Keys.STAT_DISPLAY_DENSITY] = it.id }
+      textScalePreset?.let { p[Keys.TEXT_SCALE_PRESET] = it.id }
+      hudIconStyle?.let { p[Keys.HUD_ICON_STYLE] = it.id }
+    }
+  }
+
+  suspend fun setSmartAutomationConfig(
+    autoRestoreProfileOnExit: Boolean? = null,
+    autoStopHudOnSessionEnd: Boolean? = null,
+    autoLowBatterySaverPrompt: Boolean? = null,
+    autoThermalWarningEnabled: Boolean? = null,
+    autoPostSessionReportEnabled: Boolean? = null,
+    autoLowStorageAlertEnabled: Boolean? = null,
+  ) {
+    context.drxDataStore.edit { p ->
+      autoRestoreProfileOnExit?.let { p[Keys.AUTO_RESTORE_PROFILE_ON_EXIT] = it }
+      autoStopHudOnSessionEnd?.let { p[Keys.AUTO_STOP_HUD_ON_SESSION_END] = it }
+      autoLowBatterySaverPrompt?.let { p[Keys.AUTO_LOW_BATTERY_SAVER_PROMPT] = it }
+      autoThermalWarningEnabled?.let { p[Keys.AUTO_THERMAL_WARNING_ENABLED] = it }
+      autoPostSessionReportEnabled?.let { p[Keys.AUTO_POST_SESSION_REPORT_ENABLED] = it }
+      autoLowStorageAlertEnabled?.let { p[Keys.AUTO_LOW_STORAGE_ALERT_ENABLED] = it }
+    }
+  }
+
+  suspend fun setSavedPreGameProfileId(profileId: String) {
+    context.drxDataStore.edit { it[Keys.SAVED_PRE_GAME_PROFILE_ID] = profileId }
+  }
+
+  suspend fun ensureInstallationId(): String {
+    val current = context.drxDataStore.data.first()[Keys.DEVICE_INSTALLATION_ID].orEmpty()
+    if (current.isNotBlank()) return current
+    val generated = "drx-${UUID.randomUUID()}"
+    context.drxDataStore.edit { p ->
+      if (p[Keys.DEVICE_INSTALLATION_ID].isNullOrBlank()) {
+        p[Keys.DEVICE_INSTALLATION_ID] = generated
+      }
+    }
+    return context.drxDataStore.data.first()[Keys.DEVICE_INSTALLATION_ID] ?: generated
+  }
+
+  suspend fun setControlApiBaseUrl(url: String) {
+    context.drxDataStore.edit { it[Keys.CONTROL_API_BASE_URL] = url.trim().trimEnd('/') }
+  }
+
+  suspend fun saveRemoteControlConfig(
+    maintenanceEnabled: Boolean,
+    maintenanceTitle: String,
+    maintenanceDesc: String,
+    maintenanceEta: String,
+    announcementEnabled: Boolean,
+    popupEnabled: Boolean,
+    minimumSupportedVersion: Int,
+    syncedAtMs: Long,
+  ) {
+    context.drxDataStore.edit { p ->
+      p[Keys.REMOTE_MAINTENANCE_ENABLED] = maintenanceEnabled
+      p[Keys.REMOTE_MAINTENANCE_TITLE] = maintenanceTitle
+      p[Keys.REMOTE_MAINTENANCE_DESC] = maintenanceDesc
+      p[Keys.REMOTE_MAINTENANCE_ETA] = maintenanceEta
+      p[Keys.REMOTE_ANNOUNCEMENT_ENABLED] = announcementEnabled
+      p[Keys.REMOTE_POPUP_ENABLED] = popupEnabled
+      p[Keys.REMOTE_MIN_SUPPORTED_VERSION] = minimumSupportedVersion.coerceAtLeast(1)
+      p[Keys.LAST_REMOTE_SYNC_AT_MS] = syncedAtMs
+    }
+  }
+
+  suspend fun recordPopupShown(announcementId: String, shownAtMs: Long = System.currentTimeMillis()) {
+    context.drxDataStore.edit { p ->
+      p[Keys.LAST_POPUP_ANNOUNCEMENT_ID] = announcementId
+      p[Keys.LAST_POPUP_SHOWN_AT_MS] = shownAtMs
+    }
   }
 
   suspend fun resetAll() {

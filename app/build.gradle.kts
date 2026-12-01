@@ -16,8 +16,8 @@ android {
     applicationId = "com.derrex.gameturbo"
     minSdk = 24
     targetSdk = 36
-    versionCode = 10
-    versionName = "1.31.0"
+    versionCode = 11
+    versionName = "1.35.0"
     buildConfigField("String", "BUILD_DATE", "\"${LocalDate.now()}\"")
     val defaultUpdateUrl =
       (System.getenv("DRX_UPDATE_MANIFEST_URL")
@@ -47,6 +47,7 @@ android {
     buildConfigField("String", "TIKTOK_RESEARCH_ACCESS_TOKEN", "\"${resolveOptionalSecret("TIKTOK_RESEARCH_ACCESS_TOKEN", "TIKTOK_ACCESS_TOKEN", "TIKTOK_TOKEN")}\"")
     buildConfigField("String", "TIKTOK_CLIENT_KEY", "\"${resolveOptionalSecret("TIKTOK_CLIENT_KEY")}\"")
     buildConfigField("String", "TIKTOK_CLIENT_SECRET", "\"${resolveOptionalSecret("TIKTOK_CLIENT_SECRET")}\"")
+    buildConfigField("String", "DRX_CONTROL_API_BASE_URL", "\"${resolveOptionalSecret("DRX_CONTROL_API_BASE_URL")}\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -150,6 +151,7 @@ secrets {
   ignoreList.add("TIKTOK_RESEARCH_ACCESS_TOKEN")
   ignoreList.add("TIKTOK_CLIENT_KEY")
   ignoreList.add("TIKTOK_CLIENT_SECRET")
+  ignoreList.add("DRX_CONTROL_API_BASE_URL")
 }
 
 // Some unused dependencies are commented out below instead of being removed.
@@ -178,7 +180,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.work.runtime.ktx)
-  // implementation(libs.coil.compose)
+  implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

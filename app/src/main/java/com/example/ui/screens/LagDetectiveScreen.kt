@@ -78,6 +78,7 @@ fun LagDetectiveScreen(
   val drxColors = LocalDrxColors.current
   val prefs by diagnosticsViewModel.userPrefs.collectAsStateWithLifecycle()
   val report by diagnosticsViewModel.currentLagReport.collectAsStateWithLifecycle()
+  val lagDelta by diagnosticsViewModel.lagDeltaVsPrevious.collectAsStateWithLifecycle()
   val isScanning by diagnosticsViewModel.isScanningLag.collectAsStateWithLifecycle()
   val actionBanner by diagnosticsViewModel.actionBanner.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
@@ -330,6 +331,35 @@ fun LagDetectiveScreen(
     // 6-Metric Monitoring Tiles (2x3 grid)
     val currentReport = report
     if (currentReport != null) {
+      lagDelta?.let { delta ->
+        item {
+          DrxGlassCard(
+            accentColor = drxColors.electricBlue,
+            cornerRadius = 18.dp,
+            modifier = Modifier.testTag("lag_previous_delta_card"),
+          ) {
+            Text(
+              text = if (isIndo) "Perbandingan vs Scan Sebelumnya" else "Delta vs Previous Scan",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = drxColors.neonCyan,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = delta.summary,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            val pingPart = delta.pingDeltaMs?.let { " • Ping ${if (it >= 0f) "+" else ""}${String.format(Locale.US, "%.0f", it)} ms" } ?: ""
+            Text(
+              text = "RAM ${if (delta.ramDeltaMb >= 0) "+" else ""}${delta.ramDeltaMb} MB • Temp ${if (delta.tempDeltaC >= 0f) "+" else ""}${String.format(Locale.US, "%.1f", delta.tempDeltaC)}°C • Storage ${if (delta.storageDeltaMb >= 0) "+" else ""}${delta.storageDeltaMb} MB$pingPart",
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
       item {
         DrxSectionHeader(title = if (isIndo) "Pemantauan Telemetri Nyata" else "Live Telemetry Breakdown")
       }
@@ -382,9 +412,9 @@ fun LagDetectiveScreen(
         }
       }
 
-      // 5 Cause Findings
+      // 6-Section Cause Findings
       item {
-        DrxSectionHeader(title = if (isIndo) "Analisis Penyebab Lag" else "Diagnostic Cause Findings")
+        DrxSectionHeader(title = if (isIndo) "Analisis 6 Bagian Penyebab Lag" else "6-Section Lag Root-Cause Analysis")
       }
       items(currentReport.findings, key = { it.category.name }) { finding ->
         val col = statusColorFor(finding.status)
@@ -406,6 +436,14 @@ fun LagDetectiveScreen(
             Spacer(Modifier.width(8.dp))
             DrxStatusPill(text = finding.status.label, color = col)
           }
+          if (finding.impactLevel.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = "${if (isIndo) "Dampak" else "Impact"}: ${finding.impactLevel}",
+              style = DrxTypographyTokens.caption,
+              color = col,
+            )
+          }
           Spacer(Modifier.height(6.dp))
           Text(
             text = finding.explanation,
@@ -414,16 +452,39 @@ fun LagDetectiveScreen(
           )
           Spacer(Modifier.height(6.dp))
           Text(
-            text = "${if (isIndo) "Bukti" else "Evidence"}: ${finding.evidence}",
+            text = "${if (isIndo) "Bukti Data" else "Evidence"}: ${finding.evidence}",
             style = DrxTypographyTokens.caption,
             color = drxColors.silver,
           )
-          Spacer(Modifier.height(4.dp))
+          if (finding.possibleCauses.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = if (isIndo) "Kemungkinan Penyebab:" else "Possible Causes:",
+              style = DrxTypographyTokens.caption.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            finding.possibleCauses.forEach { cause ->
+              Text(
+                text = "• $cause",
+                style = DrxTypographyTokens.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          Spacer(Modifier.height(6.dp))
           Text(
-            text = "${if (isIndo) "Saran" else "Advice"}: ${finding.recommendation}",
+            text = "${if (isIndo) "Saran" else "Recommendation"}: ${finding.recommendation}",
             style = MaterialTheme.typography.bodySmall,
             color = drxColors.neonCyan,
           )
+          if (finding.postCheckStatus.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = "${if (isIndo) "Tindak Lanjut" else "Post-Check"}: ${finding.postCheckStatus}",
+              style = DrxTypographyTokens.caption,
+              color = drxColors.optimalGreen,
+            )
+          }
         }
       }
 

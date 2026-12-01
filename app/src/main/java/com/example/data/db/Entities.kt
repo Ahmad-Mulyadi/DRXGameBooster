@@ -223,4 +223,53 @@ data class GameProfileAutomationEntity(
   val performanceDisplayModeId: Int = 0,
   val autoApplyOnForeground: Boolean = true,
   val updatedAtMs: Long = System.currentTimeMillis(),
+  val muteNotificationsDuringGame: Boolean = false,
+  val shortcutToolsCsv: String = "screenshot,recorder,notes,calculator",
+  val autoRestoreOnExit: Boolean = true,
 )
+
+@Entity(tableName = "game_storage_history")
+data class GameStorageHistoryEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val packageName: String,
+  val appName: String,
+  val totalBytes: Long,
+  val appBytes: Long,
+  val dataBytes: Long,
+  val cacheBytes: Long,
+  val recordedAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "permission_audit_logs")
+data class PermissionAuditEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val permissionKey: String,
+  val actionLabel: String,
+  val granted: Boolean,
+  val timestampMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "remote_announcements")
+data class RemoteAnnouncementEntity(
+  @PrimaryKey val id: String,
+  val title: String,
+  val description: String,
+  val category: String,
+  val imageUrl: String = "",
+  val buttonText: String = "",
+  val buttonUrl: String = "",
+  val priority: String = "NORMAL",
+  val targetVersion: String = "",
+  val targetAudience: String = "ALL",
+  val showOnce: Boolean = true,
+  val soundEnabled: Boolean = false,
+  val enabled: Boolean = true,
+  val isPopup: Boolean = false,
+  val publishDate: Long = 0L,
+  val expirationDate: Long = 0L,
+  val publishedAt: Long = 0L,
+  val isRead: Boolean = false,
+  val isDismissed: Boolean = false,
+  val cachedAtMs: Long = System.currentTimeMillis(),
+)
+

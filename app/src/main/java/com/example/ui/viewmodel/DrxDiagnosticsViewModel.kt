@@ -20,8 +20,10 @@ import com.example.data.model.BuildArtifactStatus
 import com.example.data.model.BuildPipelineState
 import com.example.data.model.CrashDiagnosticAnalysis
 import com.example.data.model.GameCompatibilityReport
+import com.example.data.model.GameLibraryDetailEntry
 import com.example.data.model.GamingHealthReport
 import com.example.data.model.LagDiagnosticReport
+import com.example.data.model.LagSnapshotDelta
 import com.example.data.model.LanguageMode
 import com.example.data.model.MediaGalleryItem
 import com.example.data.model.NetworkDiagnosticResult
@@ -29,6 +31,7 @@ import com.example.data.model.PermissionStateItem
 import com.example.data.model.SmartStorageSnapshot
 import com.example.data.model.StabilityWatchAssessment
 import com.example.data.model.StorageGallerySummary
+import com.example.data.model.SystemGameUsageSummary
 import com.example.data.model.SystemTelemetry
 import com.example.data.prefs.DrxPreferences
 import com.example.data.prefs.DrxUserPrefs
@@ -38,6 +41,7 @@ import com.example.system.DiagnosticReportEngine
 import com.example.system.DrxDiagnosticReport
 import com.example.system.DrxMediaStorageManager
 import com.example.system.GameCompatibilityEngine
+import com.example.system.GameStatsCollector
 import com.example.system.GamingHealthEngine
 import com.example.system.LagDetectiveEngine
 import com.example.system.NetworkDiagnosticsManager
@@ -105,6 +109,9 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
   private val _currentLagReport = MutableStateFlow<LagDiagnosticReport?>(null)
   val currentLagReport: StateFlow<LagDiagnosticReport?> = _currentLagReport.asStateFlow()
 
+  private val _lagDeltaVsPrevious = MutableStateFlow<LagSnapshotDelta?>(null)
+  val lagDeltaVsPrevious: StateFlow<LagSnapshotDelta?> = _lagDeltaVsPrevious.asStateFlow()
+
   private val _isScanningLag = MutableStateFlow(false)
   val isScanningLag: StateFlow<Boolean> = _isScanningLag.asStateFlow()
 
@@ -148,6 +155,9 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
 
   private val _smartStorage = MutableStateFlow<SmartStorageSnapshot?>(null)
   val smartStorage: StateFlow<SmartStorageSnapshot?> = _smartStorage.asStateFlow()
+
+  private val _detailedGameStorage = MutableStateFlow<List<GameLibraryDetailEntry>>(emptyList())
+  val detailedGameStorage: StateFlow<List<GameLibraryDetailEntry>> = _detailedGameStorage.asStateFlow()
 
   private val _isRefreshingStorage = MutableStateFlow(false)
   val isRefreshingStorage: StateFlow<Boolean> = _isRefreshingStorage.asStateFlow()
@@ -236,6 +246,29 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
             games = games,
             hasUsageAccess = hasUsage,
           )
+        val sessions = repository.allSessions.first()
+        val history = repository.gameStorageHistory.first()
+        val usageByPkg: Map<String, SystemGameUsageSummary> =
+          if (hasUsage && games.isNotEmpty()) {
+            runCatching {
+              GameStatsCollector(appContext, tweaksManager)
+                .queryBatchSystemUsage(games.map { it.packageName }.toSet())
+            }.getOrDefault(emptyMap())
+          } else emptyMap()
+        val detailed =
+          SmartStorageInspectorEngine.inspectDetailedGameLibrary(
+            context = appContext,
+            games = games,
+            sessions = sessions,
+            systemUsageByPkg = usageByPkg,
+            history = history,
+            hasUsageAccess = hasUsage,
+          )
+        _detailedGameStorage.value = detailed
+        val snapshots = SmartStorageInspectorEngine.buildHistorySnapshots(detailed)
+        if (snapshots.isNotEmpty()) {
+          repository.recordGameStorageSnapshots(snapshots)
+        }
       } catch (t: Throwable) {
         _actionBanner.value =
           if (isIndo) "Gagal memindai penyimpanan: ${t.message ?: "Error"}"
@@ -364,6 +397,9 @@ class DrxDiagnosticsViewModel(application: Application) : AndroidViewModel(appli
             isIndo = isIndo,
           )
         _currentLagReport.value = report
+        val prev = repository.lagReports.first().firstOrNull()
+        _lagDeltaVsPrevious.value =
+          prev?.let { lagEngine.compareWithPreviousReport(report, it, isIndo) }
       } catch (t: Throwable) {
         _actionBanner.value = t.message
       } finally {

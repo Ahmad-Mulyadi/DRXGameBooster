@@ -246,16 +246,16 @@ class DrxV131FeaturesTests {
     assertEquals(View.GONE, bindings.performancePage.visibility)
     assertEquals(View.VISIBLE, bindings.toolsPage.visibility)
 
-    // Verify 10 Gaming Tool tiles exist in toolsPage (5 rows x 2 tiles)
+    // Verify 12 Gaming Tool tiles exist in toolsPage (6 rows x 2 tiles, including Ping Probe & Calculator)
     val toolsCol = bindings.toolsPage.getChildAt(0) as ViewGroup
     val gridCard = toolsCol.getChildAt(0) as ViewGroup
-    // Child 0 is title TextView, children 1..5 are 5 rows of 2 tiles each = 10 tiles
-    assertEquals(6, gridCard.childCount)
+    // Child 0 is title TextView, children 1..6 are 6 rows of 2 tiles each = 12 tiles
+    assertEquals(7, gridCard.childCount)
     var tileCount = 0
     for (i in 1 until gridCard.childCount) {
       tileCount += (gridCard.getChildAt(i) as ViewGroup).childCount
     }
-    assertEquals(10, tileCount)
+    assertEquals(12, tileCount)
 
     // Verify zero emojis anywhere in Control Island text hierarchy
     val forbiddenSymbols = listOf("●", "⚙", "✕", "◐", "⏱", "⏸", "🎮", "🚀", "🔋", "📷", "🎥", "🎙")
@@ -563,14 +563,14 @@ class DrxV131FeaturesTests {
   }
 
   @Test
-  fun `v1_31_0 versionCode 10 is synced across BuildConfig, UpdateLogData, and update-manifest json`() {
+  fun `v1_35_0 versionCode 11 is synced across BuildConfig, UpdateLogData, and update-manifest json`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    assertEquals("1.31.0", BuildConfig.VERSION_NAME)
-    assertEquals(10, BuildConfig.VERSION_CODE)
+    assertEquals("1.35.0", BuildConfig.VERSION_NAME)
+    assertEquals(11, BuildConfig.VERSION_CODE)
     val manager = DrxUpdateManager(context)
     val manifests = manager.loadBundledManifests()
     assertTrue(manifests.isNotEmpty())
-    assertEquals("1.31.0", manifests.first().versionName)
-    assertEquals(10, manifests.first().versionCode)
+    assertEquals("1.35.0", manifests.first().versionName)
+    assertEquals(11, manifests.first().versionCode)
   }
 }

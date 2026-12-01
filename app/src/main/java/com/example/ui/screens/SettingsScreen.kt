@@ -95,6 +95,7 @@ fun SettingsScreen(
   onOpenProRecorder: () -> Unit = {},
   onOpenStorageInspector: () -> Unit = {},
   onOpenMediaGallery: () -> Unit = {},
+  onOpenSecurityPrivacy: () -> Unit = {},
   onBack: (() -> Unit)? = null,
 ) {
   if (onBack != null) {
@@ -311,6 +312,46 @@ fun SettingsScreen(
             checked = prefs.preGameCheckBeforeLaunch,
             onCheckedChange = { viewModel.setPreGameCheckBeforeLaunch(it) },
           )
+
+          DrxHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
+          Text(
+            text = strings.smartAutomationTitle,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = drxColors.neonCyan,
+          )
+          Spacer(Modifier.height(4.dp))
+          SettingToggleRow(
+            label = if (isIndo) "Pulihkan Profil Saat Keluar Game" else "Auto-Restore Profile on Session Exit",
+            checked = prefs.autoRestoreProfileOnExit,
+            onCheckedChange = { viewModel.setSmartAutomationConfig(autoRestoreProfileOnExit = it) },
+            modifier = Modifier.testTag("smart_auto_restore_switch"),
+          )
+          SettingToggleRow(
+            label = if (isIndo) "Hentikan HUD Otomatis Saat Sesi Usai" else "Auto-Stop HUD on Session End",
+            checked = prefs.autoStopHudOnSessionEnd,
+            onCheckedChange = { viewModel.setSmartAutomationConfig(autoStopHudOnSessionEnd = it) },
+            modifier = Modifier.testTag("smart_auto_stop_hud_switch"),
+          )
+          SettingToggleRow(
+            label = if (isIndo) "Anjuran Hemat Baterai Otomatis" else "Low Battery Saver Prompt",
+            checked = prefs.autoLowBatterySaverPrompt,
+            onCheckedChange = { viewModel.setSmartAutomationConfig(autoLowBatterySaverPrompt = it) },
+          )
+          SettingToggleRow(
+            label = if (isIndo) "Peringatan Termal Otomatis" else "Auto Thermal Warning",
+            checked = prefs.autoThermalWarningEnabled,
+            onCheckedChange = { viewModel.setSmartAutomationConfig(autoThermalWarningEnabled = it) },
+          )
+          SettingToggleRow(
+            label = if (isIndo) "Ringkasan Otomatis Pasca-Sesi" else "Auto Post-Session Report",
+            checked = prefs.autoPostSessionReportEnabled,
+            onCheckedChange = { viewModel.setSmartAutomationConfig(autoPostSessionReportEnabled = it) },
+          )
+          SettingToggleRow(
+            label = if (isIndo) "Peringatan Penyimpanan Menipis" else "Auto Low Storage Alert",
+            checked = prefs.autoLowStorageAlertEnabled,
+            onCheckedChange = { viewModel.setSmartAutomationConfig(autoLowStorageAlertEnabled = it) },
+          )
         }
       }
     }
@@ -415,6 +456,39 @@ fun SettingsScreen(
             Icon(
               imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
               contentDescription = strings.gameNotificationsTitle,
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+
+        DrxGlassCard(
+          accentColor = drxColors.optimalGreen,
+          cornerRadius = 20.dp,
+          onClick = onOpenSecurityPrivacy,
+          modifier = Modifier.testTag("settings_security_privacy_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Default.Shield,
+              contentDescription = strings.securityPrivacyTitle,
+              tint = drxColors.optimalGreen,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(strings.securityPrivacyTitle, style = MaterialTheme.typography.titleMedium)
+              Spacer(Modifier.height(2.dp))
+              Text(
+                text = strings.securityPrivacySub,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+              contentDescription = strings.securityPrivacyTitle,
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }

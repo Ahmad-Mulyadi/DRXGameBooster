@@ -120,6 +120,9 @@ object ToolRoutes {
   const val SESSION_GUARD = "tool_session_guard"
   // v1.30.0 Unified Shareable Diagnostic Report
   const val DIAGNOSTIC_REPORT = "tool_diagnostic_report"
+  // v1.35.0 Gaming Assistant & Security Privacy Center
+  const val GAMING_ASSISTANT = "tool_gaming_assistant"
+  const val SECURITY_PRIVACY = "tool_security_privacy"
 }
 
 private data class ToolEntry(
@@ -208,6 +211,14 @@ fun ToolsHubScreen(
               Icons.Default.MonitorHeart,
               if (isMonitoringActive) "LIVE" else "PAUSED",
               isMonitoringActive,
+            ),
+            ToolEntry(
+              ToolRoutes.GAMING_ASSISTANT,
+              strings.gamingAssistantTitle,
+              strings.gamingAssistantSub,
+              Icons.Default.AutoAwesome,
+              "NEW",
+              true,
             ),
           ),
       ),
@@ -368,6 +379,14 @@ fun ToolsHubScreen(
               else if (prefs.gameNotificationViewerEnabled) "ACTIVE"
               else "READY",
               unreadNotifsCount > 0 || prefs.gameNotificationViewerEnabled,
+            ),
+            ToolEntry(
+              ToolRoutes.SECURITY_PRIVACY,
+              strings.securityPrivacyTitle,
+              strings.securityPrivacySub,
+              Icons.Default.VerifiedUser,
+              "SAFE",
+              true,
             ),
             ToolEntry(
               ToolRoutes.UPDATE_CENTER,

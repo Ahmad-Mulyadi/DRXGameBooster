@@ -7,18 +7,21 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.graphics.PixelFormat
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -29,10 +32,10 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -45,12 +48,17 @@ import com.example.R
 import com.example.data.db.DrxDatabase
 import com.example.data.db.DrxRepository
 import com.example.data.db.GameEntity
+import com.example.data.db.GameSessionEntity
+import com.example.data.db.SessionTimelineEventEntity
+import com.example.data.model.AnimationIntensity
 import com.example.data.model.FloatingAppShortcut
 import com.example.data.model.GamingProfile
+import com.example.data.model.SessionTimelineEventType
 import com.example.data.model.VoicePreset
 import com.example.data.prefs.DrxPreferences
 import com.example.data.prefs.DrxUserPrefs
 import com.example.ui.screens.ToolRoutes
+import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,15 +106,21 @@ class FloatingSidebarService : Service() {
 
   companion object {
     const val CHANNEL_ID = "drx_floating_sidebar_channel"
+    const val ALERT_CHANNEL_ID = "drx_floating_permission_alert_channel"
     const val NOTIF_ID = 7001
+    const val PERM_ALERT_NOTIF_ID = 7002
+
     const val ACTION_START = "com.derrex.gameturbo.ACTION_START_SIDEBAR"
     const val ACTION_STOP = "com.derrex.gameturbo.ACTION_STOP_SIDEBAR"
+    const val ACTION_END_SESSION = "com.derrex.gameturbo.ACTION_END_GAME_SESSION"
     const val ACTION_REFRESH_STYLE = "com.derrex.gameturbo.ACTION_REFRESH_SIDEBAR"
     const val ACTION_SHOW_HUD = "com.derrex.gameturbo.ACTION_SHOW_HUD"
+    const val ACTION_NOTIFICATION_SHOW_HUD = "com.derrex.gameturbo.ACTION_NOTIFICATION_SHOW_HUD"
     const val ACTION_HIDE_HUD = "com.derrex.gameturbo.ACTION_HIDE_HUD"
     const val ACTION_HOST_BACKGROUND = "com.derrex.gameturbo.ACTION_HOST_BACKGROUND"
     const val ACTION_GAME_FOREGROUND = "com.derrex.gameturbo.ACTION_GAME_FOREGROUND"
     const val EXTRA_LAUNCHED_GAME_PKG = "extra_launched_game_pkg"
+    const val EXTRA_LAUNCHED_GAME_NAME = "extra_launched_game_name"
 
     @Volatile
     var isRunning: Boolean = false
@@ -121,23 +135,17 @@ class FloatingSidebarService : Service() {
   private lateinit var repository: DrxRepository
   private lateinit var voiceEngine: VoiceStudioEngine
   private lateinit var miniWindowManager: FloatingMiniWindowManager
-
-  private var handleView: LinearLayout? = null
-  private var handleLayoutParams: WindowManager.LayoutParams? = null
-  private var panelBackdrop: FrameLayout? = null
-  private var panelBindings: ControlIsland2Bindings? = null
+  private lateinit var hudController: FloatingHudController
+  private lateinit var foregroundDetector: ForegroundPackageDetector
 
   private var activeTab = Island2Tab.PERFORMANCE
-  private var isExpanded = false
-  @Volatile private var isHudVisible = true
   @Volatile private var explicitStopRequested = false
   @Volatile private var hostAppForeground = false
-  @Volatile private var suppressHandleVisibilityForScreenshot = false
-  private var restoreHandleRunnable: Runnable? = null
-  private var screenshotRestoreJob: Job? = null
+  @Volatile private var suppressAutoPauseUntilElapsedMs = 0L
   @Volatile private var currentPrefs = DrxUserPrefs()
   @Volatile private var cachedShortcuts: List<FloatingAppShortcut> = emptyList()
   @Volatile private var cachedGames: List<GameEntity> = emptyList()
+  @Volatile private var isManualAlwaysOnMode: Boolean = false
 
   private var timerRunning = false
   private var elapsedSeconds = 0L
@@ -146,20 +154,43 @@ class FloatingSidebarService : Service() {
   private var activeVoicePreset = VoicePreset.NORMAL
   private var isVoicePreviewRunning = false
   private var pollCycleCount = 0
-
-  private var launchedGamePkg: String? = null
-  private var activeGameLaunchedAtMs: Long = 0L
-  private var lastForegroundPkg: String? = null
-  private var monitorSinceMs: Long = 0L
-  private var suppressAutoCloseUntilElapsedMs: Long = 0L
-  private var hasEnteredExternalApp: Boolean = false
-  private var leftGameTicks: Int = 0
+  private var lastNotifRenderedText: String? = null
+  private var lastNotifRenderedTitle: String? = null
+  private var restoreHandleRunnable: Runnable? = null
+  private var screenshotRestoreJob: Job? = null
+  private var foregroundPollInFlight: Job? = null
 
   private val handler = Handler(Looper.getMainLooper())
   private val autoHideRunnable =
     Runnable {
-      if (!isExpanded && isHudVisible && currentPrefs.floatingAutoHide) {
-        handleView?.animate()?.alpha(0.30f)?.setDuration(260L)?.start()
+      if (!hudController.isExpanded &&
+        hudController.overlayState == OverlayLifecycleState.SHOWING &&
+        currentPrefs.floatingAutoHide
+      ) {
+        val targetAlpha = (currentPrefs.floatingHandleAlpha * 0.42f).coerceIn(0.18f, 0.55f)
+        hudController.handleView?.animate()?.alpha(targetAlpha)?.setDuration(260L)?.start()
+      }
+    }
+
+  private val screenStateReceiver =
+    object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        when (intent?.action) {
+          Intent.ACTION_SCREEN_OFF -> {
+            handler.removeCallbacks(autoHideRunnable)
+            val updated = SmartFloatingSessionManager.onScreenStateChanged(screenOn = false)
+            if (updated.hasLiveSession) {
+              hudController.hideOverlay("screen_off")
+              miniWindowManager.setAllWindowsVisible(false)
+              updateSessionNotification(updated)
+            }
+          }
+          Intent.ACTION_SCREEN_ON,
+          Intent.ACTION_USER_PRESENT -> {
+            SmartFloatingSessionManager.onScreenStateChanged(screenOn = true)
+            triggerImmediateSessionReconcile("screen_${intent.action?.substringAfterLast('.')?.lowercase()}")
+          }
+        }
       }
     }
 
@@ -176,23 +207,16 @@ class FloatingSidebarService : Service() {
             elapsedSeconds = (timerAccumulatedMs / 1000L).coerceAtLeast(0L)
           }
 
-          applyHudVisibilityDecision()
+          reconcileSessionCycle()
 
-          if (isRunning && isHudVisible && !isExpanded && !suppressHandleVisibilityForScreenshot) {
-            val h = handleView
-            if (h == null || !h.isAttachedToWindow) {
+          val session = SmartFloatingSessionManager.current()
+          if (isRunning && session.shouldShowOverlay && !hudController.isExpanded && !hudController.suppressHandleForScreenshot) {
+            if (!hudController.isHandleHealthy()) {
               if (Settings.canDrawOverlays(this@FloatingSidebarService)) {
-                FloatingOverlayStatusTracker.updateStatus(
-                  FloatingOverlayStatus.RECOVERING,
-                  "Re-attaching overlay edge handle",
-                  isRecovery = true,
-                )
-                handleView = null
-                attachEdgeHandle()
-              } else {
-                FloatingOverlayStatusTracker.updateStatus(
-                  FloatingOverlayStatus.PERMISSION_REQUIRED,
-                  "Overlay permission revoked",
+                hudController.restoreOverlay(
+                  reason = "handle_detached_during_game",
+                  prefs = currentPrefs,
+                  buildHandleView = { params -> buildEdgeHandleView(params) },
                 )
               }
             }
@@ -200,197 +224,32 @@ class FloatingSidebarService : Service() {
 
           val recState = ScreenRecorderStateHolder.state.value
           val monActive = currentPrefs.deviceMonitoringActive
+          val hudVisibleNow = hudController.overlayState == OverlayLifecycleState.SHOWING
           val needsFastRefresh =
-            (isHudVisible && isExpanded) ||
-              (isHudVisible && miniWindowManager.isLiveHudShowing && monActive) ||
+            (hudVisibleNow && hudController.isExpanded) ||
+              (hudVisibleNow && miniWindowManager.isLiveHudShowing && monActive) ||
               recState.isRecording ||
               recState.countdownRemainingSec > 0 ||
               timerRunning
-          if (needsFastRefresh || (isHudVisible && monActive && pollCycleCount % 2 == 0)) {
+          if (needsFastRefresh || (hudVisibleNow && monActive && pollCycleCount % 2 == 0)) {
             updateLiveMetrics()
             miniWindowManager.updateLiveMetrics()
           }
-          checkForegroundAutoClose()
         } catch (_: Throwable) {
         }
-        if (isRunning) {
-          val profileMs = currentPrefs.quickOverlayProfile.pollingIntervalMs
-          val rec = ScreenRecorderStateHolder.state.value
+        if (isRunning && !explicitStopRequested) {
+          val profileMs = currentPrefs.quickOverlayProfile.pollingIntervalMs.coerceIn(750L, 1500L)
+          val session = SmartFloatingSessionManager.current()
           val delayMs =
-            if (rec.isRecording || rec.countdownRemainingSec > 0 || timerRunning) {
-              minOf(1000L, profileMs)
-            } else {
-              profileMs
+            when {
+              session.state == SmartFloatingSessionState.TEMPORARILY_BACKGROUND -> 1000L
+              ScreenRecorderStateHolder.state.value.isRecording || timerRunning -> minOf(1000L, profileMs)
+              else -> profileMs
             }
           handler.postDelayed(this, delayMs)
         }
       }
     }
-
-  private fun applyHudVisibilityDecision() {
-    if (explicitStopRequested || !isRunning) return
-
-    val hasOverlayPerm = Settings.canDrawOverlays(this)
-    val hasUsagePerm = tweaksManager.hasUsageStatsPermission()
-    val fgPkg =
-      if (hasUsagePerm) {
-        tweaksManager.detectCurrentForegroundPackage(
-          minTimestampMs = monitorSinceMs,
-          previousForegroundPkg = lastForegroundPkg,
-        )
-      } else {
-        null
-      }
-    if (fgPkg != null) {
-      lastForegroundPkg = fgPkg
-      if (fgPkg != packageName) {
-        hostAppForeground = false
-      }
-    }
-
-    val effectiveFgPkg =
-      if (hostAppForeground && (fgPkg == null || fgPkg == packageName)) {
-        packageName
-      } else {
-        fgPkg
-      }
-
-    val knownGames =
-      buildSet {
-        cachedGames.forEach { add(it.packageName) }
-        launchedGamePkg?.let { add(it) }
-      }
-
-    val decision =
-      FloatingHudVisibilityController.evaluate(
-        HudVisibilityInput(
-          hasOverlayPermission = hasOverlayPerm,
-          floatingSidebarEnabled = currentPrefs.floatingSidebarEnabled,
-          floatingAutoGameControlEnabled = currentPrefs.floatingAutoGameControlEnabled,
-          floatingAutoCloseOnExit = currentPrefs.floatingAutoCloseOnExit,
-          foregroundPackage = effectiveFgPkg,
-          ownPackage = packageName,
-          knownGamePackages = knownGames,
-          activeLaunchedGamePackage = launchedGamePkg,
-          launchedAtMs = activeGameLaunchedAtMs,
-          nowMs = System.currentTimeMillis(),
-          hasUsageAccess = hasUsagePerm,
-        )
-      )
-
-    when (decision) {
-      HudVisibilityDecision.STOP_PERMISSION_REVOKED -> {
-        performExplicitStop("SYSTEM_ALERT_WINDOW permission revoked", status = FloatingOverlayStatus.PERMISSION_REQUIRED)
-      }
-      HudVisibilityDecision.KEEP_HOLD -> {
-        // Hold current visibility state (e.g., com.android.systemui or launch grace window).
-      }
-      HudVisibilityDecision.SHOW_HUD -> {
-        if (effectiveFgPkg != null && knownGames.contains(effectiveFgPkg) && launchedGamePkg != effectiveFgPkg) {
-          launchedGamePkg = effectiveFgPkg
-        }
-        showOverlaySurfaces(reason = effectiveFgPkg ?: "active")
-      }
-      HudVisibilityDecision.HIDE_HUD -> {
-        // Hide overlay views cleanly WITHOUT disabling floatingSidebarEnabled or stopping service.
-        hideOverlaySurfaces(reason = effectiveFgPkg ?: "non_game")
-      }
-    }
-  }
-
-  private fun showOverlaySurfaces(reason: String) {
-    val changed = !isHudVisible
-    isHudVisible = true
-    if (Settings.canDrawOverlays(this) && (handleView == null || handleView?.isAttachedToWindow == false)) {
-      attachEdgeHandle()
-    }
-    if (!isExpanded && !suppressHandleVisibilityForScreenshot) {
-      handleView?.visibility = View.VISIBLE
-      scheduleAutoHide()
-    }
-    if (isExpanded) {
-      panelBackdrop?.visibility = View.VISIBLE
-    }
-    miniWindowManager.setAllWindowsVisible(true)
-    if (changed) {
-      FloatingOverlayStatusTracker.updateStatus(
-        FloatingOverlayStatus.RUNNING,
-        "Floating HUD shown ($reason)",
-      )
-    }
-  }
-
-  private fun hideOverlaySurfaces(reason: String) {
-    if (!isHudVisible && handleView?.visibility == View.GONE && panelBackdrop == null) return
-    val changed = isHudVisible
-    isHudVisible = false
-    handler.removeCallbacks(autoHideRunnable)
-    if (isExpanded) {
-      collapseControlCenter(immediate = true, keepHandleHidden = true)
-    }
-    handleView?.animate()?.cancel()
-    handleView?.visibility = View.GONE
-    miniWindowManager.setAllWindowsVisible(false)
-    if (changed) {
-      FloatingOverlayStatusTracker.logEvent("Floating HUD paused/hidden ($reason); service stays ready")
-    }
-  }
-
-  private fun checkForegroundAutoClose() {
-    if (!currentPrefs.floatingAutoCloseOnExit) return
-    if (SystemClock.elapsedRealtime() < suppressAutoCloseUntilElapsedMs) return
-    if (!tweaksManager.hasUsageStatsPermission()) return
-    val fgPkg = tweaksManager.detectRecentForegroundPackage(15_000L, monitorSinceMs) ?: return
-    if (fgPkg == "com.android.systemui") return
-
-    if (fgPkg != packageName) {
-      hasEnteredExternalApp = true
-      val targetGame = launchedGamePkg
-      if (targetGame != null) {
-        if (fgPkg == targetGame) {
-          leftGameTicks = 0
-        } else {
-          leftGameTicks++
-          if (leftGameTicks >= 3) {
-            autoDismissFloatingControlCenter()
-          }
-        }
-      }
-    } else if (hasEnteredExternalApp) {
-      autoDismissFloatingControlCenter()
-    }
-  }
-
-  private fun autoDismissFloatingControlCenter() {
-    performExplicitStop("Auto-closed on exit (user enabled autoCloseOnExit)")
-  }
-
-  private fun performExplicitStop(
-    reason: String,
-    status: FloatingOverlayStatus = FloatingOverlayStatus.STOPPED,
-  ) {
-    explicitStopRequested = true
-    isRunning = false
-    isHudVisible = false
-    hostAppForeground = false
-    launchedGamePkg = null
-    activeGameLaunchedAtMs = 0L
-    suppressHandleVisibilityForScreenshot = false
-    handler.removeCallbacks(ticker)
-    handler.removeCallbacks(autoHideRunnable)
-    restoreHandleRunnable?.let { handler.removeCallbacks(it) }
-    screenshotRestoreJob?.cancel()
-    collapseControlCenter(immediate = true, keepHandleHidden = true)
-    removeEdgeHandle()
-    miniWindowManager.dismissAll()
-    FloatingOverlayStatusTracker.updateStatus(status, reason)
-    serviceScope.launch {
-      withContext(NonCancellable) {
-        runCatching { prefs.setFloatingEnabled(false) }
-      }
-      stopSelf()
-    }
-  }
 
   override fun onCreate() {
     super.onCreate()
@@ -400,8 +259,16 @@ class FloatingSidebarService : Service() {
     prefs = DrxPreferences(this)
     repository = DrxRepository(DrxDatabase.getInstance(this))
     voiceEngine = VoiceStudioEngine()
-    FloatingOverlayStatusTracker.refreshBatteryOptimization(this)
-    FloatingOverlayStatusTracker.updateStatus(FloatingOverlayStatus.INITIALIZING, "Service created")
+    hudController = FloatingHudController(this, windowManager)
+    foregroundDetector = ForegroundPackageDetector(this, tweaksManager)
+
+    registerScreenReceiver()
+    FloatingOverlayStatusTracker.refreshPermissionsSnapshot(this)
+    FloatingOverlayStatusTracker.updateStatus(
+      status = FloatingOverlayStatus.INITIALIZING,
+      message = "Smart Floating Session service initialized",
+      category = FloatingDiagnosticCategory.SERVICE,
+    )
 
     miniWindowManager =
       FloatingMiniWindowManager(
@@ -447,11 +314,12 @@ class FloatingSidebarService : Service() {
 
     try {
       createNotificationChannel()
-      startForegroundNotification()
+      startForegroundWithNotification(SmartFloatingSessionManager.current())
     } catch (t: Throwable) {
       FloatingOverlayStatusTracker.updateStatus(
-        FloatingOverlayStatus.UNSUPPORTED,
-        "Foreground start failed: ${t.message}",
+        status = FloatingOverlayStatus.UNSUPPORTED,
+        message = "Foreground service start blocked: ${t.message}",
+        category = FloatingDiagnosticCategory.SERVICE,
       )
       stopSelf()
     }
@@ -459,125 +327,518 @@ class FloatingSidebarService : Service() {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
-      ACTION_STOP -> {
-        performExplicitStop("Stopped by user")
+      ACTION_END_SESSION, ACTION_STOP -> {
+        endSessionAndShutdown("Ended by user", saveSessionRecord = true)
         return START_NOT_STICKY
+      }
+      ACTION_NOTIFICATION_SHOW_HUD -> {
+        handleNotificationShowHud()
+        return if (SmartFloatingSessionManager.current().hasLiveSession) START_STICKY else START_NOT_STICKY
       }
       ACTION_REFRESH_STYLE -> {
         serviceScope.launch {
           applyStoredPreferences()
-          applyHudVisibilityDecision()
+          reconcileOverlayWithSessionState()
         }
         return START_STICKY
       }
       ACTION_SHOW_HUD -> {
         hostAppForeground = false
         explicitStopRequested = false
-        if (Settings.canDrawOverlays(this)) {
-          showOverlaySurfaces("explicit_show")
+        val session = SmartFloatingSessionManager.current()
+        if (Settings.canDrawOverlays(this) && (session.shouldShowOverlay || isManualAlwaysOnMode)) {
+          hudController.showOverlay("explicit_show", currentPrefs, ::buildEdgeHandleView)
+          miniWindowManager.setAllWindowsVisible(true)
+          scheduleAutoHide()
         }
         return START_STICKY
       }
       ACTION_HIDE_HUD -> {
         hostAppForeground = true
-        hideOverlaySurfaces("host_app_foreground")
+        val session = SmartFloatingSessionManager.current()
+        if (session.hasLiveSession && currentPrefs.floatingAutoGameControlEnabled) {
+          SmartFloatingSessionManager.onForegroundObserved(
+            foregroundPackage = packageName,
+            category = ForegroundCategory.OWN_APP,
+            screenOn = isScreenInteractive(),
+          )
+        }
+        if (currentPrefs.floatingAutoGameControlEnabled || session.hasLiveSession) {
+          hudController.hideOverlay("drx_app_foreground")
+          miniWindowManager.setAllWindowsVisible(false)
+        }
+        updateSessionNotification(SmartFloatingSessionManager.current())
         return START_STICKY
       }
       ACTION_HOST_BACKGROUND -> {
         hostAppForeground = false
         if (isRunning && !explicitStopRequested) {
-          applyHudVisibilityDecision()
+          triggerImmediateSessionReconcile("host_background")
         }
         return START_STICKY
       }
       ACTION_GAME_FOREGROUND -> {
         hostAppForeground = false
         explicitStopRequested = false
+        isManualAlwaysOnMode = false
         val fgGame = intent.getStringExtra(EXTRA_LAUNCHED_GAME_PKG)?.takeIf { it.isNotBlank() }
+        val explicitName = intent.getStringExtra(EXTRA_LAUNCHED_GAME_NAME)?.takeIf { it.isNotBlank() }
         if (fgGame != null) {
-          launchedGamePkg = fgGame
-          activeGameLaunchedAtMs = System.currentTimeMillis()
-          monitorSinceMs = activeGameLaunchedAtMs
-          hasEnteredExternalApp = false
-          leftGameTicks = 0
-        }
-        if (Settings.canDrawOverlays(this)) {
-          isRunning = true
-          telemetryMonitor.startFpsMonitoring()
-          serviceScope.launch {
-            applyStoredPreferences()
-            showOverlaySurfaces(fgGame ?: "game_foreground")
-            if (isExpanded) refreshGamesTabList()
-          }
-          handler.removeCallbacks(ticker)
-          handler.post(ticker)
+          val gameTitle = explicitName ?: resolveGameDisplayName(fgGame)
+          val updated = SmartFloatingSessionManager.startSession(fgGame, gameTitle)
+          startSessionExecution(updated)
         }
         return START_STICKY
       }
     }
 
     if (!Settings.canDrawOverlays(this)) {
-      FloatingOverlayStatusTracker.updateStatus(
-        FloatingOverlayStatus.PERMISSION_REQUIRED,
-        "SYSTEM_ALERT_WINDOW not granted",
+      handleOverlayPermissionRevoked("Overlay permission missing at start")
+      return START_NOT_STICKY
+    }
+
+    // If OS restarted a null-intent sticky service when no active game session exists, stop immediately!
+    if (intent == null && !SmartFloatingSessionManager.current().hasLiveSession && !currentPrefs.floatingSidebarEnabled) {
+      FloatingOverlayStatusTracker.logDiagnostic(
+        category = FloatingDiagnosticCategory.SERVICE,
+        summary = "Sticky null-intent restart skipped (no active session)",
       )
-      serviceScope.launch { prefs.setFloatingEnabled(false) }
-      stopSelf()
+      endSessionAndShutdown("No active session on sticky restart", saveSessionRecord = false)
       return START_NOT_STICKY
     }
 
     explicitStopRequested = false
-    FloatingOverlayStatusTracker.refreshBatteryOptimization(this)
+    FloatingOverlayStatusTracker.refreshPermissionsSnapshot(this)
 
     val extraGame = intent?.getStringExtra(EXTRA_LAUNCHED_GAME_PKG)?.takeIf { it.isNotBlank() }
+    val extraName = intent?.getStringExtra(EXTRA_LAUNCHED_GAME_NAME)?.takeIf { it.isNotBlank() }
+
     if (extraGame != null) {
-      launchedGamePkg = extraGame
-      activeGameLaunchedAtMs = System.currentTimeMillis()
-      monitorSinceMs = activeGameLaunchedAtMs
-      hasEnteredExternalApp = false
-      leftGameTicks = 0
-    } else if (intent?.action == ACTION_START || !isRunning) {
-      launchedGamePkg = null
-      activeGameLaunchedAtMs = 0L
-      monitorSinceMs = System.currentTimeMillis()
-      hasEnteredExternalApp = false
-      leftGameTicks = 0
+      isManualAlwaysOnMode = false
+      val resolvedName = extraName ?: resolveGameDisplayName(extraGame)
+      val snap = SmartFloatingSessionManager.startSession(extraGame, resolvedName)
+      startSessionExecution(snap)
+      return START_STICKY
     }
 
+    // Started without an explicit game package (e.g. user toggled Floating HUD ON in DRX settings)
     isRunning = true
     telemetryMonitor.startFpsMonitoring()
     serviceScope.launch {
       applyStoredPreferences()
-      if (intent == null && !currentPrefs.floatingSidebarEnabled) {
-        performExplicitStop("Sticky restart skipped (disabled in preferences)")
-        return@launch
+      val cached = cachedGames.map { it.packageName }.toSet()
+      val fgReading =
+        withContext(Dispatchers.IO) {
+          foregroundDetector.detectForeground(cached, SmartFloatingSessionManager.current().gamePackage)
+        }
+      if (fgReading.category == ForegroundCategory.GAME && !fgReading.packageName.isNullOrBlank()) {
+        val gamePkg = fgReading.packageName
+        isManualAlwaysOnMode = false
+        val snap = SmartFloatingSessionManager.startSession(gamePkg, resolveGameDisplayName(gamePkg))
+        startSessionExecution(snap)
+      } else if (!currentPrefs.floatingAutoGameControlEnabled) {
+        // Manual Always-On mode explicitly selected by user in settings
+        isManualAlwaysOnMode = true
+        hudController.showOverlay("manual_always_on_mode", currentPrefs, ::buildEdgeHandleView)
+        miniWindowManager.setAllWindowsVisible(true)
+        scheduleAutoHide()
+        updateSessionNotification(SmartFloatingSessionManager.current())
+      } else {
+        // Auto Game Control ON, no game open yet -> keep HUD cleanly hidden until game enters foreground
+        isManualAlwaysOnMode = false
+        FloatingOverlayStatusTracker.updateStatus(
+          status = FloatingOverlayStatus.RUNNING,
+          message = "Smart Auto-Game standby (hidden until a game opens)",
+          category = FloatingDiagnosticCategory.SESSION,
+        )
+        hudController.hideOverlay("standby_no_game_foreground")
+        miniWindowManager.setAllWindowsVisible(false)
+        updateSessionNotification(SmartFloatingSessionManager.current())
       }
-      if (handleView == null || handleView?.isAttachedToWindow == false) {
-        attachEdgeHandle()
-      }
-      applyHudVisibilityDecision()
+      handler.removeCallbacks(ticker)
+      handler.post(ticker)
+    }
+    return START_STICKY
+  }
+
+  private fun startSessionExecution(session: SmartFloatingSessionSnapshot) {
+    isRunning = true
+    telemetryMonitor.startFpsMonitoring()
+    serviceScope.launch {
+      applyStoredPreferences()
+      hudController.showOverlay("session_active:${session.gamePackage}", currentPrefs, ::buildEdgeHandleView)
+      miniWindowManager.setAllWindowsVisible(true)
+      scheduleAutoHide()
+      updateSessionNotification(session)
+      if (hudController.isExpanded) refreshGamesTabList()
     }
     handler.removeCallbacks(ticker)
     handler.post(ticker)
-    return START_STICKY
+  }
+
+  private fun handleNotificationShowHud() {
+    if (!Settings.canDrawOverlays(this)) {
+      handleOverlayPermissionRevoked("Permission missing when tapping Show HUD")
+      return
+    }
+    val session = SmartFloatingSessionManager.current()
+    val isIndo = currentPrefs.language.code == "id"
+    if (session.state == SmartFloatingSessionState.GAME_ACTIVE && !session.isScreenOff) {
+      hudController.showOverlay("notification_show_hud", currentPrefs, ::buildEdgeHandleView)
+      miniWindowManager.setAllWindowsVisible(true)
+      if (!hudController.isExpanded) {
+        expandControlCenter()
+      }
+      return
+    }
+    if (!session.hasLiveSession && isManualAlwaysOnMode) {
+      hudController.showOverlay("notification_manual_show_hud", currentPrefs, ::buildEdgeHandleView)
+      if (!hudController.isExpanded) expandControlCenter()
+      return
+    }
+
+    // Re-check actual foreground on IO: if game actually came back to foreground, restore immediately;
+    // otherwise do NOT plaster HUD over WhatsApp/Home Screen!
+    serviceScope.launch {
+      val reading =
+        withContext(Dispatchers.IO) {
+          foregroundDetector.detectForeground(
+            knownGamePackages = cachedGames.map { it.packageName }.toSet(),
+            activeGamePackage = session.gamePackage,
+          )
+        }
+      if (reading.category == ForegroundCategory.GAME ||
+        (session.gamePackage != null && reading.packageName == session.gamePackage)
+      ) {
+        val updated =
+          SmartFloatingSessionManager.onForegroundObserved(
+            foregroundPackage = reading.packageName,
+            category = ForegroundCategory.GAME,
+            screenOn = isScreenInteractive(),
+          )
+        hudController.showOverlay("notification_restored_in_game", currentPrefs, ::buildEdgeHandleView)
+        miniWindowManager.setAllWindowsVisible(true)
+        expandControlCenter()
+        updateSessionNotification(updated)
+      } else {
+        FloatingOverlayStatusTracker.logDiagnostic(
+          category = FloatingDiagnosticCategory.OVERLAY_VISIBILITY,
+          summary = "Show HUD ignored — user is not currently inside game",
+          detail = "fg=${reading.packageName ?: "unknown"} state=${session.state.name}",
+          gamePackage = session.gamePackage,
+          sessionState = session.state.name,
+        )
+        Toast.makeText(
+          this@FloatingSidebarService,
+          if (isIndo) "Kembali ke game untuk menampilkan Floating HUD"
+          else "Return to your game to show Floating HUD",
+          Toast.LENGTH_SHORT,
+        ).show()
+      }
+    }
+  }
+
+  private fun reconcileSessionCycle() {
+    if (explicitStopRequested || !isRunning) return
+
+    if (!Settings.canDrawOverlays(this)) {
+      handleOverlayPermissionRevoked("SYSTEM_ALERT_WINDOW revoked mid-session")
+      return
+    }
+
+    if (foregroundPollInFlight?.isActive == true) return
+    foregroundPollInFlight =
+      serviceScope.launch {
+        val sessionBefore = SmartFloatingSessionManager.current()
+        if (!sessionBefore.hasLiveSession && isManualAlwaysOnMode) {
+          // Manual mode stays active unless user stops or permission drops
+          return@launch
+        }
+
+        val knownPkgs =
+          buildSet {
+            cachedGames.forEach { add(it.packageName) }
+            sessionBefore.gamePackage?.let { add(it) }
+          }
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val screenOn = isScreenInteractive()
+
+        // If no active game session yet and Auto Game Control is enabled, only watch for game entering foreground
+        val reading =
+          withContext(Dispatchers.IO) {
+            foregroundDetector.detectForeground(
+              knownGamePackages = knownPkgs,
+              activeGamePackage = sessionBefore.gamePackage,
+            )
+          }
+
+        val effectivePkg =
+          if (hostAppForeground && (reading.packageName == null || reading.packageName == packageName)) {
+            packageName
+          } else {
+            reading.packageName
+          }
+        val effectiveCategory =
+          if (effectivePkg == packageName) {
+            ForegroundCategory.OWN_APP
+          } else if (effectivePkg != null && effectivePkg != packageName) {
+            hostAppForeground = false
+            foregroundDetector.classifyPackage(effectivePkg, knownPkgs, sessionBefore.gamePackage)
+          } else {
+            reading.category
+          }
+
+        if (!sessionBefore.hasLiveSession) {
+          if (effectiveCategory == ForegroundCategory.GAME && !effectivePkg.isNullOrBlank() && screenOn) {
+            val started = SmartFloatingSessionManager.startSession(effectivePkg, resolveGameDisplayName(effectivePkg), nowElapsed)
+            hudController.showOverlay("auto_detected_game:$effectivePkg", currentPrefs, ::buildEdgeHandleView)
+            miniWindowManager.setAllWindowsVisible(true)
+            updateSessionNotification(started)
+          } else {
+            hudController.hideOverlay("standby_not_in_game")
+            miniWindowManager.setAllWindowsVisible(false)
+          }
+          return@launch
+        }
+
+        // Active capture / consent dialog grace window
+        val inCaptureSuppress = nowElapsed < suppressAutoPauseUntilElapsedMs &&
+          effectiveCategory == ForegroundCategory.OWN_APP
+
+        val updated =
+          if (inCaptureSuppress) {
+            SmartFloatingSessionManager.tick(nowElapsed)
+          } else {
+            SmartFloatingSessionManager.onForegroundObserved(
+              foregroundPackage = effectivePkg,
+              category = effectiveCategory,
+              screenOn = screenOn,
+              elapsedMs = nowElapsed,
+              isTargetGamePackage = { pkg -> pkg == sessionBefore.gamePackage || pkg in knownPkgs },
+            )
+          }
+
+        if (updated.state == SmartFloatingSessionState.SESSION_ENDED) {
+          FloatingOverlayStatusTracker.logDiagnostic(
+            category = FloatingDiagnosticCategory.SESSION,
+            summary = "Smart Floating Session auto-ended",
+            detail = updated.endReason,
+            gamePackage = updated.gamePackage,
+            sessionState = updated.state.name,
+          )
+          endSessionAndShutdown(updated.endReason.ifBlank { "90s grace timeout" }, saveSessionRecord = true)
+          return@launch
+        }
+
+        reconcileOverlayWithSessionState(updated)
+        updateSessionNotification(updated)
+      }
+  }
+
+  private fun triggerImmediateSessionReconcile(reason: String) {
+    FloatingOverlayStatusTracker.logDiagnostic(
+      category = FloatingDiagnosticCategory.SCREEN_LIFECYCLE,
+      summary = "Triggering immediate session reconcile ($reason)",
+    )
+    reconcileSessionCycle()
+  }
+
+  private fun reconcileOverlayWithSessionState(
+    session: SmartFloatingSessionSnapshot = SmartFloatingSessionManager.current(),
+  ) {
+    if (explicitStopRequested) return
+    val shouldShow =
+      when {
+        !Settings.canDrawOverlays(this) -> false
+        session.hasLiveSession -> session.shouldShowOverlay
+        isManualAlwaysOnMode && !currentPrefs.floatingAutoGameControlEnabled -> true
+        else -> false
+      }
+
+    if (shouldShow) {
+      val reason = session.gamePackage ?: "active_session"
+      val shown = hudController.showOverlay(reason, currentPrefs, ::buildEdgeHandleView)
+      if (shown && !hudController.isExpanded && !hudController.suppressHandleForScreenshot) {
+        scheduleAutoHide()
+      }
+      miniWindowManager.setAllWindowsVisible(true)
+    } else {
+      val reason =
+        when {
+          session.isScreenOff -> "screen_off"
+          session.isTransientSystemUi -> "transient_system_ui"
+          session.state == SmartFloatingSessionState.TEMPORARILY_BACKGROUND ->
+            "paused_${session.pauseReason.ifBlank { "background" }}"
+          else -> session.lastForegroundPackage ?: "non_game"
+        }
+      handler.removeCallbacks(autoHideRunnable)
+      hudController.hideOverlay(reason)
+      miniWindowManager.setAllWindowsVisible(false)
+    }
+  }
+
+  private fun endSessionAndShutdown(
+    reason: String,
+    saveSessionRecord: Boolean,
+  ) {
+    if (explicitStopRequested) return
+    explicitStopRequested = true
+    isRunning = false
+    isManualAlwaysOnMode = false
+    hostAppForeground = false
+
+    val endingSnap = SmartFloatingSessionManager.endSession(reason)
+    handler.removeCallbacks(ticker)
+    handler.removeCallbacks(autoHideRunnable)
+    restoreHandleRunnable?.let { handler.removeCallbacks(it) }
+    screenshotRestoreJob?.cancel()
+    foregroundPollInFlight?.cancel()
+
+    hudController.destroyOverlay(reason)
+    miniWindowManager.dismissAll()
+
+    val nm = getSystemService(NotificationManager::class.java)
+    runCatching { nm?.cancel(NOTIF_ID) }
+
+    FloatingOverlayStatusTracker.updateStatus(
+      status = FloatingOverlayStatus.STOPPED,
+      message = "Session ended ($reason)",
+      category = FloatingDiagnosticCategory.SESSION,
+      gamePackage = endingSnap.gamePackage,
+      sessionState = SmartFloatingSessionState.INACTIVE.name,
+      overlayState = hudController.overlayState.name,
+    )
+
+    serviceScope.launch {
+      withContext(NonCancellable + Dispatchers.IO) {
+        if (saveSessionRecord && !endingSnap.gamePackage.isNullOrBlank() && endingSnap.sessionStartWallMs > 0L) {
+          persistEndedSessionRecord(endingSnap)
+        }
+      }
+      SmartFloatingSessionManager.resetToInactive()
+      ServiceCompat.stopForeground(this@FloatingSidebarService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+      stopSelf()
+    }
+  }
+
+  private suspend fun persistEndedSessionRecord(snap: SmartFloatingSessionSnapshot) {
+    val pkg = snap.gamePackage ?: return
+    val name = snap.gameName ?: resolveGameDisplayName(pkg)
+    val endedAt = System.currentTimeMillis()
+    val activeMs =
+      (snap.computeActiveElapsedSeconds() * 1000L)
+        .coerceAtLeast((endedAt - snap.sessionStartWallMs).coerceAtLeast(1_000L))
+    val tel = telemetryMonitor.readSnapshot()
+    val isIndo = currentPrefs.language.code == "id"
+    val tempC = tel.batteryInfo.temperatureC.sanitizeFinite(30f)
+    val ramFreeMb = (tel.memoryInfo.availBytes / (1024L * 1024L)).coerceAtLeast(0L)
+    runCatching {
+      repository.recordSession(
+        GameSessionEntity(
+          gamePackageName = pkg,
+          gameName = name,
+          startedAt = snap.sessionStartWallMs,
+          endedAt = endedAt,
+          durationMs = activeMs,
+          profileUsed = currentPrefs.activeProfile.id,
+          batteryStartPercent = tel.batteryInfo.levelPercent,
+          batteryEndPercent = tel.batteryInfo.levelPercent,
+          peakTempC = tempC,
+        )
+      )
+      repository.insertSessionTimelineEvent(
+        SessionTimelineEventEntity(
+          sessionId = snap.sessionId ?: "${pkg}_${snap.sessionStartWallMs}",
+          gamePackageName = pkg,
+          gameName = name,
+          eventType = SessionTimelineEventType.SESSION_ENDED.code,
+          title = if (isIndo) "Sesi Floating HUD Selesai" else "Floating HUD Session Ended",
+          detail = "${TimeAndSizeFormatters.formatDurationCompact(activeMs, isIndo)} • ${snap.endReason}",
+          timestampMs = endedAt,
+          batteryPercent = tel.batteryInfo.levelPercent,
+          batteryTempC = tempC,
+          ramFreeMb = ramFreeMb,
+          ramUsedPercent = tel.memoryInfo.usedPercent.sanitizeFinite(0f),
+          networkStatus = if (tel.networkSnapshot.isConnected) tel.networkSnapshot.transportType else "Offline",
+          thermalStatusCode = tel.thermalStatusCode,
+        )
+      )
+    }
+  }
+
+  private fun handleOverlayPermissionRevoked(reason: String) {
+    val endingSnap = SmartFloatingSessionManager.endSession(reason)
+    explicitStopRequested = true
+    isRunning = false
+    handler.removeCallbacks(ticker)
+    handler.removeCallbacks(autoHideRunnable)
+    hudController.destroyOverlay(reason)
+    miniWindowManager.dismissAll()
+
+    FloatingOverlayStatusTracker.refreshPermissionsSnapshot(this)
+    FloatingOverlayStatusTracker.updateStatus(
+      status = FloatingOverlayStatus.PERMISSION_REQUIRED,
+      message = reason,
+      category = FloatingDiagnosticCategory.PERMISSION,
+      gamePackage = endingSnap.gamePackage,
+      sessionState = SmartFloatingSessionState.SESSION_ENDED.name,
+      overlayState = hudController.overlayState.name,
+    )
+
+    postOverlayPermissionAlertNotification()
+    SmartFloatingSessionManager.resetToInactive()
+    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    stopSelf()
+  }
+
+  private fun postOverlayPermissionAlertNotification() {
+    val nm = getSystemService(NotificationManager::class.java) ?: return
+    val isIndo = currentPrefs.language.code == "id"
+    val settingsIntent =
+      PendingIntent.getActivity(
+        this,
+        70,
+        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri())
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+      )
+    val notif =
+      NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle(
+          if (isIndo) "Izin Overlay DRX Dicabut" else "DRX Overlay Permission Revoked",
+        )
+        .setContentText(
+          if (isIndo) "Ketuk untuk mengaktifkan lagi izin Tampil di Atas Aplikasi Lain."
+          else "Tap to re-enable Display over other apps so Floating HUD can run.",
+        )
+        .setAutoCancel(true)
+        .setContentIntent(settingsIntent)
+        .build()
+    runCatching { nm.notify(PERM_ALERT_NOTIF_ID, notif) }
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
-    FloatingOverlayStatusTracker.logEvent("Orientation/config changed (${newConfig.orientation})")
-    val edge = handleView
-    val lp = handleLayoutParams
-    if (edge != null && lp != null) {
-      val maxY = (resources.displayMetrics.heightPixels - dp(110)).coerceAtLeast(100)
-      lp.y = lp.y.coerceIn(60, maxY)
-      safeUpdateViewLayout(edge, lp)
+    FloatingOverlayStatusTracker.logDiagnostic(
+      category = FloatingDiagnosticCategory.OVERLAY_VISIBILITY,
+      summary = "Configuration / rotation changed (orientation=${newConfig.orientation})",
+      overlayState = hudController.overlayState.name,
+    )
+    hudController.updateOverlay(
+      prefs = currentPrefs,
+      clampPosition = true,
+    ) { view, lp ->
+      view.minimumWidth = dp(currentPrefs.floatingHandleThicknessDp.coerceIn(10, 26))
+      lp.y = hudController.clampY(lp.y)
     }
-    if (isExpanded && isHudVisible) {
+    if (hudController.isExpanded && hudController.overlayState == OverlayLifecycleState.SHOWING) {
       val preservedTab = activeTab
-      collapseControlCenter(immediate = true, keepHandleHidden = true)
+      hudController.collapsePanel(immediate = true, keepHandleHidden = true, prefs = currentPrefs)
       handler.postDelayed(
         {
-          if (isRunning && isHudVisible) {
+          if (isRunning && hudController.overlayState == OverlayLifecycleState.SHOWING) {
             activeTab = preservedTab
             expandControlCenter()
           }
@@ -589,13 +850,19 @@ class FloatingSidebarService : Service() {
 
   override fun onTaskRemoved(rootIntent: Intent?) {
     super.onTaskRemoved(rootIntent)
-    if (!explicitStopRequested && currentPrefs.floatingSidebarEnabled && !currentPrefs.floatingAutoCloseOnExit) {
-      FloatingOverlayStatusTracker.logEvent("App task removed from Recents; keeping persistent HUD")
-      if (Settings.canDrawOverlays(this) && handleView?.isAttachedToWindow == false) {
-        handleView = null
-        attachEdgeHandle()
-      }
-      applyHudVisibilityDecision()
+    val session = SmartFloatingSessionManager.current()
+    FloatingOverlayStatusTracker.logDiagnostic(
+      category = FloatingDiagnosticCategory.SERVICE,
+      summary = "DRX app task removed from Recents",
+      detail = "hasLiveSession=${session.hasLiveSession} game=${session.gamePackage ?: "-"}",
+      gamePackage = session.gamePackage,
+      sessionState = session.state.name,
+    )
+    // If an active game session is in flight, keep session guarded (never crash or orphan HUD).
+    if (session.hasLiveSession) {
+      triggerImmediateSessionReconcile("on_task_removed")
+    } else if (!isManualAlwaysOnMode) {
+      endSessionAndShutdown("Task removed while inactive", saveSessionRecord = false)
     }
   }
 
@@ -603,7 +870,9 @@ class FloatingSidebarService : Service() {
     val p = runCatching { prefs.prefsFlow.first() }.getOrDefault(currentPrefs)
     val sideChanged = currentPrefs.floatingEdgeSide != p.floatingEdgeSide
     currentPrefs = p
-    miniWindowManager.animationsEnabled = p.animationsEnabled
+    activeTab =
+      Island2Tab.entries.find { it.name == p.floatingLastTab } ?: activeTab
+    miniWindowManager.animationsEnabled = p.animationsEnabled && p.animationIntensity != AnimationIntensity.OFF
     if (p.deviceMonitoringActive) telemetryMonitor.startFpsMonitoring() else telemetryMonitor.stopFpsMonitoring()
 
     serviceScope.launch(Dispatchers.IO) {
@@ -613,27 +882,37 @@ class FloatingSidebarService : Service() {
       }
     }
 
-    if (sideChanged && handleView != null) {
-      removeEdgeHandle()
-      attachEdgeHandle()
+    if (sideChanged && hudController.handleView != null && hudController.overlayState != OverlayLifecycleState.DESTROYED) {
+      hudController.destroyOverlay("edge_side_changed")
+      if (SmartFloatingSessionManager.current().shouldShowOverlay || isManualAlwaysOnMode) {
+        hudController.showOverlay("edge_side_restored", currentPrefs, ::buildEdgeHandleView)
+      }
     } else {
-      updateEdgeHandleVisuals()
+      hudController.updateOverlay(currentPrefs, clampPosition = false) { view, _ ->
+        view.minimumWidth = dp(p.floatingHandleThicknessDp.coerceIn(10, 26))
+        view.alpha = p.floatingHandleAlpha.sanitizeFinite(0.85f).coerceIn(0.20f, 1f)
+      }
     }
 
-    if (isExpanded) {
-      panelBindings?.mainCard?.alpha = p.floatingAlpha
-      panelBindings?.dockContainer?.alpha = p.floatingAlpha
+    if (hudController.isExpanded) {
+      hudController.panelBindings?.mainCard?.alpha = p.floatingAlpha
+      hudController.panelBindings?.dockContainer?.alpha = p.floatingAlpha
       updateLiveMetrics()
     }
 
     val isIndo = p.language.code == "id"
+    val hudAllowedNow =
+      p.hudOverlayEnabled &&
+        Settings.canDrawOverlays(this) &&
+        (SmartFloatingSessionManager.current().shouldShowOverlay || isManualAlwaysOnMode)
+
     if (p.hudOverlayEnabled && Settings.canDrawOverlays(this)) {
       if (!miniWindowManager.isLiveHudShowing) {
         miniWindowManager.showLiveHud(
           mode = p.hudMode,
           isIndo = isIndo,
-          x = p.hudPosX,
-          y = p.hudPosY,
+          x = hudController.clampPanelPositionX(p.hudPosX),
+          y = hudController.clampY(p.hudPosY),
           alpha = p.hudOpacity,
           autoHide = p.hudAutoHide,
           monitoringActive = p.deviceMonitoringActive,
@@ -647,60 +926,58 @@ class FloatingSidebarService : Service() {
           monitoringActive = p.deviceMonitoringActive,
         )
       }
-      miniWindowManager.setHudOverlayVisible(isHudVisible)
+      miniWindowManager.setHudOverlayVisible(hudAllowedNow)
     } else if (!p.hudOverlayEnabled && miniWindowManager.isLiveHudShowing) {
       miniWindowManager.dismissLiveHud(notifyCallback = false)
     }
   }
 
-  private fun attachEdgeHandle() {
-    if (handleView?.isAttachedToWindow == true) return
-    val overlayType = overlayWindowType()
+  // Redesigned slim iOS-inspired glowing Edge Handle with subtle DRX mark & reliable drag/expand separation
+  private fun buildEdgeHandleView(params: WindowManager.LayoutParams): LinearLayout {
     val isRight = currentPrefs.floatingEdgeSide == 1
-    val params =
-      WindowManager.LayoutParams(
-        WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.WRAP_CONTENT,
-        overlayType,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-        PixelFormat.TRANSLUCENT,
-      ).apply {
-        gravity = Gravity.TOP or (if (isRight) Gravity.END else Gravity.START)
-        x = 0
-        y = currentPrefs.floatingPosY.coerceIn(80, (resources.displayMetrics.heightPixels - dp(120)).coerceAtLeast(100))
-      }
-    handleLayoutParams = params
-
     val handleBg =
-      GradientDrawable().apply {
-        setColor("#EB080C14".toColorInt())
-        setStroke(1, "#5522D3EE".toColorInt())
-        val r = dp(16).toFloat()
+      GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf("#EB0A1426".toColorInt(), "#EB070C16".toColorInt()),
+      ).apply {
+        setStroke(1, "#8822D3EE".toColorInt())
+        val r = dp(18).toFloat()
         cornerRadii =
           if (isRight) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
           else floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
       }
 
-    val strip =
+    val miniBadge =
+      ImageView(this).apply {
+        setImageResource(R.drawable.drx_logo)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        contentDescription = "DRX Floating HUD Handle"
+        layoutParams =
+          LinearLayout.LayoutParams(dp(12), dp(12)).apply {
+            bottomMargin = dp(4)
+          }
+      }
+
+    val glowStrip =
       View(this).apply {
         background =
           GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf("#DCE4EF".toColorInt(), "#22D3EE".toColorInt(), "#1677FF".toColorInt()),
+            intArrayOf("#E0F2FE".toColorInt(), "#22D3EE".toColorInt(), "#1677FF".toColorInt()),
           ).apply { cornerRadius = dp(4).toFloat() }
-        layoutParams = LinearLayout.LayoutParams(dp(4), dp(48))
+        layoutParams = LinearLayout.LayoutParams(dp(3), dp(34))
       }
 
     val edgeContainer =
       LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
+        orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         background = handleBg
-        alpha = currentPrefs.floatingHandleAlpha
-        minimumWidth = dp(currentPrefs.floatingHandleThicknessDp.coerceIn(8, 24))
-        visibility = if (isHudVisible && !isExpanded && !suppressHandleVisibilityForScreenshot) View.VISIBLE else View.GONE
-        setPadding(dp(4), dp(14), dp(4), dp(14))
-        addView(strip)
+        alpha = currentPrefs.floatingHandleAlpha.sanitizeFinite(0.85f).coerceIn(0.20f, 1f)
+        minimumWidth = dp(currentPrefs.floatingHandleThicknessDp.coerceIn(10, 26))
+        setPadding(dp(4), dp(8), dp(4), dp(8))
+        addView(miniBadge)
+        addView(glowStrip)
       }
 
     var downX = 0f
@@ -710,10 +987,12 @@ class FloatingSidebarService : Service() {
     var longPressTriggered = false
     val longPressRunnable =
       Runnable {
-        longPressTriggered = true
-        isVerticalDrag = true
-        triggerHaptic(32L)
-        edgeContainer.animate().scaleY(1.15f).alpha(1f).setDuration(120L).start()
+        if (currentPrefs.floatingGestureDragEnabled) {
+          longPressTriggered = true
+          isVerticalDrag = true
+          triggerHaptic(28L)
+          edgeContainer.animate().scaleY(1.12f).alpha(1f).setDuration(110L).start()
+        }
       }
 
     @Suppress("ClickableViewAccessibility")
@@ -721,13 +1000,15 @@ class FloatingSidebarService : Service() {
       when (ev.action) {
         MotionEvent.ACTION_DOWN -> {
           handler.removeCallbacks(autoHideRunnable)
-          edgeContainer.animate().alpha(1f).setDuration(100L).start()
+          edgeContainer.animate().alpha(1f).setDuration(90L).start()
           downX = ev.rawX
           downY = ev.rawY
           startParamY = params.y
           isVerticalDrag = false
           longPressTriggered = false
-          handler.postDelayed(longPressRunnable, 300L)
+          if (currentPrefs.floatingGestureDragEnabled) {
+            handler.postDelayed(longPressRunnable, 260L)
+          }
           true
         }
         MotionEvent.ACTION_MOVE -> {
@@ -736,26 +1017,27 @@ class FloatingSidebarService : Service() {
           if (!longPressTriggered && (abs(dx) > dp(10) || abs(dy) > dp(10))) {
             handler.removeCallbacks(longPressRunnable)
           }
-          if (isVerticalDrag) {
-            val maxY = (resources.displayMetrics.heightPixels - dp(110)).coerceAtLeast(100)
-            params.y = (startParamY + dy.safeRoundToInt()).coerceIn(60, maxY)
-            safeUpdateViewLayout(edgeContainer, params)
+          if (isVerticalDrag && currentPrefs.floatingGestureDragEnabled) {
+            params.y = hudController.clampY(startParamY + dy.safeRoundToInt())
+            hudController.updateViewLayoutSafely(edgeContainer, params, "drag_handle")
           }
           true
         }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           handler.removeCallbacks(longPressRunnable)
-          edgeContainer.animate().scaleY(1f).setDuration(120L).start()
+          edgeContainer.animate().scaleY(1f).setDuration(110L).start()
           val dx = ev.rawX - downX
           val dy = ev.rawY - downY
           val sens = currentPrefs.floatingSwipeSensitivity.sanitizeFinite(1f).coerceIn(0.4f, 2.5f)
-          val swipeThresh = dp((34f / sens).safeRoundToInt(34).coerceIn(20, 64))
+          val swipeThresh = dp((32f / sens).safeRoundToInt(32).coerceIn(18, 60))
 
           if (isVerticalDrag) {
             serviceScope.launch { prefs.setFloatingPosition(0, params.y) }
             scheduleAutoHide()
           } else {
-            val inwardSwipe = if (isRight) dx < -swipeThresh else dx > swipeThresh
+            val inwardSwipe =
+              currentPrefs.floatingGestureSwipeExpandEnabled &&
+                (if (isRight) dx < -swipeThresh else dx > swipeThresh)
             val isTap = abs(dx) < dp(12) && abs(dy) < dp(12)
             if (inwardSwipe || isTap) {
               triggerHaptic(18L)
@@ -770,130 +1052,75 @@ class FloatingSidebarService : Service() {
       }
     }
 
-    handleView = edgeContainer
-    if (!safeAddView(edgeContainer, params)) {
-      handleView = null
-      FloatingOverlayStatusTracker.updateStatus(
-        FloatingOverlayStatus.PERMISSION_REQUIRED,
-        "WindowManager rejected overlay handle",
-      )
-      return
-    }
-    FloatingOverlayStatusTracker.updateStatus(FloatingOverlayStatus.RUNNING, "Edge handle active")
-    scheduleAutoHide()
-  }
-
-  private fun updateEdgeHandleVisuals() {
-    val edge = handleView ?: return
-    val lp = handleLayoutParams ?: return
-    edge.minimumWidth = dp(currentPrefs.floatingHandleThicknessDp.coerceIn(8, 24))
-    edge.alpha = currentPrefs.floatingHandleAlpha.sanitizeFinite(0.85f).coerceIn(0.15f, 1f)
-    lp.y = currentPrefs.floatingPosY.coerceIn(60, (resources.displayMetrics.heightPixels - dp(110)).coerceAtLeast(100))
-    safeUpdateViewLayout(edge, lp)
-    scheduleAutoHide()
-  }
-
-  private fun removeEdgeHandle() {
-    handleView?.let {
-      it.animate().cancel()
-      safeRemoveView(it)
-    }
-    handleView = null
+    return edgeContainer
   }
 
   private fun scheduleAutoHide() {
     handler.removeCallbacks(autoHideRunnable)
-    if (currentPrefs.floatingAutoHide && isHudVisible && !isExpanded && !suppressHandleVisibilityForScreenshot) {
+    if (currentPrefs.floatingAutoHide &&
+      hudController.overlayState == OverlayLifecycleState.SHOWING &&
+      !hudController.isExpanded &&
+      !hudController.suppressHandleForScreenshot
+    ) {
       handler.postDelayed(autoHideRunnable, 3400L)
     }
   }
 
   private fun expandControlCenter() {
-    if (isExpanded || !isHudVisible || !Settings.canDrawOverlays(this)) return
-    isExpanded = true
+    if (hudController.isExpanded || hudController.overlayState != OverlayLifecycleState.SHOWING || !Settings.canDrawOverlays(this)) {
+      return
+    }
     handler.removeCallbacks(autoHideRunnable)
-    handleView?.visibility = View.GONE
 
     val isRight = currentPrefs.floatingEdgeSide == 1
     val shortcuts =
       cachedShortcuts.ifEmpty { tweaksManager.resolveFloatingAppShortcuts(currentPrefs.floatingPinnedApps) }
 
-    val backdrop =
-      FrameLayout(this).apply {
-        setBackgroundColor("#7805060A".toColorInt())
-        alpha = 0f
-        setOnClickListener { collapseControlCenter() }
-      }
-
-    val bindings =
-      DrxControlIsland2Builder.build(
-        context = this,
-        prefs = currentPrefs,
-        activeTab = activeTab,
-        shortcuts = shortcuts,
-        tweaksManager = tweaksManager,
-        voicePreset = activeVoicePreset,
-        isVoicePreviewRunning = isVoicePreviewRunning,
-        isRecording = ScreenRecorderStateHolder.state.value.isRecording,
-        timerRunning = timerRunning,
-        callbacks = buildControlIslandCallbacks(),
-      )
-    panelBindings = bindings
-
-    val lp =
-      FrameLayout.LayoutParams(
-        FrameLayout.LayoutParams.WRAP_CONTENT,
-        FrameLayout.LayoutParams.WRAP_CONTENT,
-      ).apply {
-        gravity = Gravity.CENTER_VERTICAL or (if (isRight) Gravity.END else Gravity.START)
-        marginStart = dp(8)
-        marginEnd = dp(8)
-      }
-    backdrop.addView(bindings.rootAssembly, lp)
-
-    val winParams =
-      WindowManager.LayoutParams(
-        WindowManager.LayoutParams.MATCH_PARENT,
-        WindowManager.LayoutParams.MATCH_PARENT,
-        overlayWindowType(),
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-        PixelFormat.TRANSLUCENT,
-      )
-
-    panelBackdrop = backdrop
-    if (!safeAddView(backdrop, winParams)) {
-      isExpanded = false
-      panelBackdrop = null
-      panelBindings = null
-      if (isHudVisible) handleView?.visibility = View.VISIBLE
-      return
-    }
-
-    refreshGamesTabList()
-    updateLiveMetrics()
-
-    if (currentPrefs.animationsEnabled) {
-      val slideOffset = if (isRight) dp(72).toFloat() else -dp(72).toFloat()
-      bindings.rootAssembly.translationX = slideOffset
-      bindings.rootAssembly.alpha = 0f
-      backdrop.animate().alpha(1f).setDuration(170L).start()
-      bindings.rootAssembly.animate()
-        .translationX(0f)
-        .alpha(1f)
-        .setDuration(240L)
-        .setInterpolator(OvershootInterpolator(0.55f))
-        .start()
-    } else {
-      backdrop.alpha = 1f
-      bindings.rootAssembly.translationX = 0f
-      bindings.rootAssembly.alpha = 1f
-    }
+    hudController.expandPanel(
+      prefs = currentPrefs,
+      createBackdropAndBindings = {
+        val backdrop =
+          FrameLayout(this).apply {
+            setBackgroundColor("#7805060A".toColorInt())
+            alpha = 0f
+            setOnClickListener { collapseControlCenter() }
+          }
+        val bindings =
+          DrxControlIsland2Builder.build(
+            context = this,
+            prefs = currentPrefs,
+            activeTab = activeTab,
+            shortcuts = shortcuts,
+            tweaksManager = tweaksManager,
+            voicePreset = activeVoicePreset,
+            isVoicePreviewRunning = isVoicePreviewRunning,
+            isRecording = ScreenRecorderStateHolder.state.value.isRecording,
+            timerRunning = timerRunning,
+            callbacks = buildControlIslandCallbacks(),
+          )
+        val lp =
+          FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+          ).apply {
+            gravity = Gravity.CENTER_VERTICAL or (if (isRight) Gravity.END else Gravity.START)
+            marginStart = dp(8)
+            marginEnd = dp(8)
+          }
+        backdrop.addView(bindings.rootAssembly, lp)
+        backdrop to bindings
+      },
+      onAttachSuccess = { _ ->
+        refreshGamesTabList()
+        updateLiveMetrics()
+      },
+    )
   }
 
   private fun rebuildControlCenterInPlace() {
-    if (!isExpanded || !isHudVisible) return
+    if (!hudController.isExpanded || hudController.overlayState != OverlayLifecycleState.SHOWING) return
     val preservedTab = activeTab
-    collapseControlCenter(immediate = true, keepHandleHidden = true)
+    hudController.collapsePanel(immediate = true, keepHandleHidden = true, prefs = currentPrefs)
     activeTab = preservedTab
     expandControlCenter()
   }
@@ -907,12 +1134,13 @@ class FloatingSidebarService : Service() {
       onSelectTab = { tab ->
         triggerHaptic(10L)
         activeTab = tab
-        panelBindings?.let { b ->
+        serviceScope.launch { prefs.setFloatingLastTab(tab.name) }
+        hudController.panelBindings?.let { b ->
           DrxControlIsland2Builder.applySelectedTab(
             context = this,
             bindings = b,
             activeTab = tab,
-            animationsEnabled = currentPrefs.animationsEnabled,
+            animationsEnabled = currentPrefs.animationsEnabled && currentPrefs.animationIntensity != AnimationIntensity.OFF,
           )
           if (tab == Island2Tab.GAMES) refreshGamesTabList()
           if (tab == Island2Tab.PERFORMANCE || tab == Island2Tab.SYSTEM_MONITOR) updateLiveMetrics()
@@ -933,7 +1161,7 @@ class FloatingSidebarService : Service() {
                 isIndonesian = isIndo,
               )
             }
-          panelBindings?.feedbackLine?.text =
+          hudController.panelBindings?.feedbackLine?.text =
             if (isIndo) "${profile.name} diterapkan (${report.actionsApplied.size} aksi)"
             else "${profile.name} active (${report.actionsApplied.size} tweaks)"
           updateLiveMetrics()
@@ -961,7 +1189,7 @@ class FloatingSidebarService : Service() {
               collapseControlCenter()
               tweaksManager.launchAppFreeformOrShortcut(pkg, tryFreeform = true)
             } else {
-              panelBindings?.feedbackLine?.text =
+              hudController.panelBindings?.feedbackLine?.text =
                 if (isIndo) "${app.defaultLabel} belum terpasang" else "${app.defaultLabel} not installed"
             }
           }
@@ -969,11 +1197,10 @@ class FloatingSidebarService : Service() {
       },
       onLaunchGame = { game ->
         triggerHaptic(18L)
-        launchedGamePkg = game.packageName
-        activeGameLaunchedAtMs = System.currentTimeMillis()
-        monitorSinceMs = activeGameLaunchedAtMs
+        SmartFloatingSessionManager.startSession(game.packageName, game.appName)
         collapseControlCenter()
         tweaksManager.launchApp(game.packageName)
+        updateSessionNotification(SmartFloatingSessionManager.current())
       },
       onScreenshot = {
         launchCaptureConsentFromOverlay(ScreenRecordConsentActivity.MODE_SCREENSHOT, countdownSec = 0)
@@ -981,8 +1208,8 @@ class FloatingSidebarService : Service() {
       onScreenRecorder = {
         if (ScreenRecorderStateHolder.state.value.isRecording || ScreenRecorderStateHolder.state.value.countdownRemainingSec > 0) {
           ScreenRecorderService.stopRecording(this)
-          panelBindings?.recTileBtn?.text = "Screen Rec"
-          panelBindings?.feedbackLine?.text =
+          hudController.panelBindings?.recTileBtn?.text = "Screen Rec"
+          hudController.panelBindings?.feedbackLine?.text =
             if (isIndo) "Rekaman disimpan ke Movies/DRXGameBooster" else "Recording saved"
         } else {
           collapseControlCenter()
@@ -1010,13 +1237,13 @@ class FloatingSidebarService : Service() {
               onClipReady = {},
             )
           }
-          panelBindings?.voiceTileBtn?.text = "Voice: ${activeVoicePreset.name.take(5)}"
-          panelBindings?.feedbackLine?.text = "Voice FX: ${activeVoicePreset.name}"
+          hudController.panelBindings?.voiceTileBtn?.text = "Voice: ${activeVoicePreset.name.take(5)}"
+          hudController.panelBindings?.feedbackLine?.text = "Voice FX: ${activeVoicePreset.name}"
         }
       },
       onBoostMemory = {
         triggerHaptic(22L)
-        panelBindings?.feedbackLine?.text = if (isIndo) "Mengoptimalkan DRX..." else "Optimizing DRX..."
+        hudController.panelBindings?.feedbackLine?.text = if (isIndo) "Mengoptimalkan DRX..." else "Optimizing DRX..."
         serviceScope.launch {
           val freedBytes = withContext(Dispatchers.IO) { SmartStorageInspectorEngine.clearDrxCache(this@FloatingSidebarService) }
           val report =
@@ -1029,7 +1256,7 @@ class FloatingSidebarService : Service() {
               )
             }
           prefs.recordBoost(report.timestampMs)
-          panelBindings?.feedbackLine?.text =
+          hudController.panelBindings?.feedbackLine?.text =
             if (isIndo) "Boost selesai | ${freedBytes / 1024L}KB | ${report.ramAfterAvailMb}MB Free"
             else "Boost done | ${freedBytes / 1024L}KB | ${report.ramAfterAvailMb}MB Free"
           updateLiveMetrics()
@@ -1048,17 +1275,17 @@ class FloatingSidebarService : Service() {
             miniWindowManager.showLiveHud(
               mode = currentPrefs.hudMode,
               isIndo = isIndo,
-              x = currentPrefs.hudPosX,
-              y = currentPrefs.hudPosY,
+              x = hudController.clampPanelPositionX(currentPrefs.hudPosX),
+              y = hudController.clampY(currentPrefs.hudPosY),
               alpha = currentPrefs.hudOpacity,
               autoHide = currentPrefs.hudAutoHide,
               monitoringActive = currentPrefs.deviceMonitoringActive,
             )
-            miniWindowManager.setHudOverlayVisible(isHudVisible)
+            miniWindowManager.setHudOverlayVisible(hudController.overlayState == OverlayLifecycleState.SHOWING)
           } else {
             miniWindowManager.dismissLiveHud(notifyCallback = false)
           }
-          panelBindings?.hudToggleBtn?.text = if (next) "HUD ON" else "HUD"
+          hudController.panelBindings?.hudToggleBtn?.text = if (next) "HUD ON" else "HUD"
         }
       },
       onToggleTimer = {
@@ -1075,12 +1302,12 @@ class FloatingSidebarService : Service() {
       },
       onQuickPingProbe = {
         triggerHaptic(14L)
-        panelBindings?.feedbackLine?.text =
+        hudController.panelBindings?.feedbackLine?.text =
           if (isIndo) "Mengukur ping TCP 1.1.1.1..." else "Probing TCP ping 1.1.1.1..."
         serviceScope.launch {
           val rttMs = NetworkDiagnosticsManager().measureSinglePing("1.1.1.1")
           withContext(Dispatchers.Main) {
-            panelBindings?.feedbackLine?.text =
+            hudController.panelBindings?.feedbackLine?.text =
               if (rttMs != null) {
                 "Ping 1.1.1.1: ${rttMs.toInt()} ms"
               } else {
@@ -1096,9 +1323,9 @@ class FloatingSidebarService : Service() {
       onAdjustOpacity = { nextAlpha ->
         val clamped = nextAlpha.coerceIn(0.55f, 1.0f)
         currentPrefs = currentPrefs.copy(floatingAlpha = clamped)
-        panelBindings?.mainCard?.alpha = clamped
-        panelBindings?.dockContainer?.alpha = clamped
-        panelBindings?.opacityReadoutText?.text =
+        hudController.panelBindings?.mainCard?.alpha = clamped
+        hudController.panelBindings?.dockContainer?.alpha = clamped
+        hudController.panelBindings?.opacityReadoutText?.text =
           if (isIndo) "Transparansi: ${(clamped * 100f).safeRoundToInt()}%"
           else "Opacity: ${(clamped * 100f).safeRoundToInt()}%"
         serviceScope.launch { prefs.setFloatingAppearance(clamped, currentPrefs.floatingScale) }
@@ -1123,14 +1350,14 @@ class FloatingSidebarService : Service() {
             haptics = currentPrefs.floatingHapticsEnabled,
             swipeSensitivity = currentPrefs.floatingSwipeSensitivity,
           )
-          removeEdgeHandle()
-          attachEdgeHandle()
+          hudController.destroyOverlay("edge_side_switched")
+          hudController.showOverlay("edge_side_switched", currentPrefs, ::buildEdgeHandleView)
           rebuildControlCenterInPlace()
         }
       },
       onToggleAutoHide = { enabled ->
         currentPrefs = currentPrefs.copy(floatingAutoHide = enabled)
-        panelBindings?.autoHideToggleBtn?.text =
+        hudController.panelBindings?.autoHideToggleBtn?.text =
           if (enabled) "Auto-Hide Handle: ON" else "Auto-Hide Handle: OFF"
         serviceScope.launch {
           prefs.setFloatingEdgeConfig(
@@ -1144,7 +1371,10 @@ class FloatingSidebarService : Service() {
         }
       },
       onStopHudService = {
-        performExplicitStop("Closed from Floating HUD")
+        endSessionAndShutdown("Closed from Floating HUD", saveSessionRecord = true)
+      },
+      onEndGameSession = {
+        endSessionAndShutdown("Session ended by player", saveSessionRecord = true)
       },
       onOpenOverlayPermissionSettings = {
         collapseControlCenter()
@@ -1157,46 +1387,52 @@ class FloatingSidebarService : Service() {
         collapseControlCenter()
         FloatingOverlayStatusTracker.openBatteryOptimizationSettings(this)
       },
+      onOpenUsageAccessSettings = {
+        collapseControlCenter()
+        tweaksManager.openUsageAccessSettings()
+      },
     )
   }
 
   private fun styleProfileSelection(active: GamingProfile) {
-    val b = panelBindings ?: return
-    val isBal = active != GamingProfile.PERFORMANCE
-    b.balancedBtn.background =
-      GradientDrawable().apply {
-        setColor((if (isBal) "#1677FF" else "#172232").toColorInt())
-        setStroke(1, (if (isBal) "#22D3EE" else "#27364A").toColorInt())
-        cornerRadius = dp(12).toFloat()
-      }
-    b.performanceBtn.background =
-      GradientDrawable().apply {
-        setColor((if (!isBal) "#1677FF" else "#172232").toColorInt())
-        setStroke(1, (if (!isBal) "#22D3EE" else "#27364A").toColorInt())
-        cornerRadius = dp(12).toFloat()
-      }
+    val b = hudController.panelBindings ?: return
+    val isSaver = active == GamingProfile.BATTERY_SAVER
+    val isBal = active == GamingProfile.BALANCED || active == GamingProfile.CUSTOM
+    val isPerf = active == GamingProfile.PERFORMANCE
+    fun applyPillStyle(btn: android.widget.TextView, selected: Boolean) {
+      btn.setTextColor(if (selected) Color.WHITE else "#DCE4EF".toColorInt())
+      btn.background =
+        GradientDrawable().apply {
+          setColor((if (selected) "#1677FF" else "#172232").toColorInt())
+          setStroke(1, (if (selected) "#22D3EE" else "#27364A").toColorInt())
+          cornerRadius = dp(12).toFloat()
+        }
+    }
+    applyPillStyle(b.saverBtn, isSaver)
+    applyPillStyle(b.balancedBtn, isBal)
+    applyPillStyle(b.performanceBtn, isPerf)
   }
 
   private fun refreshGamesTabList() {
-    val b = panelBindings ?: return
+    val b = hudController.panelBindings ?: return
     val isIndo = currentPrefs.language.code == "id"
     serviceScope.launch {
       val games = withContext(Dispatchers.IO) { runCatching { repository.allGames.first() }.getOrDefault(cachedGames) }
       cachedGames = games
-      if (isExpanded && panelBindings === b) {
+      if (hudController.isExpanded && hudController.panelBindings === b) {
+        val activePkg = SmartFloatingSessionManager.current().gamePackage
         DrxControlIsland2Builder.populateGamesTab(
           context = this@FloatingSidebarService,
           bindings = b,
           games = games,
           tweaksManager = tweaksManager,
           isIndo = isIndo,
-          activeGamePkg = launchedGamePkg ?: lastForegroundPkg,
+          activeGamePkg = activePkg,
           onLaunchGame = { game ->
-            launchedGamePkg = game.packageName
-            activeGameLaunchedAtMs = System.currentTimeMillis()
-            monitorSinceMs = activeGameLaunchedAtMs
+            SmartFloatingSessionManager.startSession(game.packageName, game.appName)
             collapseControlCenter()
             tweaksManager.launchApp(game.packageName)
+            updateSessionNotification(SmartFloatingSessionManager.current())
           },
           onOpenLibrary = { openAppRoute(MainRoutes.TOOLS) },
         )
@@ -1204,70 +1440,19 @@ class FloatingSidebarService : Service() {
     }
   }
 
-  private fun collapseControlCenter(
-    immediate: Boolean = false,
-    keepHandleHidden: Boolean = false,
-  ) {
-    val shouldShowHandle = !keepHandleHidden && isRunning && isHudVisible && !suppressHandleVisibilityForScreenshot
-    if (!isExpanded) {
-      if (immediate) {
-        panelBackdrop?.let {
-          it.animate().cancel()
-          safeRemoveView(it)
-        }
-        panelBindings?.rootAssembly?.animate()?.cancel()
-        panelBackdrop = null
-        panelBindings = null
-      }
-      if (shouldShowHandle) {
-        handleView?.visibility = View.VISIBLE
-        scheduleAutoHide()
-      } else if (keepHandleHidden) {
-        handleView?.visibility = View.GONE
-      }
-      return
-    }
-    isExpanded = false
-    panelBindings?.fpsGauge?.stopPulse()
-    val backdrop = panelBackdrop
-    val root = panelBindings?.rootAssembly
-    val isRight = currentPrefs.floatingEdgeSide == 1
-    val slideOut = if (isRight) dp(64).toFloat() else -dp(64).toFloat()
-
-    if (backdrop != null && root != null && currentPrefs.animationsEnabled && !immediate) {
-      backdrop.animate().alpha(0f).setDuration(140L).start()
-      root.animate()
-        .translationX(slideOut)
-        .alpha(0f)
-        .setDuration(140L)
-        .setInterpolator(DecelerateInterpolator())
-        .withEndAction {
-          safeRemoveView(backdrop)
-          panelBackdrop = null
-          panelBindings = null
-          if (!keepHandleHidden && isRunning && isHudVisible && !suppressHandleVisibilityForScreenshot) {
-            handleView?.visibility = View.VISIBLE
-            scheduleAutoHide()
-          }
-        }
-        .start()
-    } else {
-      backdrop?.animate()?.cancel()
-      root?.animate()?.cancel()
-      backdrop?.let { safeRemoveView(it) }
-      panelBackdrop = null
-      panelBindings = null
-      if (shouldShowHandle) {
-        handleView?.visibility = View.VISIBLE
-        scheduleAutoHide()
-      } else if (keepHandleHidden) {
-        handleView?.visibility = View.GONE
-      }
+  private fun collapseControlCenter(immediate: Boolean = false) {
+    hudController.collapsePanel(
+      immediate = immediate,
+      keepHandleHidden = false,
+      prefs = currentPrefs,
+    )
+    if (hudController.overlayState == OverlayLifecycleState.SHOWING) {
+      scheduleAutoHide()
     }
   }
 
   private fun openAppRoute(route: String) {
-    collapseControlCenter()
+    collapseControlCenter(immediate = true)
     safeStartActivity(
       Intent(this, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -1279,8 +1464,8 @@ class FloatingSidebarService : Service() {
     miniWindowManager.show(
       type = type,
       isIndo = isIndo,
-      x = currentPrefs.miniWindowX,
-      y = currentPrefs.miniWindowY,
+      x = hudController.clampPanelPositionX(currentPrefs.miniWindowX),
+      y = hudController.clampY(currentPrefs.miniWindowY),
       wDp = currentPrefs.miniWindowW,
       hDp = currentPrefs.miniWindowH,
       alpha = currentPrefs.miniWindowAlpha,
@@ -1288,7 +1473,7 @@ class FloatingSidebarService : Service() {
   }
 
   private fun updateLiveMetrics() {
-    val b = panelBindings ?: return
+    val b = hudController.panelBindings ?: return
     val snap = telemetryMonitor.readSnapshot()
     val rec = ScreenRecorderStateHolder.state.value
     DrxControlIsland2Builder.bindLiveTelemetry(
@@ -1300,6 +1485,7 @@ class FloatingSidebarService : Service() {
       isRecording = rec.isRecording,
       recElapsedSeconds = rec.elapsedSeconds,
       isIndo = currentPrefs.language.code == "id",
+      sessionSnapshot = SmartFloatingSessionManager.current(),
     )
   }
 
@@ -1325,7 +1511,7 @@ class FloatingSidebarService : Service() {
   }
 
   private fun launchCaptureConsentFromOverlay(mode: String, countdownSec: Int): Boolean {
-    suppressAutoCloseUntilElapsedMs = SystemClock.elapsedRealtime() + 15_000L
+    suppressAutoPauseUntilElapsedMs = SystemClock.elapsedRealtime() + 15_000L
     val intent =
       Intent(this, ScreenRecordConsentActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
@@ -1333,13 +1519,13 @@ class FloatingSidebarService : Service() {
         .putExtra(ScreenRecordConsentActivity.EXTRA_COUNTDOWN_SEC, countdownSec)
 
     if (mode == ScreenRecordConsentActivity.MODE_SCREENSHOT) {
-      suppressHandleVisibilityForScreenshot = true
+      hudController.suppressHandleForScreenshot = true
       handler.removeCallbacks(autoHideRunnable)
       restoreHandleRunnable?.let { handler.removeCallbacks(it) }
       screenshotRestoreJob?.cancel()
-      handleView?.animate()?.cancel()
-      handleView?.visibility = View.INVISIBLE
-      collapseControlCenter(immediate = true, keepHandleHidden = true)
+      hudController.handleView?.animate()?.cancel()
+      hudController.handleView?.visibility = View.INVISIBLE
+      hudController.collapsePanel(immediate = true, keepHandleHidden = true, prefs = currentPrefs)
       ScreenRecorderStateHolder.clearMessages()
 
       val baselineUri = ScreenRecorderStateHolder.state.value.lastCapturedScreenshot?.uriString
@@ -1349,9 +1535,9 @@ class FloatingSidebarService : Service() {
       fun restoreHandleNow() {
         restoreHandleRunnable?.let { handler.removeCallbacks(it) }
         screenshotRestoreJob?.cancel()
-        suppressHandleVisibilityForScreenshot = false
-        if (isRunning && isHudVisible && !isExpanded) {
-          handleView?.visibility = View.VISIBLE
+        hudController.suppressHandleForScreenshot = false
+        if (isRunning && hudController.overlayState == OverlayLifecycleState.SHOWING && !hudController.isExpanded) {
+          hudController.handleView?.visibility = View.VISIBLE
           scheduleAutoHide()
         }
       }
@@ -1403,8 +1589,8 @@ class FloatingSidebarService : Service() {
 
   private fun createNotificationChannel() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val nm = getSystemService(NotificationManager::class.java)
-      val channel =
+      val nm = getSystemService(NotificationManager::class.java) ?: return
+      val sessionChannel =
         NotificationChannel(
           CHANNEL_ID,
           getString(R.string.floating_service_channel_name),
@@ -1413,11 +1599,21 @@ class FloatingSidebarService : Service() {
           description = getString(R.string.floating_service_channel_desc)
           setShowBadge(false)
         }
-      nm.createNotificationChannel(channel)
+      val alertChannel =
+        NotificationChannel(
+          ALERT_CHANNEL_ID,
+          "DRX Overlay Alerts",
+          NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+          description = "Notifies when Floating HUD overlay permission is revoked."
+        }
+      nm.createNotificationChannel(sessionChannel)
+      nm.createNotificationChannel(alertChannel)
     }
   }
 
-  private fun startForegroundNotification() {
+  private fun buildSessionNotification(session: SmartFloatingSessionSnapshot): Notification {
+    val isIndo = currentPrefs.language.code == "id"
     val openIntent =
       PendingIntent.getActivity(
         this,
@@ -1425,25 +1621,54 @@ class FloatingSidebarService : Service() {
         Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
       )
-    val stopIntent =
+    val showHudIntent =
+      PendingIntent.getService(
+        this,
+        2,
+        Intent(this, FloatingSidebarService::class.java).setAction(ACTION_NOTIFICATION_SHOW_HUD),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+      )
+    val endSessionIntent =
       PendingIntent.getService(
         this,
         1,
-        Intent(this, FloatingSidebarService::class.java).setAction(ACTION_STOP),
+        Intent(this, FloatingSidebarService::class.java).setAction(ACTION_END_SESSION),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
       )
 
-    val notification: Notification =
-      NotificationCompat.Builder(this, CHANNEL_ID)
-        .setSmallIcon(R.mipmap.ic_launcher)
-        .setContentTitle("DRX GAME TURBO PRO")
-        .setContentText("Floating Gaming HUD is active.")
-        .setOngoing(true)
-        .setContentIntent(openIntent)
-        .addAction(0, "Open DRX", openIntent)
-        .addAction(0, "Stop Floating HUD", stopIntent)
-        .build()
+    val title =
+      if (!session.gameName.isNullOrBlank()) {
+        "DRX GAME TURBO PRO • ${session.gameName}"
+      } else {
+        "DRX GAME TURBO PRO"
+      }
+    val text =
+      when {
+        session.hasLiveSession -> session.formatStatusBanner(isIndo = isIndo)
+        isManualAlwaysOnMode ->
+          if (isIndo) "Mode Manual HUD Aktif" else "Manual Floating HUD Active"
+        !tweaksManager.hasUsageStatsPermission() ->
+          if (isIndo) "Siaga • Aktifkan Usage Access untuk deteksi game otomatis"
+          else "Standby • Enable Usage Access for automatic game detection"
+        else ->
+          if (isIndo) "Siaga Game Otomatis • HUD tampil saat game berjalan"
+          else "Smart Auto-Game Ready • HUD shows during gameplay"
+      }
 
+    return NotificationCompat.Builder(this, CHANNEL_ID)
+      .setSmallIcon(R.mipmap.ic_launcher)
+      .setContentTitle(title)
+      .setContentText(text)
+      .setOnlyAlertOnce(true)
+      .setOngoing(true)
+      .setContentIntent(openIntent)
+      .addAction(0, if (isIndo) "Tampilkan HUD" else "Show HUD", showHudIntent)
+      .addAction(0, if (isIndo) "Akhiri Sesi" else "End Session", endSessionIntent)
+      .build()
+  }
+
+  private fun startForegroundWithNotification(session: SmartFloatingSessionSnapshot) {
+    val notification = buildSessionNotification(session)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
       ServiceCompat.startForeground(this, NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     } else {
@@ -1451,36 +1676,49 @@ class FloatingSidebarService : Service() {
     }
   }
 
-  private fun overlayWindowType(): Int =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-    } else {
-      @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
-    }
+  private fun updateSessionNotification(session: SmartFloatingSessionSnapshot) {
+    if (explicitStopRequested || !isRunning) return
+    val isIndo = currentPrefs.language.code == "id"
+    val nextTitle = session.gameName ?: "DRX GAME TURBO PRO"
+    val nextText =
+      if (session.hasLiveSession) session.formatStatusBanner(isIndo = isIndo)
+      else "standby:${isManualAlwaysOnMode}"
+    if (nextTitle == lastNotifRenderedTitle && nextText == lastNotifRenderedText) return
+    lastNotifRenderedTitle = nextTitle
+    lastNotifRenderedText = nextText
+    val nm = getSystemService(NotificationManager::class.java) ?: return
+    runCatching { nm.notify(NOTIF_ID, buildSessionNotification(session)) }
+  }
 
-  private fun safeAddView(view: View, params: WindowManager.LayoutParams): Boolean =
-    try {
-      if (!Settings.canDrawOverlays(this)) false
-      else {
-        windowManager.addView(view, params)
-        true
+  private fun registerScreenReceiver() {
+    val filter =
+      IntentFilter().apply {
+        addAction(Intent.ACTION_SCREEN_OFF)
+        addAction(Intent.ACTION_SCREEN_ON)
+        addAction(Intent.ACTION_USER_PRESENT)
       }
-    } catch (_: Throwable) {
-      false
-    }
-
-  private fun safeUpdateViewLayout(view: View, params: WindowManager.LayoutParams) {
-    try {
-      if (view.isAttachedToWindow) windowManager.updateViewLayout(view, params)
-    } catch (_: Throwable) {
+    runCatching {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        registerReceiver(screenStateReceiver, filter, RECEIVER_NOT_EXPORTED)
+      } else {
+        @Suppress("UnspecifiedRegisterReceiverFlag")
+        registerReceiver(screenStateReceiver, filter)
+      }
     }
   }
 
-  private fun safeRemoveView(view: View) {
-    try {
-      if (view.isAttachedToWindow) windowManager.removeView(view)
-    } catch (_: Throwable) {
-    }
+  private fun isScreenInteractive(): Boolean =
+    runCatching {
+      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+      pm?.isInteractive != false
+    }.getOrDefault(true)
+
+  private fun resolveGameDisplayName(pkg: String): String {
+    cachedGames.firstOrNull { it.packageName == pkg }?.appName?.takeIf { it.isNotBlank() }?.let { return it }
+    return runCatching {
+      val ai = packageManager.getApplicationInfo(pkg, 0)
+      packageManager.getApplicationLabel(ai).toString()
+    }.getOrElse { pkg.substringAfterLast('.') }
   }
 
   private fun safeStartActivity(intent: Intent): Boolean =
@@ -1496,22 +1734,30 @@ class FloatingSidebarService : Service() {
 
   override fun onDestroy() {
     isRunning = false
+    runCatching { unregisterReceiver(screenStateReceiver) }
     handler.removeCallbacks(ticker)
     handler.removeCallbacks(autoHideRunnable)
     restoreHandleRunnable?.let { handler.removeCallbacks(it) }
     screenshotRestoreJob?.cancel()
-    panelBindings?.fpsGauge?.stopPulse()
+    foregroundPollInFlight?.cancel()
     voiceEngine.stopAll()
     telemetryMonitor.stopFpsMonitoring()
     miniWindowManager.dismissAll()
-    panelBackdrop?.let { safeRemoveView(it) }
-    panelBackdrop = null
-    panelBindings = null
-    removeEdgeHandle()
+    hudController.destroyOverlay("service_on_destroy")
     if (explicitStopRequested) {
-      FloatingOverlayStatusTracker.updateStatus(FloatingOverlayStatus.STOPPED, "Service destroyed")
+      FloatingOverlayStatusTracker.updateStatus(
+        FloatingOverlayStatus.STOPPED,
+        "Service destroyed cleanly",
+        category = FloatingDiagnosticCategory.SERVICE,
+        sessionState = SmartFloatingSessionManager.current().state.name,
+        overlayState = hudController.overlayState.name,
+      )
     } else {
-      FloatingOverlayStatusTracker.logEvent("Service destroyed by OS")
+      FloatingOverlayStatusTracker.logDiagnostic(
+        category = FloatingDiagnosticCategory.SERVICE,
+        summary = "Service destroyed by Android OS",
+        sessionState = SmartFloatingSessionManager.current().state.name,
+      )
     }
     serviceScope.cancel()
     super.onDestroy()

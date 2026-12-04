@@ -259,18 +259,11 @@ class MainActivity : ComponentActivity() {
     super.onStop()
     if (!isChangingConfigurations) {
       mainViewModelRef?.onHostAppBackgrounded()
-      if (mainViewModelRef?.shouldTrackFloatingReturnToApp() == true) {
-        wasOutsideAppWithFloating = true
-      }
     }
   }
 
   override fun onResume() {
     super.onResume()
-    if (wasOutsideAppWithFloating) {
-      wasOutsideAppWithFloating = false
-      mainViewModelRef?.autoHideFloatingOnReturnToApp()
-    }
     mainViewModelRef?.onHostAppResumed()
     mainViewModelRef?.refreshSystemStates()
     mainViewModelRef?.syncAnnouncementSchedule(false)

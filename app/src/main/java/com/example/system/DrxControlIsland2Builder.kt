@@ -69,8 +69,10 @@ data class ControlIsland2Callbacks(
   val onToggleEdgeSide: (Int) -> Unit = {},
   val onToggleAutoHide: (Boolean) -> Unit = {},
   val onStopHudService: () -> Unit = {},
+  val onEndGameSession: () -> Unit = {},
   val onOpenOverlayPermissionSettings: () -> Unit = {},
   val onOpenBatteryOptimizationSettings: () -> Unit = {},
+  val onOpenUsageAccessSettings: () -> Unit = {},
 )
 
 class ControlIsland2Bindings(
@@ -80,6 +82,7 @@ class ControlIsland2Bindings(
   val clockView: TextView,
   val statusDot: View,
   val statusPill: TextView,
+  val sessionSubtitleView: TextView,
   val toolsTabBtn: TextView,
   val gamesTabBtn: TextView,
   val railButtons: Map<Island2Tab, RailButtonRefs>,
@@ -98,6 +101,7 @@ class ControlIsland2Bindings(
   val batBar: MetricBarRefs,
   val tempBar: MetricBarRefs,
   val netBar: MetricBarRefs,
+  val saverBtn: TextView,
   val balancedBtn: TextView,
   val performanceBtn: TextView,
   val recTileBtn: TextView,
@@ -118,6 +122,7 @@ class ControlIsland2Bindings(
   val autoHideToggleBtn: TextView,
 ) {
   data class MetricBarRefs(
+    val row: LinearLayout,
     val valueText: TextView,
     val progressBar: ProgressBar,
     val statusBadge: TextView,
@@ -267,15 +272,23 @@ object DrxControlIsland2Builder {
     dockScroll.addView(dockItemsCol)
     dockShell.addView(dockScroll)
 
-    // 2. Main Control Center Panel
+    // 2. Main Control Center Panel (iOS-inspired Cyan-Blue Translucent Glass)
     val mainCard =
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         background =
-          GradientDrawable().apply {
-            setColor(panelBgHex.toColorInt())
-            setStroke(panelStrokeWidth, panelBorderHex.toColorInt())
-            cornerRadius = dp(context, if (prefs.floatingPanelStyle == FloatingPanelStyle.MINIMAL_HUD) 18 else 24).toFloat()
+          GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+              (if (prefs.floatingPanelStyle == FloatingPanelStyle.MINIMAL_HUD) "#DF0B1220" else "#F2081020").toColorInt(),
+              (if (prefs.floatingPanelStyle == FloatingPanelStyle.CYBER_GRID) "#F5061529" else "#EE0B172B").toColorInt(),
+            ),
+          ).apply {
+            setStroke(
+              panelStrokeWidth.coerceAtLeast(1),
+              (if (prefs.floatingPanelStyle == FloatingPanelStyle.MINIMAL_HUD) "#4438BDF8" else "#6622D3EE").toColorInt(),
+            )
+            cornerRadius = dp(context, if (prefs.floatingPanelStyle == FloatingPanelStyle.MINIMAL_HUD) 18 else 26).toFloat()
           }
         alpha = prefs.floatingAlpha.coerceIn(0.55f, 1.0f)
         setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
@@ -344,9 +357,11 @@ object DrxControlIsland2Builder {
       }
     val subtitleTxt =
       TextView(context).apply {
-        text = "PERFORMANCE CONTROL CENTER"
+        text =
+          SmartFloatingSessionManager.current().gameName?.takeIf { it.isNotBlank() }
+            ?: "PERFORMANCE CONTROL CENTER"
         setTextColor(COLOR_CYAN.toColorInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         typeface = DrxOverlayFonts.interBold(context)
@@ -355,7 +370,7 @@ object DrxControlIsland2Builder {
       LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(context, 1), 0, 0)
+        setPadding(0, dp(context, 2), 0, 0)
       }
     val clockView =
       TextView(context).apply {
@@ -384,9 +399,10 @@ object DrxControlIsland2Builder {
       }
     val statusPill =
       TextView(context).apply {
-        text = "MONITORING"
+        text = "GAME ACTIVE — 00:00"
         setTextColor(COLOR_CYAN.toColorInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+        fontFeatureSettings = "tnum"
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         typeface = DrxOverlayFonts.interSemiBold(context)
@@ -514,8 +530,10 @@ object DrxControlIsland2Builder {
         orientation = if (isLandscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
       }
+    val visibleStats = prefs.floatingVisibleStats
     val fpsGauge =
       DrxCircularFpsGaugeView(context).apply {
+        visibility = if ("FPS" in visibleStats) View.VISIBLE else View.GONE
         layoutParams =
           LinearLayout.LayoutParams(dp(context, 86), dp(context, 86)).apply {
             if (isLandscape) marginEnd = dp(context, 10) else bottomMargin = dp(context, 6)
@@ -529,12 +547,22 @@ object DrxControlIsland2Builder {
           if (isLandscape) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
           else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
       }
-    val cpuBar = appendMetricBar(context, barsCol, "CPU", COLOR_CYAN)
+    val cpuBar = appendMetricBar(context, barsCol, "CPU", COLOR_CYAN).also {
+      it.row.visibility = if ("CPU" in visibleStats) View.VISIBLE else View.GONE
+    }
     val gpuBar = appendMetricBar(context, barsCol, "GPU", TEXT_MUTED)
-    val ramBar = appendMetricBar(context, barsCol, "RAM", COLOR_BLUE)
-    val batBar = appendMetricBar(context, barsCol, "BAT", COLOR_GREEN)
-    val tempBar = appendMetricBar(context, barsCol, "TMP", COLOR_AMBER)
-    val netBar = appendMetricBar(context, barsCol, "NET", COLOR_CYAN)
+    val ramBar = appendMetricBar(context, barsCol, "RAM", COLOR_BLUE).also {
+      it.row.visibility = if ("RAM" in visibleStats) View.VISIBLE else View.GONE
+    }
+    val batBar = appendMetricBar(context, barsCol, "BAT", COLOR_GREEN).also {
+      it.row.visibility = if ("BATTERY" in visibleStats) View.VISIBLE else View.GONE
+    }
+    val tempBar = appendMetricBar(context, barsCol, "TMP", COLOR_AMBER).also {
+      it.row.visibility = if ("TEMP" in visibleStats) View.VISIBLE else View.GONE
+    }
+    val netBar = appendMetricBar(context, barsCol, "NET", COLOR_CYAN).also {
+      it.row.visibility = if ("NETWORK" in visibleStats) View.VISIBLE else View.GONE
+    }
     telemetrySplit.addView(fpsGauge)
     telemetrySplit.addView(barsCol)
     telemetryCard.addView(telemetrySplit)
@@ -542,11 +570,19 @@ object DrxControlIsland2Builder {
 
     val modeCard = createCardBox(context)
     val modeRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    val saverBtn =
+      createModePill(
+        context = context,
+        label = if (isIndo) "Hemat" else "Saver",
+        selected = prefs.activeProfile == GamingProfile.BATTERY_SAVER,
+      ) {
+        callbacks.onSelectProfile(GamingProfile.BATTERY_SAVER)
+      }
     val balancedBtn =
       createModePill(
         context = context,
         label = "Balanced",
-        selected = prefs.activeProfile == GamingProfile.BALANCED || prefs.activeProfile == GamingProfile.BATTERY_SAVER,
+        selected = prefs.activeProfile == GamingProfile.BALANCED,
       ) {
         callbacks.onSelectProfile(GamingProfile.BALANCED)
       }
@@ -559,6 +595,7 @@ object DrxControlIsland2Builder {
         callbacks.onSelectProfile(GamingProfile.PERFORMANCE)
       }
     (performanceBtn.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+    modeRow.addView(saverBtn)
     modeRow.addView(balancedBtn)
     modeRow.addView(performanceBtn)
     modeCard.addView(modeRow)
@@ -570,9 +607,17 @@ object DrxControlIsland2Builder {
     quickBoostRow.addView(
       createCompactActionBtn(
         context,
-        if (isIndo) "Boost RAM Sekarang" else "Boost RAM Now",
+        if (isIndo) "Boost RAM" else "Boost RAM",
         COLOR_BLUE,
         callbacks.onBoostMemory,
+      )
+    )
+    quickBoostRow.addView(
+      createCompactActionBtn(
+        context,
+        if (isIndo) "Akhiri Sesi" else "End Session",
+        "#4A1826",
+        callbacks.onEndGameSession,
       ).apply {
         (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
       }
@@ -905,6 +950,11 @@ object DrxControlIsland2Builder {
     }
 
     addSettingsBtn(
+      if (isIndo) "Izin Akses Penggunaan (Usage Access)" else "Usage Access Permission Settings",
+      BG_SECONDARY,
+      callbacks.onOpenUsageAccessSettings,
+    )
+    addSettingsBtn(
       if (isIndo) "Setelan Izin Overlay" else "Overlay Permission Settings",
       BG_SECONDARY,
       callbacks.onOpenOverlayPermissionSettings,
@@ -915,14 +965,14 @@ object DrxControlIsland2Builder {
       callbacks.onOpenBatteryOptimizationSettings,
     )
     addSettingsBtn(
-      if (isIndo) "Buka Pengaturan Sidebar DRX" else "Open DRX Sidebar Settings",
+      if (isIndo) "Buka Pengaturan & Diagnostik HUD" else "Open HUD Settings & Diagnostics",
       COLOR_BLUE,
       callbacks.onOpenSettings,
     )
     addSettingsBtn(
-      if (isIndo) "Hentikan & Tutup Floating HUD" else "Stop & Hide Floating HUD",
+      if (isIndo) "Akhiri Sesi Bermain" else "End Game Session",
       "#4A1826",
-      callbacks.onStopHudService,
+      callbacks.onEndGameSession,
     )
     settingsCol.addView(settingsCard)
     settingsPage.addView(settingsCol)
@@ -954,6 +1004,7 @@ object DrxControlIsland2Builder {
       clockView = clockView,
       statusDot = statusDot,
       statusPill = statusPill,
+      sessionSubtitleView = subtitleTxt,
       toolsTabBtn = toolsBtnRef,
       gamesTabBtn = gamesBtnRef,
       railButtons = railButtons,
@@ -972,6 +1023,7 @@ object DrxControlIsland2Builder {
       batBar = batBar,
       tempBar = tempBar,
       netBar = netBar,
+      saverBtn = saverBtn,
       balancedBtn = balancedBtn,
       performanceBtn = performanceBtn,
       recTileBtn = recTile.second,
@@ -1028,15 +1080,23 @@ object DrxControlIsland2Builder {
     isRecording: Boolean,
     recElapsedSeconds: Int,
     isIndo: Boolean,
+    sessionSnapshot: SmartFloatingSessionSnapshot = SmartFloatingSessionManager.current(),
   ) {
     val monActive = prefs.deviceMonitoringActive
     bindings.clockView.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
+    if (!sessionSnapshot.gameName.isNullOrBlank()) {
+      bindings.sessionSubtitleView.text = sessionSnapshot.gameName
+    } else {
+      bindings.sessionSubtitleView.text = "PERFORMANCE CONTROL CENTER"
+    }
+
     val statusColorHex =
       when {
         isRecording -> COLOR_RED
+        sessionSnapshot.state == SmartFloatingSessionState.TEMPORARILY_BACKGROUND -> COLOR_AMBER
         !monActive -> COLOR_AMBER
-        prefs.gamingModeActive -> COLOR_GREEN
+        sessionSnapshot.state == SmartFloatingSessionState.GAME_ACTIVE || prefs.gamingModeActive -> COLOR_GREEN
         else -> COLOR_CYAN
       }
     (bindings.statusDot.background as? GradientDrawable)?.setColor(statusColorHex.toColorInt())
@@ -1044,19 +1104,20 @@ object DrxControlIsland2Builder {
       text =
         when {
           isRecording -> "REC ${ScreenRecorderService.formatDuration(recElapsedSeconds)}"
+          sessionSnapshot.hasLiveSession -> sessionSnapshot.formatStatusBanner(isIndo = isIndo)
           !monActive -> "PAUSED"
-          prefs.gamingModeActive -> "ACTIVE"
           else -> "MONITORING"
         }
       setTextColor(statusColorHex.toColorInt())
     }
 
     val refreshMax = telemetry.displayInfo.refreshRateHz.sanitizeFinite(60f).coerceAtLeast(60f)
+    val gaugeAnimOn = prefs.animationsEnabled && prefs.animationIntensity != AnimationIntensity.OFF
     bindings.fpsGauge.updateTelemetry(
       fpsValue = if (monActive) telemetry.uiFps else null,
       targetMaxFps = refreshMax,
       monitoringActive = monActive,
-      animationsEnabled = prefs.animationsEnabled,
+      animationsEnabled = gaugeAnimOn,
     )
 
     val cpuPct = telemetry.cpuInfo.usagePercent
@@ -1608,7 +1669,7 @@ object DrxControlIsland2Builder {
     row.addView(valueText)
     row.addView(statusBadge)
     parent.addView(row)
-    return ControlIsland2Bindings.MetricBarRefs(valueText, bar, statusBadge)
+    return ControlIsland2Bindings.MetricBarRefs(row, valueText, bar, statusBadge)
   }
 
   private fun updateMetricBar(

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.media.AudioManager
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -23,16 +24,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +60,7 @@ import com.example.data.model.SystemTelemetry
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
 import com.example.system.FloatingOverlayStatus
+import com.example.system.SmartFloatingSessionState
 import com.example.system.TimeAndSizeFormatters
 import com.example.system.safeRoundToInt
 import com.example.ui.theme.DrxBoostNowButton
@@ -71,6 +79,8 @@ import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.LocalDrxColors
 import com.example.ui.viewmodel.DrxMainViewModel
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun BoosterScreen(
@@ -318,17 +328,32 @@ fun FloatingSidebarScreen(
   val hasOverlay =
     permissionStates.find { it.key == "overlay" }?.granted
       ?: viewModel.tweaksManager.canDrawOverlays()
+  val hasUsageAccess =
+    permissionStates.find { it.key == "usage_stats" }?.granted
+      ?: viewModel.tweaksManager.hasUsageStatsPermission()
   val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
   val floatingShortcuts by viewModel.floatingShortcuts.collectAsStateWithLifecycle()
   val overlayStatus by viewModel.floatingOverlayStatus.collectAsStateWithLifecycle()
+  val smartSession by viewModel.smartFloatingSession.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
+
+  var nowElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+  LaunchedEffect(smartSession.hasLiveSession, smartSession.state) {
+    nowElapsedMs = SystemClock.elapsedRealtime()
+    while (smartSession.hasLiveSession) {
+      delay(1000L)
+      nowElapsedMs = SystemClock.elapsedRealtime()
+    }
+  }
 
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
     viewModel.refreshBatteryOptimizationState()
     viewModel.refreshSystemStates()
+    nowElapsedMs = SystemClock.elapsedRealtime()
   }
 
   var showPinModal by remember { mutableStateOf(false) }
+  var showDiagnosticsModal by remember { mutableStateOf(false) }
 
   LazyColumn(
     modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("floating_sidebar_list"),
@@ -368,7 +393,7 @@ fun FloatingSidebarScreen(
       }
     }
 
-    // Live Floating HUD Status, Watchdog & Battery Optimization
+    // Smart Floating Session & Usage Access Lifecycle Status
     item {
       val hudStatusColor =
         when (overlayStatus.status) {
@@ -379,9 +404,16 @@ fun FloatingSidebarScreen(
           FloatingOverlayStatus.UNSUPPORTED,
           FloatingOverlayStatus.STOPPED -> drxColors.alertCrimson
         }
+      val sessionBadgeColor =
+        when (smartSession.state) {
+          SmartFloatingSessionState.GAME_ACTIVE -> drxColors.optimalGreen
+          SmartFloatingSessionState.TEMPORARILY_BACKGROUND -> drxColors.warningAmber
+          SmartFloatingSessionState.SESSION_ENDED -> drxColors.silver
+          SmartFloatingSessionState.INACTIVE -> drxColors.silver
+        }
       DrxGlassCard(
         accentColor = hudStatusColor,
-        highlighted = overlayStatus.status == FloatingOverlayStatus.RUNNING,
+        highlighted = overlayStatus.status == FloatingOverlayStatus.RUNNING || smartSession.hasLiveSession,
         modifier = Modifier.testTag("live_floating_hud_status_card"),
       ) {
         Row(
@@ -399,8 +431,54 @@ fun FloatingSidebarScreen(
             modifier = Modifier.testTag("floating_hud_status_pill"),
           )
         }
-        if (overlayStatus.recoveryCount > 0) {
-          Spacer(Modifier.height(6.dp))
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text =
+                if (isIndo) "Status Smart Floating Session"
+                else "Smart Floating Session",
+              style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+              text =
+                if (!smartSession.gameName.isNullOrBlank()) {
+                  "${smartSession.gameName} (${smartSession.gamePackage.orEmpty()})"
+                } else {
+                  if (isIndo) "Belum ada sesi game aktif"
+                  else "No active game session"
+                },
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Spacer(Modifier.width(8.dp))
+          DrxStatusPill(
+            text = smartSession.formatStatusBanner(nowElapsedMs, isIndo = isIndo),
+            color = sessionBadgeColor,
+            modifier = Modifier.testTag("smart_session_status_pill"),
+          )
+        }
+
+        if (smartSession.hasLiveSession) {
+          Spacer(Modifier.height(10.dp))
+          DrxSecondaryButton(
+            label = if (isIndo) "Akhiri Sesi Floating Game" else "End Game Session",
+            icon = Icons.Default.Stop,
+            onClick = { viewModel.endFloatingGameSession() },
+            modifier = Modifier.fillMaxWidth().testTag("end_floating_session_button"),
+          )
+        }
+
+        if (overlayStatus.recoveryCount > 0 || overlayStatus.windowErrorCount > 0) {
+          Spacer(Modifier.height(8.dp))
           val recTime =
             if (overlayStatus.lastRecoveryAtMs > 0L) {
               TimeAndSizeFormatters.formatDateTimeWithZone(overlayStatus.lastRecoveryAtMs, isIndo)
@@ -409,12 +487,58 @@ fun FloatingSidebarScreen(
             }
           Text(
             text =
-              if (isIndo) "Pemulihan otomatis: ${overlayStatus.recoveryCount}x ($recTime)"
-              else "Watchdog recoveries: ${overlayStatus.recoveryCount}x ($recTime)",
+              if (isIndo) {
+                "Pemulihan: ${overlayStatus.recoveryCount}x ($recTime) • Error WindowManager: ${overlayStatus.windowErrorCount}x"
+              } else {
+                "Recoveries: ${overlayStatus.recoveryCount}x ($recTime) • WindowManager errors: ${overlayStatus.windowErrorCount}x"
+              },
             style = DrxTypographyTokens.caption,
             color = drxColors.neonCyan,
           )
         }
+
+        Spacer(Modifier.height(10.dp))
+        DrxHairlineDivider()
+        Spacer(Modifier.height(10.dp))
+
+        // Usage Access status & explanation
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (isIndo) "Izin Usage Access (Deteksi Game)" else "Usage Access (Game Detection)",
+              style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+              text =
+                if (hasUsageAccess) {
+                  if (isIndo) "Aktif: HUD otomatis muncul di game & bersembunyi di Home/WhatsApp/Browser."
+                  else "Active: HUD auto-shows in games and hides on Home, WhatsApp, or Browser."
+                } else {
+                  if (isIndo) "Aktifkan Usage Access agar DRX akurat mendeteksi perpindahan game & launcher tanpa AccessibilityService."
+                  else "Enable Usage Access so DRX detects foreground games vs Home/apps without AccessibilityService."
+                },
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Spacer(Modifier.width(8.dp))
+          DrxStatusPill(
+            text = if (hasUsageAccess) strings.permissionGranted else strings.grantPermission,
+            color = if (hasUsageAccess) drxColors.optimalGreen else drxColors.warningAmber,
+            modifier = Modifier.testTag("usage_access_status_pill"),
+          )
+        }
+        Spacer(Modifier.height(8.dp))
+        DrxSecondaryButton(
+          label = if (isIndo) "Buka Pengaturan Usage Access" else "Open Usage Access Settings",
+          icon = Icons.Default.Security,
+          onClick = { viewModel.openUsageAccessSettings() },
+          modifier = Modifier.fillMaxWidth().testTag("open_usage_access_button"),
+        )
 
         Spacer(Modifier.height(10.dp))
         DrxHairlineDivider()
@@ -467,28 +591,24 @@ fun FloatingSidebarScreen(
             modifier = Modifier.weight(1f).testTag("restart_floating_hud_btn"),
           )
         }
-
-        if (overlayStatus.recentLogs.isNotEmpty()) {
-          Spacer(Modifier.height(10.dp))
-          DrxHairlineDivider()
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text = if (isIndo) "Log Diagnostik Overlay Terbaru" else "Recent Overlay Diagnostics",
-            style = MaterialTheme.typography.labelMedium,
-            color = drxColors.neonCyan,
-          )
-          Spacer(Modifier.height(4.dp))
-          overlayStatus.recentLogs.takeLast(5).forEach { logLine ->
-            Text(
-              text = logLine,
-              style = DrxTypographyTokens.caption,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
       }
+    }
+
+    // 90s Auto-Stop Rule & Smart Session Notice
+    item {
+      DrxNotificationBanner(
+        title =
+          if (isIndo) "Aturan Smart Session 90 Detik & Anti-Mengganggu"
+          else "90-Second Smart Session & Auto-Hide Rule",
+        body =
+          if (isIndo) {
+            "Saat berpindah ke Home, WhatsApp, atau aplikasi lain, HUD langsung disembunyikan & menghitung mundur 90 detik. Kembali ke game dalam 90 detik memulihkan HUD otomatis; lewat 90 detik sesi berakhir & layanan berhenti. Panel notifikasi, keyboard, atau layar mati tidak mengakhiri sesi."
+          } else {
+            "Switching to Home, WhatsApp, or another app hides the HUD immediately and starts a 90s countdown. Returning to your game within 90s restores the HUD automatically; after 90s the session ends and stops the service. Notification shade, keyboard, or screen lock never terminate active gameplay."
+          },
+        accentColor = drxColors.neonCyan,
+        icon = Icons.Default.Info,
+      )
     }
 
     // Back Gesture Guidance Banner
@@ -496,7 +616,7 @@ fun FloatingSidebarScreen(
       DrxNotificationBanner(
         title = "Edge Swipe & Android Back Gesture",
         body = strings.edgeGestureConflictNote,
-        accentColor = drxColors.neonCyan,
+        accentColor = drxColors.electricBlue,
         icon = Icons.Default.Info,
       )
     }
@@ -512,7 +632,8 @@ fun FloatingSidebarScreen(
           Column(modifier = Modifier.weight(1f)) {
             Text(strings.enableSidebar, style = MaterialTheme.typography.titleMedium)
             Text(
-              "Swipe handle or tap to open 5-tab overlay",
+              if (isIndo) "Geser atau ketuk handle tipis di tepi layar untuk Control Island"
+              else "Swipe handle or tap to open translucent Control Island",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -604,7 +725,7 @@ fun FloatingSidebarScreen(
 
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
           Text(strings.swipeSensitivityLabel, style = MaterialTheme.typography.titleSmall)
-          Text(String.format(java.util.Locale.US, "%.1fx", prefs.floatingSwipeSensitivity), style = DrxTypographyTokens.numericReadout, color = drxColors.neonCyan)
+          Text(String.format(Locale.US, "%.1fx", prefs.floatingSwipeSensitivity), style = DrxTypographyTokens.numericReadout, color = drxColors.neonCyan)
         }
         DrxCustomSlider(
           value = prefs.floatingSwipeSensitivity,
@@ -620,11 +741,10 @@ fun FloatingSidebarScreen(
           },
           valueRange = 0.6f..1.5f,
         )
-
       }
     }
 
-    // Overlay Behavior & Auto-Hide
+    // Gestures, Animation Speed & Overlay Behavior
     item {
       DrxGlassCard {
         SettingToggleRow(
@@ -658,6 +778,26 @@ fun FloatingSidebarScreen(
         )
         DrxHairlineDivider()
         SettingToggleRow(
+          label = if (isIndo) "Geser Posisi Handle (Long-Press Drag)" else "Draggable Floating Handle",
+          description =
+            if (isIndo) "Tahan handle untuk memindahkan posisi vertikal dan tepi layar"
+            else "Long-press handle to reposition along the left or right screen edge",
+          checked = prefs.floatingGestureDragEnabled,
+          onCheckedChange = { viewModel.setFloatingGestureAndAnimConfig(dragEnabled = it) },
+          switchModifier = Modifier.testTag("floating_gesture_drag_switch"),
+        )
+        DrxHairlineDivider()
+        SettingToggleRow(
+          label = if (isIndo) "Geser ke Dalam untuk Membuka Panel" else "Swipe Handle Inward to Expand",
+          description =
+            if (isIndo) "Nonaktifkan jika ingin hanya membuka panel melalui ketukan"
+            else "Disable to open Control Island exclusively via single tap",
+          checked = prefs.floatingGestureSwipeExpandEnabled,
+          onCheckedChange = { viewModel.setFloatingGestureAndAnimConfig(swipeExpandEnabled = it) },
+          switchModifier = Modifier.testTag("floating_gesture_swipe_switch"),
+        )
+        DrxHairlineDivider()
+        SettingToggleRow(
           label =
             if (isIndo) "Auto Game Control (Tampil di Game Saja)"
             else "Auto Game Control (Show in Games Only)",
@@ -676,12 +816,95 @@ fun FloatingSidebarScreen(
           onCheckedChange = { viewModel.setFloatingAutoCloseOnExit(it) },
           switchModifier = Modifier.testTag("floating_auto_close_switch"),
         )
+        DrxHairlineDivider()
+        SettingToggleRow(
+          label = if (isIndo) "Kurangi Gerakan Animasi HUD" else "Reduce HUD Motion",
+          description =
+            if (isIndo) "Menampilkan dan menutup Control Island secara instan"
+            else "Show and collapse Control Island immediately without spring motion",
+          checked = !prefs.animationsEnabled,
+          onCheckedChange = { reduce -> viewModel.setAnimationsEnabled(!reduce) },
+          switchModifier = Modifier.testTag("floating_reduce_motion_switch"),
+        )
+
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+          Text(
+            text = if (isIndo) "Kecepatan Animasi HUD" else "HUD Animation Speed",
+            style = MaterialTheme.typography.titleSmall,
+          )
+          Text(
+            text = String.format(Locale.US, "%.1fx", prefs.floatingAnimationSpeed),
+            style = DrxTypographyTokens.numericReadout,
+            color = drxColors.neonCyan,
+          )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf(0.7f to "0.7x", 1.0f to "1.0x", 1.3f to "1.3x").forEach { (speed, label) ->
+            DrxFilterPill(
+              label = label,
+              selected = kotlin.math.abs(prefs.floatingAnimationSpeed - speed) < 0.08f,
+              onClick = { viewModel.setFloatingGestureAndAnimConfig(animationSpeed = speed) },
+              modifier = Modifier.weight(1f),
+            )
+          }
+        }
       }
     }
 
-    // Panel Appearance & Size
+    // Visible Telemetry Stats Selection & Appearance
     item {
+      val statChoices = listOf(
+        "FPS" to "FPS",
+        "CPU" to "CPU",
+        "RAM" to "RAM",
+        "BATTERY" to if (isIndo) "Baterai" else "Battery",
+        "TEMP" to if (isIndo) "Suhu" else "Temp",
+        "NETWORK" to if (isIndo) "Jaringan" else "Network",
+      )
       DrxGlassCard {
+        Text(
+          text = if (isIndo) "Statistik Terlihat di Floating HUD" else "Visible Floating HUD Stats",
+          style = MaterialTheme.typography.titleMedium,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+          text =
+            if (isIndo) "Pilih metrik real-time yang ditampilkan di Control Island (minimal 1 aktif)"
+            else "Select which real-time telemetry metrics appear in Control Island (keep at least 1)",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        statChoices.chunked(3).forEachIndexed { rowIdx, chunk ->
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            chunk.forEach { (statKey, statLabel) ->
+              val selected = prefs.floatingVisibleStats.contains(statKey)
+              DrxFilterPill(
+                label = statLabel,
+                selected = selected,
+                onClick = {
+                  val next = prefs.floatingVisibleStats.toMutableSet()
+                  if (selected) {
+                    if (next.size > 1) {
+                      next.remove(statKey)
+                    }
+                  } else {
+                    next.add(statKey)
+                  }
+                  viewModel.setFloatingVisibleStats(next)
+                },
+                modifier = Modifier.weight(1f).testTag("stat_chip_$statKey"),
+              )
+            }
+          }
+          if (rowIdx == 0) Spacer(Modifier.height(8.dp))
+        }
+
+        Spacer(Modifier.height(14.dp))
+        DrxHairlineDivider()
+        Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
           Text(strings.panelTransparency, style = MaterialTheme.typography.titleSmall)
           Text(
@@ -787,6 +1010,75 @@ fun FloatingSidebarScreen(
       }
     }
 
+    // DRX Floating Diagnostics Card
+    item {
+      DrxGlassCard(accentColor = drxColors.neonCyan) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (isIndo) "DRX Floating Diagnostics" else "DRX Floating Diagnostics",
+              style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+              text =
+                if (isIndo) {
+                  "Overlay: ${if (hasOverlay) "OK" else "Belum"} • Usage: ${if (hasUsageAccess) "OK" else "Belum"} • Error WM: ${overlayStatus.windowErrorCount} • Recovery: ${overlayStatus.recoveryCount}"
+                } else {
+                  "Overlay: ${if (hasOverlay) "OK" else "Missing"} • Usage: ${if (hasUsageAccess) "OK" else "Missing"} • WM Errors: ${overlayStatus.windowErrorCount} • Recoveries: ${overlayStatus.recoveryCount}"
+                },
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          DrxStatusPill(
+            text = "${overlayStatus.diagnosticEntries.size} logs",
+            color = drxColors.neonCyan,
+          )
+        }
+        Spacer(Modifier.height(10.dp))
+        if (overlayStatus.diagnosticEntries.isEmpty()) {
+          Text(
+            text =
+              if (isIndo) "Belum ada log siklus sesi atau WindowManager."
+              else "No session lifecycle or WindowManager diagnostic events yet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        } else {
+          overlayStatus.diagnosticEntries.takeLast(5).reversed().forEach { entry ->
+            Text(
+              text = entry.formatLine(),
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+          }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          DrxPrimaryButton(
+            label = if (isIndo) "Lihat Semua Log" else "Open Diagnostics",
+            icon = Icons.Default.BugReport,
+            accentColor = drxColors.neonCyan,
+            onClick = { showDiagnosticsModal = true },
+            modifier = Modifier.weight(1f).testTag("open_floating_diagnostics_btn"),
+          )
+          DrxSecondaryButton(
+            label = if (isIndo) "Bersihkan" else "Clear Logs",
+            icon = Icons.Default.DeleteOutline,
+            onClick = { viewModel.clearFloatingDiagnostics() },
+            modifier = Modifier.weight(1f).testTag("clear_floating_diagnostics_btn"),
+          )
+        }
+      }
+    }
+
     // Pinned Floating Apps
     item {
       DrxGlassCard {
@@ -811,6 +1103,78 @@ fun FloatingSidebarScreen(
           text = floatingShortcuts.joinToString(" • ") { it.defaultLabel },
           style = MaterialTheme.typography.bodySmall,
           color = drxColors.silver,
+        )
+      }
+    }
+  }
+
+  if (showDiagnosticsModal) {
+    DrxCustomModal(
+      title = "DRX Floating Diagnostics",
+      onDismiss = { showDiagnosticsModal = false },
+    ) {
+      Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+          text =
+            if (isIndo) {
+              "Ringkasan: ${overlayStatus.status.name} | Sesi: ${smartSession.state.name} | Error WM: ${overlayStatus.windowErrorCount}"
+            } else {
+              "Summary: ${overlayStatus.status.name} | Session: ${smartSession.state.name} | WM Errors: ${overlayStatus.windowErrorCount}"
+            },
+          style = DrxTypographyTokens.caption,
+          color = drxColors.neonCyan,
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(
+          modifier = Modifier.height(340.dp).fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          val entries = overlayStatus.diagnosticEntries.reversed()
+          if (entries.isEmpty()) {
+            item {
+              Text(
+                text = if (isIndo) "Tidak ada log tersimpan." else "No diagnostic entries recorded.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          } else {
+            items(entries) { entry ->
+              DrxGlassCard(contentPadding = PaddingValues(10.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  DrxStatusPill(
+                    text = entry.category.name,
+                    color = drxColors.electricBlue,
+                  )
+                  val statusMeta = listOfNotNull(entry.sessionState, entry.overlayState).joinToString(" / ")
+                  if (statusMeta.isNotEmpty()) {
+                    Text(
+                      text = statusMeta,
+                      style = DrxTypographyTokens.caption,
+                      color = drxColors.neonCyan,
+                    )
+                  }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                  text = entry.formatLine(),
+                  style = DrxTypographyTokens.caption,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+          }
+        }
+        Spacer(Modifier.height(10.dp))
+        DrxSecondaryButton(
+          label = if (isIndo) "Hapus Log Diagnostik" else "Clear Diagnostic Logs",
+          icon = Icons.Default.DeleteOutline,
+          onClick = { viewModel.clearFloatingDiagnostics() },
+          modifier = Modifier.fillMaxWidth(),
         )
       }
     }

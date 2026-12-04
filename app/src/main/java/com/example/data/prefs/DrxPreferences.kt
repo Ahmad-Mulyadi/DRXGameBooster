@@ -65,6 +65,11 @@ data class DrxUserPrefs(
   val floatingHapticsEnabled: Boolean = true,
   val floatingSwipeSensitivity: Float = 1.0f,
   val floatingPinnedApps: Set<String> = emptySet(),
+  val floatingLastTab: String = "PERFORMANCE",
+  val floatingVisibleStats: Set<String> = setOf("FPS", "CPU", "RAM", "BATTERY", "TEMP", "NETWORK"),
+  val floatingGestureDragEnabled: Boolean = true,
+  val floatingGestureSwipeExpandEnabled: Boolean = true,
+  val floatingAnimationSpeed: Float = 1.0f,
   val miniWindowX: Int = 60,
   val miniWindowY: Int = 180,
   val miniWindowW: Int = 280,
@@ -266,6 +271,11 @@ class DrxPreferences(private val context: Context) {
     val FLOATING_HAPTICS = booleanPreferencesKey("floating_haptics")
     val FLOATING_SWIPE_SENS = floatPreferencesKey("floating_swipe_sens")
     val FLOATING_PINNED_APPS = stringSetPreferencesKey("floating_pinned_apps")
+    val FLOATING_LAST_TAB = stringPreferencesKey("floating_last_tab")
+    val FLOATING_VISIBLE_STATS = stringSetPreferencesKey("floating_visible_stats")
+    val FLOATING_GESTURE_DRAG = booleanPreferencesKey("floating_gesture_drag")
+    val FLOATING_GESTURE_SWIPE = booleanPreferencesKey("floating_gesture_swipe")
+    val FLOATING_ANIM_SPEED = floatPreferencesKey("floating_anim_speed")
     val MINI_WIN_X = intPreferencesKey("mini_win_x")
     val MINI_WIN_Y = intPreferencesKey("mini_win_y")
     val MINI_WIN_W = intPreferencesKey("mini_win_w")
@@ -414,6 +424,13 @@ class DrxPreferences(private val context: Context) {
         floatingHapticsEnabled = p[Keys.FLOATING_HAPTICS] ?: true,
         floatingSwipeSensitivity = p[Keys.FLOATING_SWIPE_SENS] ?: 1.0f,
         floatingPinnedApps = p[Keys.FLOATING_PINNED_APPS] ?: emptySet(),
+        floatingLastTab = p[Keys.FLOATING_LAST_TAB] ?: "PERFORMANCE",
+        floatingVisibleStats =
+          p[Keys.FLOATING_VISIBLE_STATS]?.takeIf { it.isNotEmpty() }
+            ?: setOf("FPS", "CPU", "RAM", "BATTERY", "TEMP", "NETWORK"),
+        floatingGestureDragEnabled = p[Keys.FLOATING_GESTURE_DRAG] ?: true,
+        floatingGestureSwipeExpandEnabled = p[Keys.FLOATING_GESTURE_SWIPE] ?: true,
+        floatingAnimationSpeed = (p[Keys.FLOATING_ANIM_SPEED] ?: 1.0f).coerceIn(0.5f, 1.5f),
         miniWindowX = p[Keys.MINI_WIN_X] ?: 60,
         miniWindowY = p[Keys.MINI_WIN_Y] ?: 180,
         miniWindowW = p[Keys.MINI_WIN_W] ?: 280,
@@ -624,6 +641,27 @@ class DrxPreferences(private val context: Context) {
         current.remove(packageName)
       }
       prefs[Keys.FLOATING_PINNED_APPS] = current
+    }
+  }
+
+  suspend fun setFloatingLastTab(tabName: String) {
+    context.drxDataStore.edit { it[Keys.FLOATING_LAST_TAB] = tabName }
+  }
+
+  suspend fun setFloatingVisibleStats(stats: Set<String>) {
+    if (stats.isEmpty()) return
+    context.drxDataStore.edit { it[Keys.FLOATING_VISIBLE_STATS] = stats }
+  }
+
+  suspend fun setFloatingGestureAndAnimConfig(
+    dragEnabled: Boolean? = null,
+    swipeExpandEnabled: Boolean? = null,
+    animationSpeed: Float? = null,
+  ) {
+    context.drxDataStore.edit { p ->
+      dragEnabled?.let { p[Keys.FLOATING_GESTURE_DRAG] = it }
+      swipeExpandEnabled?.let { p[Keys.FLOATING_GESTURE_SWIPE] = it }
+      animationSpeed?.let { p[Keys.FLOATING_ANIM_SPEED] = it.coerceIn(0.5f, 1.5f) }
     }
   }
 

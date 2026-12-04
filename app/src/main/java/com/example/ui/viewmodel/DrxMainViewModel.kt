@@ -90,6 +90,8 @@ import com.example.system.ScreenRecorderStateHolder
 import com.example.system.SecurityAuditEngine
 import com.example.system.SessionGuardEvaluator
 import com.example.system.SessionIntelligenceEngine
+import com.example.system.SmartFloatingSessionManager
+import com.example.system.SmartFloatingSessionSnapshot
 import com.example.system.SmartStorageInspectorEngine
 import com.example.system.SystemTweaksManager
 import com.example.system.TelemetryMonitor
@@ -226,6 +228,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   val floatingOverlayStatus: StateFlow<FloatingOverlayStatusSnapshot> =
     FloatingOverlayStatusTracker.state
+
+  val smartFloatingSession: StateFlow<SmartFloatingSessionSnapshot> =
+    SmartFloatingSessionManager.state
 
   private val _isDeviceMonitoringActive = MutableStateFlow(true)
   val isDeviceMonitoringActive: StateFlow<Boolean> = _isDeviceMonitoringActive.asStateFlow()
@@ -473,9 +478,10 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch {
       try {
         val p = prefs.prefsFlow.first()
+        // Only auto-start on cold boot when user explicitly selected Manual Always-On mode
         if (
           p.floatingSidebarEnabled &&
-          !p.floatingAutoCloseOnExit &&
+          !p.floatingAutoGameControlEnabled &&
           tweaksManager.canDrawOverlays() &&
           !FloatingSidebarService.isRunning
         ) {
@@ -727,9 +733,11 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                   currentPrefsSnapshot.floatingAutoGameControlEnabled &&
                   tweaksManager.canDrawOverlays()
                 ) {
-                  if (!FloatingSidebarService.isRunning || lastDirectGameHudTriggerPkg != fgPkg) {
+                  val session = SmartFloatingSessionManager.current()
+                  if (!FloatingSidebarService.isRunning || session.gamePackage != fgPkg || lastDirectGameHudTriggerPkg != fgPkg) {
                     lastDirectGameHudTriggerPkg = fgPkg
-                    notifyGameForeground(fgPkg)
+                    val matchedName = games.value.firstOrNull { it.packageName == fgPkg }?.appName
+                    notifyGameForeground(fgPkg, matchedName)
                   }
                 } else if (!isGameInFg) {
                   lastDirectGameHudTriggerPkg = null
@@ -963,7 +971,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       }
       applyGameProfileAutomation(automation, activity)
     } else if (config.autoFloatingSidebar && tweaksManager.canDrawOverlays()) {
-      setFloatingSidebar(true, targetGamePackage = game.packageName)
+      setFloatingSidebar(true, targetGamePackage = game.packageName, targetGameName = game.appName)
     }
 
     val snap = _telemetry.value
@@ -1359,13 +1367,39 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  fun setFloatingSidebar(enable: Boolean, targetGamePackage: String? = null) {
+  fun setFloatingSidebar(
+    enable: Boolean,
+    targetGamePackage: String? = null,
+    targetGameName: String? = null,
+  ) {
     viewModelScope.launch {
       if (enable && !tweaksManager.canDrawOverlays()) {
         prefs.setFloatingEnabled(false)
         return@launch
       }
       prefs.setFloatingEnabled(enable)
+      val p = prefs.prefsFlow.first()
+      // When Auto Game Control is ON and enabling from DRX Settings without an active game,
+      // stay armed in standby instead of spawning an empty notification/overlay over DRX UI.
+      if (enable && targetGamePackage.isNullOrBlank() && p.floatingAutoGameControlEnabled && !FloatingSidebarService.isRunning) {
+        val fgPkg =
+          withContext(Dispatchers.IO) {
+            if (tweaksManager.hasUsageStatsPermission()) {
+              tweaksManager.detectCurrentForegroundPackage(previousForegroundPkg = lastDetectedForegroundPkg)
+            } else {
+              null
+            }
+          }
+        val tracked = games.value.map { it.packageName }.toSet()
+        if (fgPkg.isNullOrBlank() || !tweaksManager.isGamePackage(fgPkg, tracked)) {
+          FloatingOverlayStatusTracker.logDiagnostic(
+            category = com.example.system.FloatingDiagnosticCategory.SESSION,
+            summary = "Smart Auto-Game HUD armed (waiting for game launch)",
+          )
+          return@launch
+        }
+      }
+
       val intent =
         Intent(appContext, FloatingSidebarService::class.java).apply {
           action =
@@ -1373,6 +1407,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
             else FloatingSidebarService.ACTION_STOP
           if (enable && !targetGamePackage.isNullOrBlank()) {
             putExtra(FloatingSidebarService.EXTRA_LAUNCHED_GAME_PKG, targetGamePackage)
+            if (!targetGameName.isNullOrBlank()) {
+              putExtra(FloatingSidebarService.EXTRA_LAUNCHED_GAME_NAME, targetGameName)
+            }
           }
         }
       try {
@@ -1412,14 +1449,77 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
         isRecovery = true,
       )
       FloatingOverlayStatusTracker.refreshBatteryOptimization(appContext)
+      val activeSessionPkg = SmartFloatingSessionManager.current().gamePackage
+      val activeSessionName = SmartFloatingSessionManager.current().gameName
       val stopIntent =
         Intent(appContext, FloatingSidebarService::class.java).apply {
           action = FloatingSidebarService.ACTION_STOP
         }
       runCatching { appContext.stopService(stopIntent) }
       delay(180L)
-      setFloatingSidebar(true)
+      prefs.setFloatingEnabled(true)
+      val startIntent =
+        Intent(appContext, FloatingSidebarService::class.java).apply {
+          action = FloatingSidebarService.ACTION_START
+          if (!activeSessionPkg.isNullOrBlank()) {
+            putExtra(FloatingSidebarService.EXTRA_LAUNCHED_GAME_PKG, activeSessionPkg)
+            if (!activeSessionName.isNullOrBlank()) {
+              putExtra(FloatingSidebarService.EXTRA_LAUNCHED_GAME_NAME, activeSessionName)
+            }
+          }
+        }
+      runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          appContext.startForegroundService(startIntent)
+        } else {
+          appContext.startService(startIntent)
+        }
+      }
     }
+  }
+
+  fun endFloatingGameSession() {
+    if (FloatingSidebarService.isRunning) {
+      val intent =
+        Intent(appContext, FloatingSidebarService::class.java).apply {
+          action = FloatingSidebarService.ACTION_END_SESSION
+        }
+      runCatching { appContext.startService(intent) }
+    } else {
+      SmartFloatingSessionManager.endSession("Ended from DRX UI")
+      SmartFloatingSessionManager.resetToInactive()
+    }
+    stopAndSaveActiveSession()
+  }
+
+  fun clearFloatingDiagnostics() {
+    FloatingOverlayStatusTracker.clearDiagnostics()
+  }
+
+  fun setFloatingVisibleStats(stats: Set<String>) {
+    viewModelScope.launch {
+      prefs.setFloatingVisibleStats(stats)
+      notifyFloatingStyleChanged()
+    }
+  }
+
+  fun setFloatingGestureAndAnimConfig(
+    dragEnabled: Boolean? = null,
+    swipeExpandEnabled: Boolean? = null,
+    animationSpeed: Float? = null,
+  ) {
+    viewModelScope.launch {
+      prefs.setFloatingGestureAndAnimConfig(
+        dragEnabled = dragEnabled,
+        swipeExpandEnabled = swipeExpandEnabled,
+        animationSpeed = animationSpeed,
+      )
+      notifyFloatingStyleChanged()
+    }
+  }
+
+  fun openUsageAccessSettings() {
+    tweaksManager.openUsageAccessSettings()
   }
 
   fun refreshBatteryOptimizationState() {
@@ -1444,22 +1544,11 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  fun shouldTrackFloatingReturnToApp(): Boolean {
-    return userPrefs.value.floatingAutoCloseOnExit &&
-      (FloatingSidebarService.isRunning || _activeSession.value != null)
-  }
-
-  fun autoHideFloatingOnReturnToApp() {
-    if (userPrefs.value.floatingAutoCloseOnExit &&
-      (FloatingSidebarService.isRunning || userPrefs.value.floatingSidebarEnabled)
-    ) {
-      setFloatingSidebar(false)
-    }
-  }
-
   fun onHostAppResumed() {
     val cur = userPrefs.value
-    if (cur.floatingAutoGameControlEnabled && FloatingSidebarService.isRunning) {
+    if ((cur.floatingAutoGameControlEnabled || SmartFloatingSessionManager.current().hasLiveSession) &&
+      FloatingSidebarService.isRunning
+    ) {
       val intent =
         Intent(appContext, FloatingSidebarService::class.java).apply {
           action = FloatingSidebarService.ACTION_HIDE_HUD
@@ -1470,7 +1559,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   fun onHostAppBackgrounded() {
     val cur = userPrefs.value
-    if (cur.floatingSidebarEnabled && FloatingSidebarService.isRunning) {
+    if ((cur.floatingSidebarEnabled || SmartFloatingSessionManager.current().hasLiveSession) &&
+      FloatingSidebarService.isRunning
+    ) {
       val intent =
         Intent(appContext, FloatingSidebarService::class.java).apply {
           action = FloatingSidebarService.ACTION_HOST_BACKGROUND
@@ -1479,11 +1570,14 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  private fun notifyGameForeground(packageName: String) {
+  private fun notifyGameForeground(packageName: String, gameName: String? = null) {
     val intent =
       Intent(appContext, FloatingSidebarService::class.java).apply {
         action = FloatingSidebarService.ACTION_GAME_FOREGROUND
         putExtra(FloatingSidebarService.EXTRA_LAUNCHED_GAME_PKG, packageName)
+        if (!gameName.isNullOrBlank()) {
+          putExtra(FloatingSidebarService.EXTRA_LAUNCHED_GAME_NAME, gameName)
+        }
       }
     runCatching {
       if (FloatingSidebarService.isRunning) {

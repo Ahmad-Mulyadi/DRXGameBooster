@@ -2817,3 +2817,15 @@ No errors detected in compressed data of /app/applet/src/apk/DRX-GAME-TURBO-PRO.
 [2026-12-04 00:34:14 UTC] WARNING: Existing src/apk/DRX-GAME-TURBO-PRO.apk is not a release-signed v1.35.0 APK.
 [2026-12-04 00:34:14 UTC] CHECKUMS UPDATED: /app/applet/src/logs/SHA256SUMS.txt and /app/applet/src/SHA256SUMS.txt
 [2026-12-04 00:34:14 UTC] === STAGE [validate-apk] PASSED ===
+[2026-12-04 01:26:57 UTC] === STAGE [validate-apk] STARTED ===
+No errors detected in compressed data of /app/applet/src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk.
+[2026-12-04 01:26:58 UTC] MANIFEST [DRX-GAME-TURBO-PRO-DEBUG.apk]: package: name='com.derrex.gameturbo' versionCode='12' versionName='1.40.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-04 01:26:59 UTC] SIGNATURE [DRX-GAME-TURBO-PRO-DEBUG.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-04 01:27:00 UTC] VERIFIED APK: DRX-GAME-TURBO-PRO-DEBUG.apk (31319225 bytes, SHA-256 478bd0474b97a297c3702b39709859f559df83793c1485ade8c0b44584b9d075)
+No errors detected in compressed data of /app/applet/src/apk/DRX-GAME-TURBO-PRO.apk.
+[2026-12-04 01:27:00 UTC] MANIFEST [DRX-GAME-TURBO-PRO.apk]: package: name='com.derrex.gameturbo' versionCode='8' versionName='1.25.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-04 01:27:01 UTC] SIGNATURE [DRX-GAME-TURBO-PRO.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-04 01:27:01 UTC] ERROR: DRX-GAME-TURBO-PRO.apk is signed with Android Debug keystore, not a Release upload key.
+[2026-12-04 01:27:01 UTC] WARNING: Existing src/apk/DRX-GAME-TURBO-PRO.apk is not a release-signed v1.40.5 APK.
+[2026-12-04 01:27:01 UTC] CHECKUMS UPDATED: /app/applet/src/logs/SHA256SUMS.txt and /app/applet/src/SHA256SUMS.txt
+[2026-12-04 01:27:02 UTC] === STAGE [validate-apk] PASSED ===

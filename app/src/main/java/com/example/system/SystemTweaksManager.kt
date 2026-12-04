@@ -345,6 +345,92 @@ class SystemTweaksManager(private val context: Context) {
     }
   }
 
+  fun isPackageInstalled(packageName: String): Boolean {
+    if (packageName.isBlank()) return false
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+      } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(packageName, 0)
+      }
+      true
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  fun getPackageVersionMeta(packageName: String): Pair<String, Long> {
+    return try {
+      val info =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+          @Suppress("DEPRECATION")
+          context.packageManager.getPackageInfo(packageName, 0)
+        }
+      val verName = info.versionName.orEmpty()
+      val verCode =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+        else @Suppress("DEPRECATION") info.versionCode.toLong()
+      verName to verCode
+    } catch (_: Throwable) {
+      "" to 0L
+    }
+  }
+
+  fun buildUninstallIntent(packageName: String): Intent {
+    return Intent(Intent.ACTION_DELETE, "package:$packageName".toUri()).apply {
+      putExtra(Intent.EXTRA_RETURN_RESULT, true)
+    }
+  }
+
+  fun isGameLandscapePreferred(packageName: String): Boolean {
+    if (packageName.isBlank()) return false
+    val pm = context.packageManager
+    try {
+      val launchIntent = pm.getLaunchIntentForPackage(packageName)
+      if (launchIntent != null) {
+        val resolved =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.resolveActivity(launchIntent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+          } else {
+            @Suppress("DEPRECATION")
+            pm.resolveActivity(launchIntent, PackageManager.MATCH_DEFAULT_ONLY)
+          }
+        when (resolved?.activityInfo?.screenOrientation) {
+          ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+          ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+          ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+          ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE -> return true
+          ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+          ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
+          ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT,
+          ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT -> return false
+        }
+      }
+    } catch (_: Throwable) {
+    }
+    val lower = packageName.lowercase()
+    return listOf(
+      "mobile.legends",
+      "pubg",
+      "tencent.ig",
+      "freefire",
+      "garena",
+      "callofduty",
+      "activision",
+      "genshin",
+      "honkai",
+      "hoyoverse",
+      "mihoyo",
+      "asphalt",
+      "valorant",
+      "wildrift",
+      "riotgames",
+    ).any { lower.contains(it) }
+  }
+
   fun launchApp(packageName: String): Boolean {
     return try {
       val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false

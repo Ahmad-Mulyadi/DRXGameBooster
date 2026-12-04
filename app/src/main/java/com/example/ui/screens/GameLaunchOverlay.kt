@@ -72,6 +72,7 @@ import com.example.ui.theme.DrxAetherParticleLayer
 import com.example.ui.theme.DrxAnimatedGifLogo
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxSecondaryButton
+import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.GraphiteSecondary
@@ -90,6 +91,7 @@ sealed interface GameLaunchState {
     val game: GameEntity,
     val prepProgress: Float,
     val prepStageIndex: Int,
+    val isLandscapePreferred: Boolean = false,
   ) : GameLaunchState
 
   data class Failed(
@@ -203,8 +205,8 @@ fun GameLaunchOverlay(
         }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
-          val cx = size.width / 2f
-          val cy = size.height / 2f - 28.dp.toPx()
+          val cx = if (state.isLandscapePreferred) size.width * 0.28f else size.width / 2f
+          val cy = if (state.isLandscapePreferred) size.height / 2f else size.height / 2f - 28.dp.toPx()
 
           if (lineReveal > 0f && t < 0.45f) {
             val lineFade = if (t > 0.28f) (1f - (t - 0.28f) / 0.17f).coerceIn(0f, 1f) else 1f
@@ -348,80 +350,172 @@ fun GameLaunchOverlay(
           )
         }
 
-        // Center DRX Monogram Logo + Metallic Silver Shimmer + Sequence Texts
-        Column(
-          modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          Box(
+        if (state.isLandscapePreferred) {
+          Row(
             modifier =
               Modifier
-                .size(192.dp)
-                .scale(logoScale)
-                .alpha(if (quality != LaunchAnimationQuality.MINIMAL) 1f else logoAlpha),
-            contentAlignment = Alignment.Center,
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp)
+                .testTag("game_launch_landscape_layout"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
           ) {
-            DrxAnimatedGifLogo(
-              animationsEnabled = quality != LaunchAnimationQuality.MINIMAL,
-              contentDescription = "DRX Launch Monogram",
-              modifier = Modifier.fillMaxSize(),
-            )
+            Box(
+              modifier = Modifier.weight(0.44f),
+              contentAlignment = Alignment.Center,
+            ) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(164.dp)
+                    .scale(logoScale)
+                    .alpha(if (quality != LaunchAnimationQuality.MINIMAL) 1f else logoAlpha),
+                contentAlignment = Alignment.Center,
+              ) {
+                DrxAnimatedGifLogo(
+                  animationsEnabled = quality != LaunchAnimationQuality.MINIMAL,
+                  contentDescription = "DRX Launch Monogram",
+                  modifier = Modifier.fillMaxSize(),
+                )
+              }
+            }
+
+            Column(
+              modifier = Modifier.weight(0.56f),
+              horizontalAlignment = Alignment.Start,
+            ) {
+              DrxStatusPill(
+                text = strings.landscapeCockpitBadge,
+                color = CinematicNeonCyan,
+              )
+              Spacer(Modifier.height(10.dp))
+              Text(
+                text = state.game.appName.uppercase(),
+                style = MaterialTheme.typography.titleLarge,
+                color = SilverChrome.copy(alpha = logoAlpha),
+                maxLines = 1,
+              )
+              Spacer(Modifier.height(8.dp))
+              AnimatedContent(
+                targetState = stageText,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                label = "launch_stage_text_land",
+              ) { text ->
+                Text(
+                  text = text,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = if (text == strings.readyToPlay) CinematicNeonCyan else TextSecondary,
+                )
+              }
+              Spacer(Modifier.height(12.dp))
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                LinearProgressIndicator(
+                  progress = { (displayChargePct / 100f).coerceIn(0f, 1f) },
+                  modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(50)),
+                  color = CinematicNeonCyan,
+                  trackColor = SurfaceElevated,
+                )
+                Text(
+                  text = "$displayChargePct%",
+                  style = DrxTypographyTokens.numericReadout,
+                  color = CinematicElectricBlue,
+                )
+              }
+              Spacer(Modifier.height(10.dp))
+              Column(modifier = Modifier.alpha(revealTextAlpha)) {
+                Text(
+                  text = "${strings.appName} • ${strings.readyToPlay}",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  color = CinematicNeonCyan,
+                )
+              }
+            }
           }
-
-          Spacer(Modifier.height(34.dp))
-
-          Text(
-            text = state.game.appName.uppercase(),
-            style = MaterialTheme.typography.titleMedium,
-            color = SilverChrome.copy(alpha = logoAlpha),
-          )
-
-          Spacer(Modifier.height(10.dp))
-
-          AnimatedContent(
-            targetState = stageText,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
-            label = "launch_stage_text",
-          ) { text ->
-            Text(
-              text = text,
-              style = MaterialTheme.typography.labelLarge,
-              color = if (text == strings.readyToPlay) CinematicNeonCyan else TextSecondary,
-            )
-          }
-
-          Spacer(Modifier.height(14.dp))
-
-          LinearProgressIndicator(
-            progress = { (displayChargePct / 100f).coerceIn(0f, 1f) },
-            modifier = Modifier.width(210.dp).height(3.5.dp).clip(RoundedCornerShape(50)),
-            color = CinematicNeonCyan,
-            trackColor = SurfaceElevated,
-          )
-          Spacer(Modifier.height(6.dp))
-          Text(
-            text = "$displayChargePct%",
-            style = DrxTypographyTokens.numericReadout,
-            color = CinematicElectricBlue,
-          )
-
-          Spacer(Modifier.height(14.dp))
-
+        } else {
+          // Center DRX Monogram Logo + Metallic Silver Shimmer + Sequence Texts
           Column(
-            modifier = Modifier.alpha(revealTextAlpha),
+            modifier =
+              Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 32.dp)
+                .testTag("game_launch_portrait_layout"),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
+            Box(
+              modifier =
+                Modifier
+                  .size(192.dp)
+                  .scale(logoScale)
+                  .alpha(if (quality != LaunchAnimationQuality.MINIMAL) 1f else logoAlpha),
+              contentAlignment = Alignment.Center,
+            ) {
+              DrxAnimatedGifLogo(
+                animationsEnabled = quality != LaunchAnimationQuality.MINIMAL,
+                contentDescription = "DRX Launch Monogram",
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
+
+            Spacer(Modifier.height(34.dp))
+
             Text(
-              text = strings.appName,
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = SilverChrome,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-              text = strings.readyToPlay,
+              text = state.game.appName.uppercase(),
               style = MaterialTheme.typography.titleMedium,
-              color = CinematicNeonCyan,
+              color = SilverChrome.copy(alpha = logoAlpha),
             )
+
+            Spacer(Modifier.height(10.dp))
+
+            AnimatedContent(
+              targetState = stageText,
+              transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+              label = "launch_stage_text",
+            ) { text ->
+              Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (text == strings.readyToPlay) CinematicNeonCyan else TextSecondary,
+              )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            LinearProgressIndicator(
+              progress = { (displayChargePct / 100f).coerceIn(0f, 1f) },
+              modifier = Modifier.width(210.dp).height(3.5.dp).clip(RoundedCornerShape(50)),
+              color = CinematicNeonCyan,
+              trackColor = SurfaceElevated,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = "$displayChargePct%",
+              style = DrxTypographyTokens.numericReadout,
+              color = CinematicElectricBlue,
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Column(
+              modifier = Modifier.alpha(revealTextAlpha),
+              horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              Text(
+                text = strings.appName,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = SilverChrome,
+              )
+              Spacer(Modifier.height(2.dp))
+              Text(
+                text = strings.readyToPlay,
+                style = MaterialTheme.typography.titleMedium,
+                color = CinematicNeonCyan,
+              )
+            }
           }
         }
       }

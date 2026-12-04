@@ -56,6 +56,7 @@ import com.example.BuildConfig
 import com.example.data.remote.SocialLinks
 import com.example.system.DrxImageUtils
 import com.example.ui.theme.BorderHairline
+import com.example.ui.theme.DrxAnimatedGifLogo
 import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxSecondaryButton
@@ -110,7 +111,8 @@ internal fun DerrexGlowingEmblem(
         brush =
           Brush.radialGradient(
             listOf(
-              drxColors.electricBlue.copy(alpha = 0.22f),
+              drxColors.neonCyan.copy(alpha = 0.24f),
+              drxColors.electricBlue.copy(alpha = 0.14f),
               Color.Transparent,
             )
           ),
@@ -118,12 +120,12 @@ internal fun DerrexGlowingEmblem(
         center = center,
       )
 
-      val frameW = this.size.width * 0.80f
-      val frameH = this.size.height * 0.80f
+      val frameW = this.size.width * 0.86f
+      val frameH = this.size.height * 0.86f
       val left = (this.size.width - frameW) / 2f
       val top = (this.size.height - frameH) / 2f
       drawRoundRect(
-        color = drxColors.elevatedSurface,
+        color = Color(0xFF05070C),
         topLeft = Offset(left, top),
         size = Size(frameW, frameH),
         cornerRadius = CornerRadius(frameW * 0.28f, frameW * 0.28f),
@@ -139,13 +141,13 @@ internal fun DerrexGlowingEmblem(
         topLeft = Offset(left, top),
         size = Size(frameW, frameH),
         cornerRadius = CornerRadius(frameW * 0.28f, frameW * 0.28f),
-        style = Stroke(width = 1.6.dp.toPx()),
+        style = Stroke(width = 1.8.dp.toPx()),
       )
     }
-    Text(
-      text = "DRX",
-      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp),
-      color = MaterialTheme.colorScheme.onSurface,
+    DrxAnimatedGifLogo(
+      animationsEnabled = animationsEnabled,
+      contentDescription = "DRX Animated Logo",
+      modifier = Modifier.size(size * 0.72f).clip(RoundedCornerShape(16.dp)),
     )
   }
 }

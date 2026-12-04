@@ -14,6 +14,13 @@ data class GameEntity(
   val playCount: Int = 0,
   val totalPlayTimeMs: Long = 0L,
   val addedAt: Long = System.currentTimeMillis(),
+  val isInstalled: Boolean = true,
+  val isArchived: Boolean = false,
+  val uninstalledAtMs: Long = 0L,
+  val firstDetectedAtMs: Long = 0L,
+  val lastKnownVersionName: String = "",
+  val lastKnownVersionCode: Long = 0L,
+  val previousNotes: String = "",
 )
 
 @Entity(tableName = "game_sessions")
@@ -61,6 +68,8 @@ data class AnnouncementHistoryEntity(
   val body: String,
   val targetRoute: String,
   val deliveredAt: Long = System.currentTimeMillis(),
+  val isRead: Boolean = false,
+  val isDeleted: Boolean = false,
 )
 
 @Entity(tableName = "lag_reports")
@@ -273,3 +282,10 @@ data class RemoteAnnouncementEntity(
   val cachedAtMs: Long = System.currentTimeMillis(),
 )
 
+@Entity(tableName = "info_live_state")
+data class InfoLiveItemStateEntity(
+  @PrimaryKey val itemKey: String,
+  val isRead: Boolean = false,
+  val isDeleted: Boolean = false,
+  val updatedAtMs: Long = System.currentTimeMillis(),
+)

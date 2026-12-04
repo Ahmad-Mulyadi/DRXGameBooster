@@ -308,7 +308,7 @@ object DrxControlIsland2Builder {
         MotionEvent.ACTION_UP -> {
           val dx = ev.rawX - downX
           val isRight = prefs.floatingEdgeSide == 1
-          val outward = if (isRight) dx > dp(context, 78) else dx < -dp(context, 78)
+          val outward = if (isRight) dx > dp(context, 56) else dx < -dp(context, 56)
           if (outward) {
             callbacks.onCollapseOnly()
             true

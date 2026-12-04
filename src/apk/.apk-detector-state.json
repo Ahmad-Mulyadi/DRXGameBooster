@@ -1,10 +1,10 @@
 {
   "files": {
     "DRX-GAME-TURBO-PRO-DEBUG.apk": {
-      "sha256": "483a71929108426a06f9781ccc657131c1200466c1b3e277b0e2410637b92861",
-      "fileSize": 30065905,
-      "versionCode": 11,
-      "versionName": "1.35.0",
+      "sha256": "478bd0474b97a297c3702b39709859f559df83793c1485ade8c0b44584b9d075",
+      "fileSize": 31319225,
+      "versionCode": 12,
+      "versionName": "1.40.5",
       "appId": "com.derrex.gameturbo",
       "signingCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
       "lastSeenUtc": "2026-12-04"
@@ -28,7 +28,7 @@
       "lastSeenUtc": "2026-12-04"
     }
   },
-  "highestPublishedVersionCode": 11,
+  "highestPublishedVersionCode": 12,
   "primaryCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
-  "updatedAtUtc": "2026-12-04T00:34:10Z"
+  "updatedAtUtc": "2026-12-04T01:26:57Z"
 }

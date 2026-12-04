@@ -24,6 +24,35 @@ object DrxUpdateCatalog {
   val entries: List<AppUpdateEntry> =
     listOf(
       AppUpdateEntry(
+        versionNumber = "1.40.5",
+        releaseDate = "2026-12-03",
+        title = "Info Live Hub, Game Archive Lifecycle, Animated Identity & Landscape Launch Cockpit",
+        badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.FIXED, UpdateBadgeType.SECURITY),
+        newFeatures =
+          listOf(
+            "Menyatukan Update Log, Live Announcements, System Status, DRX Activity, serta Gaming Tips ke dalam halaman terpadu DRX Info Live lengkap dengan pencarian real-time, filter kategori, penghitung belum dibaca, Mark Read / Mark All Read, multi-select hapus, pull-to-refresh, animasi shimmer, lazy pagination, dan gambar editorial resmi DRX.",
+            "Menghadirkan aksi Uninstall Game resmi Android (Intent.ACTION_DELETE) di Detail Game & Game Library beserta arsip Uninstalled Games di Room v9 agar durasi main, total sesi, versi terakhir, waktu deteksi awal/uninstall, dan catatan lama tetap tersimpan rapi serta menyatu kembali secara otomatis saat game dipasang ulang.",
+            "Menghadirkan kokpit Game Launch Overlay adaptif otomatis (landscape 2-panel horizontal vs portrait vertikal) berdasarkan orientasi ActivityInfo peluncur game yang dideteksi PackageManager.",
+          ),
+        improvements =
+          listOf(
+            "Memperbarui kartu pengembang About DerreX dengan animasi GIF logo resmi DRX + halo Electric Cyan, informasi versi v1.40.5 (Build #12), serta profil supporter read-only NANAY (@naila27302).",
+            "Menambahkan indikator progres minimalis dan badge versi v1.40.5 pada layar Splash Screen DRX dengan dukungan Skip & Reduce Motion.",
+            "Menyempurnakan respons gestur tutup keluar pada Floating Control Center serta keakuratan sinkronisasi paket terpasang di OnResume.",
+          ),
+        bugFixes =
+          listOf(
+            "Memastikan game yang dihapus tidak tersangkut di daftar terpasang ataupun membuat baris duplikat saat dipasang ulang.",
+            "Memastikan item Info Live yang sudah dibaca atau dihapus tersimpan persisten di Room Database v9.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Migrasi Room Database v9 (MIGRATION_8_9) untuk metadata arsip game dan tabel info_live_state dengan loading bertahap ringan.",
+          ),
+        additionalNotes =
+          "Versi v1.40.5 (versionCode 12) dibangun di atas arsitektur Smart Floating Session tanpa root dan 100% kejujuran API Android.",
+      ),
+      AppUpdateEntry(
         versionNumber = "1.35.0",
         releaseDate = "2026-12-01",
         title = "DRX Live Announcement, Discord Control System & Major Intelligence Expansion",

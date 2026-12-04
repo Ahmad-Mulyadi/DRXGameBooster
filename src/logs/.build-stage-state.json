@@ -7,8 +7,8 @@
     },
     "validate-apk": {
       "status": "PASSED",
-      "detail": "Debug APK valid (30065905 bytes, chmod 0644); WARNING: src/apk/DRX-GAME-TURBO-PRO.apk failed release signature/version validation",
-      "updatedAtUtc": "2026-12-04 00:34:14 UTC"
+      "detail": "Debug APK valid (31319225 bytes, chmod 0644); WARNING: src/apk/DRX-GAME-TURBO-PRO.apk failed release signature/version validation",
+      "updatedAtUtc": "2026-12-04 01:27:02 UTC"
     },
     "release-apk": {
       "status": "FAILED",
@@ -36,5 +36,5 @@
       "updatedAtUtc": "2026-11-30 09:57:19 UTC"
     }
   },
-  "updatedAtUtc": "2026-12-04 00:34:14 UTC"
+  "updatedAtUtc": "2026-12-04 01:27:02 UTC"
 }

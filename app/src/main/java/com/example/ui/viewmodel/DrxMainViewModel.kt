@@ -26,6 +26,7 @@ import com.example.data.db.DrxRepository
 import com.example.data.db.GameEntity
 import com.example.data.db.GameProfileAutomationEntity
 import com.example.data.db.GameSessionEntity
+import com.example.data.db.InfoLiveItemStateEntity
 import com.example.data.db.PermissionAuditEntity
 import com.example.data.db.RemoteAnnouncementEntity
 import com.example.data.db.SessionReportEntity
@@ -162,6 +163,12 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     prefs.prefsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, DrxUserPrefs())
 
   val games: StateFlow<List<GameEntity>> =
+    repository.installedGames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val archivedGames: StateFlow<List<GameEntity>> =
+    repository.archivedGames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val allTrackedGames: StateFlow<List<GameEntity>> =
     repository.allGames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val allSessions: StateFlow<List<GameSessionEntity>> =
@@ -301,6 +308,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   val remoteAnnouncements: StateFlow<List<RemoteAnnouncementEntity>> =
     repository.remoteAnnouncements.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val infoLiveStates: StateFlow<List<InfoLiveItemStateEntity>> =
+    repository.infoLiveStates.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   private val _controlSyncState = MutableStateFlow(DrxControlSyncState.UNCONFIGURED)
   val controlSyncState: StateFlow<DrxControlSyncState> = _controlSyncState.asStateFlow()
@@ -782,7 +792,8 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   fun loadGameDetailStatistics(packageName: String) {
     viewModelScope.launch(Dispatchers.IO) {
       try {
-        val drxGame = games.value.find { it.packageName == packageName }
+        val drxGame = repository.getAllGamesSnapshot().find { it.packageName == packageName }
+          ?: games.value.find { it.packageName == packageName }
         val fallback = drxGame?.appName ?: packageName.substringAfterLast('.')
         val detail = gameStatsCollector.collectGameDetailInfo(packageName, fallback)
         val sysUsage = gameStatsCollector.querySystemGameUsage(packageName)
@@ -824,15 +835,61 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       try {
         val apps = tweaksManager.scanInstalledLauncherApps()
         _installedApps.value = apps
+        val existingAll = repository.getAllGamesSnapshot()
+        val existingByPkg = existingAll.associateBy { it.packageName }
+        val installedPkgSet = apps.mapTo(HashSet()) { it.packageName }
+        val nowMs = System.currentTimeMillis()
+
+        for (app in apps) {
+          val existing = existingByPkg[app.packageName]
+          if (existing != null) {
+            val (verName, verCode) = tweaksManager.getPackageVersionMeta(app.packageName)
+            if (existing.isArchived || !existing.isInstalled) {
+              repository.restoreReinstalledGame(
+                packageName = app.packageName,
+                appName = app.appName,
+                versionName = verName,
+                versionCode = verCode,
+              )
+            } else if (existing.lastKnownVersionCode != verCode || existing.firstDetectedAtMs == 0L) {
+              repository.updateGameVersionMeta(
+                packageName = app.packageName,
+                versionName = verName,
+                versionCode = verCode,
+                firstDetectedAtMs = existing.addedAt.takeIf { it > 0L } ?: nowMs,
+              )
+            }
+          }
+        }
+
+        if (apps.isNotEmpty()) {
+          existingAll
+            .filter {
+              !it.isArchived &&
+                it.isInstalled &&
+                !installedPkgSet.contains(it.packageName) &&
+                !tweaksManager.isPackageInstalled(it.packageName)
+            }
+            .forEach { missing ->
+              repository.markGameUninstalled(missing.packageName, nowMs)
+            }
+        }
+
         if (autoSeed || games.value.isEmpty()) {
           val detectedGames =
             apps
-              .filter { it.isLikelyGame }
+              .filter { it.isLikelyGame && !existingByPkg.containsKey(it.packageName) }
               .map {
+                val (verName, verCode) = tweaksManager.getPackageVersionMeta(it.packageName)
                 GameEntity(
                   packageName = it.packageName,
                   appName = it.appName,
                   category = it.suggestedCategory.id,
+                  isInstalled = true,
+                  isArchived = false,
+                  firstDetectedAtMs = nowMs,
+                  lastKnownVersionName = verName,
+                  lastKnownVersionCode = verCode,
                 )
               }
           if (detectedGames.isNotEmpty()) {
@@ -850,17 +907,67 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun reconcileInstalledPackages() {
+    scanInstalledGames(autoSeed = false)
+  }
+
+  fun onGameUninstallReturned(packageName: String) {
+    if (packageName.isBlank()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      val stillInstalled = tweaksManager.isPackageInstalled(packageName)
+      if (!stillInstalled) {
+        repository.markGameUninstalled(packageName, System.currentTimeMillis())
+        if (_activeSession.value?.packageName == packageName) {
+          stopAndSaveActiveSession()
+        }
+      }
+      reconcileInstalledPackages()
+      loadGameDetailStatistics(packageName)
+    }
+  }
+
+  fun deleteArchivedGame(packageName: String) {
+    viewModelScope.launch(Dispatchers.IO) { repository.deleteGame(packageName) }
+  }
+
+  fun updateGameNotes(packageName: String, notes: String) {
+    viewModelScope.launch(Dispatchers.IO) { repository.updateGameNotes(packageName, notes) }
+  }
+
   fun loadAppIcon(packageName: String): ImageBitmap? = tweaksManager.loadAppIcon(packageName)
 
   fun addGameManually(item: InstalledAppItem, category: GameCategory) {
     viewModelScope.launch(Dispatchers.IO) {
-      repository.upsertGame(
-        GameEntity(
-          packageName = item.packageName,
-          appName = item.appName,
-          category = category.id,
+      val existing = repository.getAllGamesSnapshot().find { it.packageName == item.packageName }
+      val (verName, verCode) = tweaksManager.getPackageVersionMeta(item.packageName)
+      val nowMs = System.currentTimeMillis()
+      if (existing != null) {
+        repository.upsertGame(
+          existing.copy(
+            appName = item.appName,
+            category = category.id,
+            isInstalled = true,
+            isArchived = false,
+            uninstalledAtMs = 0L,
+            firstDetectedAtMs = existing.firstDetectedAtMs.takeIf { it > 0L } ?: existing.addedAt.takeIf { it > 0L } ?: nowMs,
+            lastKnownVersionName = verName.ifBlank { existing.lastKnownVersionName },
+            lastKnownVersionCode = verCode.takeIf { it > 0L } ?: existing.lastKnownVersionCode,
+          )
         )
-      )
+      } else {
+        repository.upsertGame(
+          GameEntity(
+            packageName = item.packageName,
+            appName = item.appName,
+            category = category.id,
+            isInstalled = true,
+            isArchived = false,
+            firstDetectedAtMs = nowMs,
+            lastKnownVersionName = verName,
+            lastKnownVersionCode = verCode,
+          )
+        )
+      }
     }
   }
 
@@ -907,10 +1014,20 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       return
     }
 
-    _launchState.value = GameLaunchState.Launching(game = game, prepProgress = 0.1f, prepStageIndex = 0)
+    val landscapePreferred = tweaksManager.isGameLandscapePreferred(game.packageName)
+    _launchState.value =
+      GameLaunchState.Launching(
+        game = game,
+        prepProgress = 0.1f,
+        prepStageIndex = 0,
+        isLandscapePreferred = landscapePreferred,
+      )
     launchPrepJob =
       viewModelScope.launch {
-        _launchState.value = GameLaunchState.Launching(game, prepProgress = 0.35f, prepStageIndex = 1)
+        val startState = _launchState.value
+        if (startState is GameLaunchState.Launching && startState.game.packageName == game.packageName) {
+          _launchState.value = startState.copy(prepProgress = 0.35f, prepStageIndex = 1)
+        }
         prepareGameSession(game, activity)
         val mid = _launchState.value
         if (mid is GameLaunchState.Launching && mid.game.packageName == game.packageName) {
@@ -2689,6 +2806,28 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   fun dismissMaintenanceOverlayForSession() {
     _maintenanceDismissedThisSession.value = true
+  }
+
+  fun markInfoLiveItemsRead(keys: List<String>) {
+    if (keys.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.markInfoLiveItemsRead(keys, read = true)
+    }
+  }
+
+  fun markAllInfoLiveRead(keys: List<String>) {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.markInfoLiveItemsRead(keys, read = true)
+      repository.markAllRemoteAnnouncementsRead()
+      repository.markAllAnnouncementsRead()
+    }
+  }
+
+  fun deleteInfoLiveItems(keys: List<String>) {
+    if (keys.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.markInfoLiveItemsDeleted(keys)
+    }
   }
 
   private fun postBoostNotification(report: BoostReport, isIndo: Boolean) {

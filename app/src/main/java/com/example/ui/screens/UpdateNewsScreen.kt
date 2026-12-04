@@ -14,20 +14,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,36 +58,117 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.model.DrxUpdateCatalog
 import com.example.data.model.DrxUpdatePipelineState
+import com.example.data.model.InfoLiveFeedBuilder
+import com.example.data.model.InfoLiveFilter
+import com.example.data.model.InfoLiveItem
 import com.example.data.model.LanguageMode
 import com.example.i18n.LocalStrings
 import com.example.system.TimeAndSizeFormatters
 import com.example.ui.theme.DrxGlassCard
-import com.example.ui.theme.DrxHairlineDivider
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
-import com.example.ui.theme.DrxSectionHeader
 import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.LocalDrxColors
+import com.example.ui.viewmodel.DrxMainViewModel
 import com.example.ui.viewmodel.DrxUpdateViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateNewsScreen(
   updateViewModel: DrxUpdateViewModel,
+  mainViewModel: DrxMainViewModel? = null,
+  initialFilter: InfoLiveFilter = InfoLiveFilter.ALL,
   onOpenUpdateCenter: () -> Unit = {},
+  onOpenAnnouncementSettings: (() -> Unit)? = null,
+  onOpenRoute: (String) -> Unit = {},
+  onOpenExternalUrl: (String) -> Unit = {},
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
+  val scope = rememberCoroutineScope()
+
   val prefs by updateViewModel.userPrefs.collectAsStateWithLifecycle()
   val uiState by updateViewModel.uiState.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
 
+  val telemetryState = mainViewModel?.telemetry?.collectAsStateWithLifecycle()?.value
+  val permissionStates = mainViewModel?.permissionStates?.collectAsStateWithLifecycle()?.value.orEmpty()
+  val overlayStatus = mainViewModel?.floatingOverlayStatus?.collectAsStateWithLifecycle()?.value
+  val sessions = mainViewModel?.allSessions?.collectAsStateWithLifecycle()?.value.orEmpty()
+  val remoteAnnouncements = mainViewModel?.remoteAnnouncements?.collectAsStateWithLifecycle()?.value.orEmpty()
+  val announcementHistory = mainViewModel?.announcementHistory?.collectAsStateWithLifecycle()?.value.orEmpty()
+  val infoLiveStates = mainViewModel?.infoLiveStates?.collectAsStateWithLifecycle()?.value.orEmpty()
+
+  var searchQuery by remember { mutableStateOf("") }
+  var selectedFilter by remember(initialFilter) { mutableStateOf(initialFilter) }
+  var isRefreshing by remember { mutableStateOf(false) }
+  var selectionMode by remember { mutableStateOf(false) }
+  var selectedKeys by remember { mutableStateOf(emptySet<String>()) }
+  var pageLimit by remember { mutableIntStateOf(8) }
+  var detailItem by remember { mutableStateOf<InfoLiveItem?>(null) }
+
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
     updateViewModel.refreshInstallPermissionState()
     updateViewModel.checkForUpdatesAuto(forceRefresh = false)
+    mainViewModel?.refreshSystemStates()
+  }
+
+  val statesByKey = remember(infoLiveStates) { infoLiveStates.associateBy { it.itemKey } }
+
+  val fullFeed =
+    remember(
+      isIndo,
+      telemetryState,
+      permissionStates,
+      overlayStatus,
+      sessions,
+      remoteAnnouncements,
+      announcementHistory,
+      statesByKey,
+      prefs.readUpdateVersions,
+    ) {
+      InfoLiveFeedBuilder.buildFeed(
+        isIndo = isIndo,
+        telemetry = telemetryState,
+        permissionStates = permissionStates,
+        overlayStatus = overlayStatus,
+        sessions = sessions,
+        crashReports = emptyList(),
+        remoteAnnouncements = remoteAnnouncements,
+        announcementHistory = announcementHistory,
+        statesByKey = statesByKey,
+        readUpdateVersions = prefs.readUpdateVersions,
+      )
+    }
+
+  val unreadCount = remember(fullFeed) { fullFeed.count { !it.isRead } }
+
+  val filteredFeed =
+    remember(fullFeed, selectedFilter, searchQuery) {
+      fullFeed.filter { item ->
+        item.matchesFilter(selectedFilter) && item.matchesQuery(searchQuery)
+      }
+    }
+
+  val visibleItems = remember(filteredFeed, pageLimit) { filteredFeed.take(pageLimit) }
+
+  val triggerRefresh: () -> Unit = {
+    if (!isRefreshing) {
+      isRefreshing = true
+      scope.launch {
+        updateViewModel.checkForUpdatesAuto(forceRefresh = true)
+        mainViewModel?.refreshSystemStates()
+        mainViewModel?.syncRemoteControl(forcePopupCheck = false)
+        delay(450L)
+        isRefreshing = false
+      }
+    }
   }
 
   val target = uiState.selectedManifest
@@ -86,7 +185,6 @@ fun UpdateNewsScreen(
       DrxUpdatePipelineState.FAILED -> if (isIndo) "GAGAL" else "FAILED"
       else -> uiState.pipelineState.name
     }
-
   val statusColor =
     when (uiState.pipelineState) {
       DrxUpdatePipelineState.UP_TO_DATE,
@@ -104,267 +202,401 @@ fun UpdateNewsScreen(
   val displayChannel = target?.releaseChannel?.ifBlank { target.apkType } ?: "stable"
   val displaySize =
     target?.fileSizeBytes?.takeIf { it > 0L }?.let { TimeAndSizeFormatters.formatBytesAuto(it) } ?: "N/A"
-  val whatsNewText =
-    target?.releaseNotes?.takeIf { it.isNotBlank() }
-      ?: latestCatalogEntry?.newFeatures?.joinToString("\n• ", prefix = "• ")?.takeIf { latestCatalogEntry.newFeatures.isNotEmpty() }
-      ?: latestCatalogEntry?.additionalNotes
-      ?: ""
-  val bugFixes =
-    target?.bugFixes?.takeIf { it.isNotEmpty() }
-      ?: latestCatalogEntry?.bugFixes.orEmpty()
-  val improvements =
-    target?.improvements?.takeIf { it.isNotEmpty() }
-      ?: latestCatalogEntry?.improvements.orEmpty()
 
-  LazyColumn(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .background(Color.Transparent)
-        .testTag("update_news_list"),
-    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
+  PullToRefreshBox(
+    isRefreshing = isRefreshing,
+    onRefresh = triggerRefresh,
+    modifier = Modifier.fillMaxSize(),
   ) {
-    item {
-      DrxScreenHeader(
-        title = strings.updateNewsTitle,
-        subtitle = strings.updateNewsSub,
-        onBack = onBack,
-      )
-    }
+    LazyColumn(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .background(Color.Transparent)
+          .testTag("update_news_list"),
+      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 36.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      item {
+        DrxScreenHeader(
+          title = strings.infoLiveTitle,
+          subtitle = strings.infoLiveSub,
+          onBack = onBack,
+          trailing =
+            if (onOpenAnnouncementSettings != null) {
+              {
+                IconButton(
+                  onClick = onOpenAnnouncementSettings,
+                  modifier = Modifier.minimumInteractiveComponentSize().testTag("info_live_notif_settings_btn"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Notifications,
+                    contentDescription = strings.announcementCenterTitle,
+                    tint = drxColors.neonCyan,
+                  )
+                }
+              }
+            } else {
+              null
+            },
+        )
+      }
 
-    // Latest Release Metadata Card
-    item {
-      DrxGlassCard(
-        accentColor = statusColor,
-        highlighted = uiState.isUpdateAvailable,
-        cornerRadius = 22.dp,
-        modifier = Modifier.testTag("update_news_latest_card"),
-      ) {
+      // Search Bar
+      item {
+        OutlinedTextField(
+          value = searchQuery,
+          onValueChange = {
+            searchQuery = it
+            pageLimit = 8
+          },
+          placeholder = { Text(strings.infoLiveSearchPlaceholder) },
+          leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+          trailingIcon = {
+            if (searchQuery.isNotEmpty()) {
+              IconButton(onClick = { searchQuery = "" }) {
+                Icon(Icons.Default.Close, contentDescription = "Clear")
+              }
+            }
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedTextColor = MaterialTheme.colorScheme.onSurface,
+              unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+              focusedBorderColor = drxColors.neonCyan,
+              unfocusedBorderColor = drxColors.glassBorder,
+            ),
+          modifier = Modifier.fillMaxWidth().testTag("info_live_search_input"),
+        )
+      }
+
+      // Category Filter Chips
+      item {
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          items(InfoLiveFilter.entries, key = { it.id }) { filter ->
+            val selected = selectedFilter == filter
+            FilterChip(
+              selected = selected,
+              onClick = {
+                selectedFilter = filter
+                pageLimit = 8
+              },
+              label = { Text(if (isIndo) filter.labelId else filter.labelEn) },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = drxColors.electricBlue.copy(alpha = 0.24f),
+                  selectedLabelColor = drxColors.neonCyan,
+                ),
+              modifier = Modifier.testTag("info_live_filter_${filter.id}"),
+            )
+          }
+        }
+      }
+
+      // Unread Counter + Mark All Read + Multi-select Delete Actions
+      item {
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            Icon(
-              imageVector = Icons.Default.NewReleases,
-              contentDescription = null,
-              tint = statusColor,
-              modifier = Modifier.size(22.dp),
+          DrxStatusPill(
+            text = if (isIndo) "$unreadCount BELUM DIBACA" else "$unreadCount UNREAD",
+            color = if (unreadCount > 0) drxColors.neonCyan else drxColors.optimalGreen,
+            modifier = Modifier.testTag("info_live_unread_badge"),
+          )
+          Spacer(Modifier.weight(1f))
+          if (unreadCount > 0 && !selectionMode) {
+            DrxSecondaryButton(
+              label = strings.markAllReadBtn,
+              icon = Icons.Default.DoneAll,
+              onClick = {
+                val keys = fullFeed.filter { !it.isRead }.map { it.key }
+                mainViewModel?.markAllInfoLiveRead(keys)
+                mainViewModel?.markAllUpdatesRead()
+              },
+              modifier = Modifier.testTag("info_live_mark_all_read_btn"),
             )
-            Spacer(Modifier.width(8.dp))
+          }
+          DrxSecondaryButton(
+            label = if (selectionMode) strings.closeLabel else strings.infoLiveSelectModeBtn,
+            icon = Icons.Default.SelectAll,
+            onClick = {
+              selectionMode = !selectionMode
+              if (!selectionMode) selectedKeys = emptySet()
+            },
+            modifier = Modifier.testTag("info_live_select_mode_btn"),
+          )
+        }
+        if (selectionMode && selectedKeys.isNotEmpty()) {
+          Spacer(Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            DrxSecondaryButton(
+              label = "${strings.infoLiveMarkReadBtn} (${selectedKeys.size})",
+              icon = Icons.Default.DoneAll,
+              onClick = {
+                mainViewModel?.markInfoLiveItemsRead(selectedKeys.toList())
+                selectedKeys = emptySet()
+                selectionMode = false
+              },
+              modifier = Modifier.weight(1f).testTag("info_live_mark_selected_read_btn"),
+            )
+            DrxPrimaryButton(
+              label = "${strings.infoLiveDeleteSelectedBtn} (${selectedKeys.size})",
+              icon = Icons.Default.Delete,
+              accentColor = drxColors.alertCrimson,
+              onClick = {
+                mainViewModel?.deleteInfoLiveItems(selectedKeys.toList())
+                selectedKeys = emptySet()
+                selectionMode = false
+              },
+              modifier = Modifier.weight(1f).testTag("info_live_delete_selected_btn"),
+            )
+          }
+        }
+      }
+
+      // Latest OTA Release Metadata Card (shown when on ALL or LATEST_UPDATES)
+      if ((selectedFilter == InfoLiveFilter.ALL || selectedFilter == InfoLiveFilter.LATEST_UPDATES) && searchQuery.isBlank()) {
+        item {
+          DrxGlassCard(
+            accentColor = statusColor,
+            highlighted = uiState.isUpdateAvailable,
+            cornerRadius = 22.dp,
+            modifier = Modifier.testTag("update_news_latest_card"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(
+                  imageVector = Icons.Default.NewReleases,
+                  contentDescription = null,
+                  tint = statusColor,
+                  modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                  text = if (isIndo) "Rilis Terbaru" else "Latest Release",
+                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              DrxStatusPill(text = statusLabel, color = statusColor)
+            }
+
+            Spacer(Modifier.height(10.dp))
+            UpdateNewsMetaRow(if (isIndo) "Versi Terbaru" else "Latest Version", "v$displayVersionName (#$displayVersionCode)")
+            UpdateNewsMetaRow(if (isIndo) "Terpasang" else "Installed", "v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})")
+            UpdateNewsMetaRow(if (isIndo) "Tanggal Rilis" else "Release Date", displayReleaseDate)
+            UpdateNewsMetaRow(if (isIndo) "Kanal & Ukuran" else "Channel & Size", "${displayChannel.uppercase()} • $displaySize")
+
+            Spacer(Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              DrxSecondaryButton(
+                label = if (isIndo) "Periksa Update" else "Check Updates",
+                icon = Icons.Default.Refresh,
+                onClick = triggerRefresh,
+                modifier = Modifier.weight(1f).testTag("update_news_check_btn"),
+              )
+              if (uiState.isUpdateAvailable &&
+                target != null &&
+                target.versionCode > BuildConfig.VERSION_CODE &&
+                uiState.pipelineState != DrxUpdatePipelineState.REJECTED_WARNING
+              ) {
+                val actionLabel =
+                  if (uiState.pipelineState == DrxUpdatePipelineState.READY_TO_INSTALL) {
+                    if (isIndo) "Pasang Update" else "Install Update"
+                  } else {
+                    if (isIndo) "Unduh Update" else "Download Update"
+                  }
+                DrxPrimaryButton(
+                  label = actionLabel,
+                  icon =
+                    if (uiState.pipelineState == DrxUpdatePipelineState.READY_TO_INSTALL) {
+                      Icons.Default.SystemUpdate
+                    } else {
+                      Icons.Default.Download
+                    },
+                  accentColor = drxColors.optimalGreen,
+                  onClick = {
+                    if (uiState.pipelineState == DrxUpdatePipelineState.READY_TO_INSTALL) {
+                      updateViewModel.installVerifiedApk()
+                    } else {
+                      updateViewModel.startDownloadAndVerify()
+                    }
+                    onOpenUpdateCenter()
+                  },
+                  modifier = Modifier.weight(1f).testTag("update_news_download_btn"),
+                )
+              } else {
+                DrxPrimaryButton(
+                  label = strings.updateCenterTitle,
+                  icon = Icons.Default.SystemUpdate,
+                  onClick = onOpenUpdateCenter,
+                  modifier = Modifier.weight(1f).testTag("update_news_open_center_btn"),
+                )
+              }
+            }
+          }
+        }
+
+        if (target != null && target.versionCode > BuildConfig.VERSION_CODE) {
+          if (target.releaseNotes.isNotEmpty()) {
+            item {
+              DrxGlassCard(
+                accentColor = drxColors.neonCyan,
+                modifier = Modifier.testTag("update_news_whats_new_card"),
+              ) {
+                Text(
+                  text = if (isIndo) "Apa yang Baru" else "What's New",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = drxColors.neonCyan,
+                )
+                Spacer(Modifier.height(6.dp))
+                target.releaseNotes.forEach { note ->
+                  Text(
+                    text = "• $note",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+              }
+            }
+          }
+          if (target.bugFixes.isNotEmpty()) {
+            item {
+              DrxGlassCard(
+                accentColor = drxColors.optimalGreen,
+                modifier = Modifier.testTag("update_news_bug_fixes_card"),
+              ) {
+                Text(
+                  text = if (isIndo) "Perbaikan Bug" else "Bug Fixes",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = drxColors.optimalGreen,
+                )
+                Spacer(Modifier.height(6.dp))
+                target.bugFixes.forEach { fix ->
+                  Text(
+                    text = "• $fix",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+              }
+            }
+          }
+          if (target.improvements.isNotEmpty()) {
+            item {
+              DrxGlassCard(
+                accentColor = drxColors.electricBlue,
+                modifier = Modifier.testTag("update_news_improvements_card"),
+              ) {
+                Text(
+                  text = if (isIndo) "Peningkatan" else "Improvements",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = drxColors.electricBlue,
+                )
+                Spacer(Modifier.height(6.dp))
+                target.improvements.forEach { imp ->
+                  Text(
+                    text = "• $imp",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (isRefreshing) {
+        item {
+          InfoLiveShimmerSkeletonList(animationsEnabled = prefs.animationsEnabled, count = 2)
+        }
+      } else if (visibleItems.isEmpty()) {
+        item {
+          DrxGlassCard(
+            accentColor = drxColors.electricBlue,
+            modifier = Modifier.testTag("info_live_empty_card"),
+          ) {
             Text(
-              text = if (isIndo) "Rilis Terbaru" else "Latest Release",
+              text = strings.infoLiveEmptyTitle,
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
               color = MaterialTheme.colorScheme.onSurface,
             )
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = strings.infoLiveEmptyBody,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
-          DrxStatusPill(text = statusLabel, color = statusColor)
         }
-
-        Spacer(Modifier.height(12.dp))
-        UpdateNewsMetaRow(
-          label = if (isIndo) "Nama Versi" else "Version Name",
-          value = "v$displayVersionName (#$displayVersionCode)",
-        )
-        UpdateNewsMetaRow(
-          label = if (isIndo) "Versi Terpasang" else "Installed",
-          value = "v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
-        )
-        UpdateNewsMetaRow(
-          label = if (isIndo) "Tanggal Rilis" else "Release Date",
-          value = displayReleaseDate,
-        )
-        UpdateNewsMetaRow(
-          label = if (isIndo) "Kanal Rilis" else "Channel",
-          value = displayChannel.uppercase(),
-        )
-        UpdateNewsMetaRow(
-          label = if (isIndo) "Ukuran Unduhan" else "Download Size",
-          value = displaySize,
-        )
-        UpdateNewsMetaRow(
-          label = if (isIndo) "Status Pembaruan" else "Update Status",
-          value = uiState.statusMessage.ifBlank { statusLabel },
-        )
-
-        Spacer(Modifier.height(14.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          DrxSecondaryButton(
-            label = if (isIndo) "Periksa Update" else "Check Updates",
-            icon = Icons.Default.Refresh,
-            onClick = { updateViewModel.checkForUpdatesAuto(forceRefresh = true) },
-            modifier = Modifier.weight(1f).testTag("update_news_check_btn"),
-          )
-          if (uiState.isUpdateAvailable &&
-            target != null &&
-            target.versionCode > BuildConfig.VERSION_CODE &&
-            uiState.pipelineState != DrxUpdatePipelineState.REJECTED_WARNING
-          ) {
-            val actionLabel =
-              if (uiState.pipelineState == DrxUpdatePipelineState.READY_TO_INSTALL) {
-                if (isIndo) "Pasang Update" else "Install Update"
-              } else {
-                if (isIndo) "Unduh Update" else "Download Update"
+      } else {
+        items(visibleItems, key = { it.key }) { item ->
+          InfoLiveArticleCard(
+            item = item,
+            selectionMode = selectionMode,
+            isSelected = selectedKeys.contains(item.key),
+            onCardClick = {
+              mainViewModel?.markInfoLiveItemsRead(listOf(item.key))
+              if (item.key.startsWith("changelog_")) {
+                mainViewModel?.markUpdateRead(item.key.removePrefix("changelog_"))
               }
-            DrxPrimaryButton(
-              label = actionLabel,
-              icon =
-                if (uiState.pipelineState == DrxUpdatePipelineState.READY_TO_INSTALL) {
-                  Icons.Default.SystemUpdate
-                } else {
-                  Icons.Default.Download
-                },
-              accentColor = drxColors.optimalGreen,
-              onClick = {
-                if (uiState.pipelineState == DrxUpdatePipelineState.READY_TO_INSTALL) {
-                  updateViewModel.installVerifiedApk()
-                } else {
-                  updateViewModel.startDownloadAndVerify()
-                }
-                onOpenUpdateCenter()
-              },
-              modifier = Modifier.weight(1f).testTag("update_news_download_btn"),
-            )
-          } else {
-            DrxPrimaryButton(
-              label = strings.updateCenterTitle,
-              icon = Icons.Default.SystemUpdate,
-              onClick = onOpenUpdateCenter,
-              modifier = Modifier.weight(1f).testTag("update_news_open_center_btn"),
-            )
-          }
-        }
-      }
-    }
-
-    // What's New Card
-    if (whatsNewText.isNotBlank()) {
-      item {
-        DrxGlassCard(
-          accentColor = drxColors.neonCyan,
-          modifier = Modifier.testTag("update_news_whats_new_card"),
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.Default.NewReleases,
-              contentDescription = null,
-              tint = drxColors.neonCyan,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-              text = if (isIndo) "Apa yang Baru" else "What's New",
-              style = MaterialTheme.typography.titleMedium,
-            )
-          }
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text = whatsNewText,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+              detailItem = item.copy(isRead = true)
+            },
+            onToggleSelect = {
+              selectedKeys =
+                if (selectedKeys.contains(item.key)) selectedKeys - item.key
+                else selectedKeys + item.key
+            },
+            onQuickMarkRead = {
+              mainViewModel?.markInfoLiveItemsRead(listOf(item.key))
+              if (item.key.startsWith("changelog_")) {
+                mainViewModel?.markUpdateRead(item.key.removePrefix("changelog_"))
+              }
+            },
           )
         }
-      }
-    }
 
-    // Bug Fixes Card
-    if (bugFixes.isNotEmpty()) {
-      item {
-        DrxGlassCard(
-          accentColor = drxColors.optimalGreen,
-          modifier = Modifier.testTag("update_news_bug_fixes_card"),
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.Default.Build,
-              contentDescription = null,
-              tint = drxColors.optimalGreen,
-              modifier = Modifier.size(18.dp),
+        if (filteredFeed.size > visibleItems.size) {
+          item {
+            DrxSecondaryButton(
+              label = "${strings.infoLiveLoadMoreBtn} (${filteredFeed.size - visibleItems.size})",
+              onClick = { pageLimit += 6 },
+              modifier = Modifier.fillMaxWidth().testTag("info_live_load_more_btn"),
             )
-            Spacer(Modifier.width(8.dp))
-            Text(
-              text = if (isIndo) "Perbaikan Bug" else "Bug Fixes",
-              style = MaterialTheme.typography.titleMedium,
-            )
-          }
-          Spacer(Modifier.height(8.dp))
-          bugFixes.forEach { fix ->
-            UpdateNewsBulletRow(text = fix, accent = drxColors.optimalGreen)
           }
         }
       }
     }
+  }
 
-    // Improvements Card
-    if (improvements.isNotEmpty()) {
-      item {
-        DrxGlassCard(
-          accentColor = drxColors.electricBlue,
-          modifier = Modifier.testTag("update_news_improvements_card"),
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.TrendingUp,
-              contentDescription = null,
-              tint = drxColors.electricBlue,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-              text = if (isIndo) "Peningkatan" else "Improvements",
-              style = MaterialTheme.typography.titleMedium,
-            )
-          }
-          Spacer(Modifier.height(8.dp))
-          improvements.forEach { imp ->
-            UpdateNewsBulletRow(text = imp, accent = drxColors.electricBlue)
-          }
+  detailItem?.let { item ->
+    InfoLiveDetailModal(
+      item = item,
+      isIndo = isIndo,
+      onActionClick = { routeOrUrl ->
+        if (routeOrUrl.startsWith("https://", ignoreCase = true)) {
+          onOpenExternalUrl(routeOrUrl)
+        } else {
+          onOpenRoute(routeOrUrl)
         }
-      }
-    }
-
-    // Release Archive
-    item {
-      DrxSectionHeader(title = if (isIndo) "Riwayat Rilis DRX" else "DRX Release History")
-    }
-
-    items(DrxUpdateCatalog.entries, key = { it.versionNumber }) { entry ->
-      DrxGlassCard(accentColor = drxColors.electricBlue) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "v${entry.versionNumber} — ${entry.title}",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-          )
-          DrxStatusPill(text = entry.releaseDate, color = drxColors.neonCyan)
-        }
-        val entrySummary =
-          entry.newFeatures.firstOrNull() ?: entry.additionalNotes
-        if (entrySummary.isNotBlank()) {
-          Spacer(Modifier.height(6.dp))
-          Text(
-            text = entrySummary,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        if (entry.bugFixes.isNotEmpty()) {
-          Spacer(Modifier.height(8.dp))
-          DrxHairlineDivider()
-          Spacer(Modifier.height(6.dp))
-          entry.bugFixes.take(3).forEach { fix ->
-            UpdateNewsBulletRow(text = fix, accent = drxColors.optimalGreen)
-          }
-        }
-      }
-    }
+      },
+      onDismiss = { detailItem = null },
+    )
   }
 }
 
@@ -385,28 +617,6 @@ private fun UpdateNewsMetaRow(label: String, value: String) {
       text = value,
       style = DrxTypographyTokens.numericReadout.copy(fontWeight = FontWeight.SemiBold),
       color = MaterialTheme.colorScheme.onSurface,
-    )
-  }
-}
-
-@Composable
-private fun UpdateNewsBulletRow(text: String, accent: Color) {
-  Row(
-    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-    verticalAlignment = Alignment.Top,
-  ) {
-    Icon(
-      imageVector = Icons.Default.CheckCircle,
-      contentDescription = null,
-      tint = accent,
-      modifier = Modifier.padding(top = 2.dp).size(14.dp),
-    )
-    Spacer(Modifier.width(8.dp))
-    Text(
-      text = text,
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurface,
-      modifier = Modifier.weight(1f),
     )
   }
 }

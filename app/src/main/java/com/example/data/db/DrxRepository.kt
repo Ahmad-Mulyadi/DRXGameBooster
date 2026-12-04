@@ -22,8 +22,11 @@ class DrxRepository(private val database: DrxDatabase) {
   private val gameStorageHistoryDao = database.gameStorageHistoryDao()
   private val permissionAuditDao = database.permissionAuditDao()
   private val remoteAnnouncementDao = database.remoteAnnouncementDao()
+  private val infoLiveStateDao = database.infoLiveStateDao()
 
   val allGames: Flow<List<GameEntity>> = gameDao.observeAllGames()
+  val installedGames: Flow<List<GameEntity>> = gameDao.observeInstalledGames()
+  val archivedGames: Flow<List<GameEntity>> = gameDao.observeArchivedGames()
   val allSessions: Flow<List<GameSessionEntity>> = sessionDao.observeAllSessions()
   val recentSessions: Flow<List<GameSessionEntity>> = sessionDao.observeRecentSessions(10)
   val recentNetworkTests: Flow<List<NetworkTestEntity>> = networkTestDao.observeRecentTests()
@@ -42,8 +45,11 @@ class DrxRepository(private val database: DrxDatabase) {
   val gameStorageHistory: Flow<List<GameStorageHistoryEntity>> = gameStorageHistoryDao.observeAll()
   val permissionAuditLogs: Flow<List<PermissionAuditEntity>> = permissionAuditDao.observeAll()
   val remoteAnnouncements: Flow<List<RemoteAnnouncementEntity>> = remoteAnnouncementDao.observeAll()
+  val infoLiveStates: Flow<List<InfoLiveItemStateEntity>> = infoLiveStateDao.observeAll()
 
   suspend fun getNotesSnapshot(): List<GamingNoteEntity> = allNotes.first()
+
+  suspend fun getAllGamesSnapshot(): List<GameEntity> = gameDao.getAllSnapshot()
 
   suspend fun seedGamesIfAbsent(games: List<GameEntity>) {
     gameDao.insertAllIgnore(games)
@@ -70,6 +76,32 @@ class DrxRepository(private val database: DrxDatabase) {
 
   suspend fun deleteGame(packageName: String) {
     gameDao.deleteGame(packageName)
+  }
+
+  suspend fun markGameUninstalled(packageName: String, uninstalledAtMs: Long = System.currentTimeMillis()) {
+    gameDao.markUninstalled(packageName, uninstalledAtMs)
+  }
+
+  suspend fun restoreReinstalledGame(
+    packageName: String,
+    appName: String,
+    versionName: String = "",
+    versionCode: Long = 0L,
+  ) {
+    gameDao.restoreReinstalled(packageName, appName, versionName, versionCode)
+  }
+
+  suspend fun updateGameVersionMeta(
+    packageName: String,
+    versionName: String,
+    versionCode: Long,
+    firstDetectedAtMs: Long,
+  ) {
+    gameDao.updateVersionMeta(packageName, versionName, versionCode, firstDetectedAtMs)
+  }
+
+  suspend fun updateGameNotes(packageName: String, notes: String) {
+    gameDao.updateNotes(packageName, notes)
   }
 
   suspend fun recordSession(session: GameSessionEntity) {
@@ -113,6 +145,18 @@ class DrxRepository(private val database: DrxDatabase) {
 
   suspend fun insertAnnouncement(item: AnnouncementHistoryEntity) {
     announcementHistoryDao.insertAnnouncement(item)
+  }
+
+  suspend fun markAnnouncementRead(id: Long) {
+    announcementHistoryDao.markRead(id)
+  }
+
+  suspend fun markAllAnnouncementsRead() {
+    announcementHistoryDao.markAllRead()
+  }
+
+  suspend fun softDeleteAnnouncement(id: Long) {
+    announcementHistoryDao.softDeleteById(id)
   }
 
   suspend fun clearAnnouncements() {
@@ -320,6 +364,32 @@ class DrxRepository(private val database: DrxDatabase) {
     remoteAnnouncementDao.clearAll()
   }
 
+  suspend fun markInfoLiveItemsRead(keys: List<String>, read: Boolean = true) {
+    if (keys.isEmpty()) return
+    val existing = infoLiveStateDao.getAllSnapshot().associateBy { it.itemKey }
+    val now = System.currentTimeMillis()
+    val updated =
+      keys.distinct().map { key ->
+        val prev = existing[key]
+        if (prev != null) prev.copy(isRead = read, updatedAtMs = now)
+        else InfoLiveItemStateEntity(itemKey = key, isRead = read, isDeleted = false, updatedAtMs = now)
+      }
+    infoLiveStateDao.upsertAll(updated)
+  }
+
+  suspend fun markInfoLiveItemsDeleted(keys: List<String>) {
+    if (keys.isEmpty()) return
+    val existing = infoLiveStateDao.getAllSnapshot().associateBy { it.itemKey }
+    val now = System.currentTimeMillis()
+    val updated =
+      keys.distinct().map { key ->
+        val prev = existing[key]
+        if (prev != null) prev.copy(isDeleted = true, isRead = true, updatedAtMs = now)
+        else InfoLiveItemStateEntity(itemKey = key, isRead = true, isDeleted = true, updatedAtMs = now)
+      }
+    infoLiveStateDao.upsertAll(updated)
+  }
+
   suspend fun clearAllData() {
     gameDao.clearAll()
     sessionDao.clearAll()
@@ -338,5 +408,6 @@ class DrxRepository(private val database: DrxDatabase) {
     gameStorageHistoryDao.clearAll()
     permissionAuditDao.clearAll()
     remoteAnnouncementDao.clearAll()
+    infoLiveStateDao.clearAll()
   }
 }

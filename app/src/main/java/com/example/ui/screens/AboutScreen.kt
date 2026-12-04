@@ -214,13 +214,22 @@ fun AboutScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            DerrexGlowingEmblem(size = 76.dp, animationsEnabled = prefs.animationsEnabled)
+            DerrexGlowingEmblem(size = 82.dp, animationsEnabled = prefs.animationsEnabled)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-              DrxStatusPill(
-                text = strings.officialDeveloperBadge,
-                color = drxColors.neonCyan,
-              )
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                DrxStatusPill(
+                  text = strings.officialDeveloperBadge,
+                  color = drxColors.neonCyan,
+                )
+                DrxStatusPill(
+                  text = "v${BuildConfig.VERSION_NAME}",
+                  color = drxColors.electricBlue,
+                )
+              }
               Spacer(Modifier.height(6.dp))
               Text(
                 text = "DERREX",
@@ -231,7 +240,7 @@ fun AboutScreen(
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
-                text = strings.officialDeveloperIdentity,
+                text = "${strings.officialDeveloperIdentity} • ${strings.buildLabel} #${BuildConfig.VERSION_CODE}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -705,7 +714,7 @@ fun AboutScreen(
           val hasUnreadLog =
             DrxUpdateCatalog.entries.any { !prefs.readUpdateVersions.contains(it.versionNumber) }
           ActionLinkRow(
-            label = strings.updateLogTitle,
+            label = "${strings.infoLiveTitle} • ${strings.updateLogTitle}",
             icon = Icons.Default.Update,
             accent = drxColors.neonCyan,
             badgeText = if (hasUnreadLog) strings.unreadBadgeLabel else null,

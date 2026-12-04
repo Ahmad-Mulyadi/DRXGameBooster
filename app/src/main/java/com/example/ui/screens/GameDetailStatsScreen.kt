@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -28,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -130,12 +133,30 @@ fun GameDetailStatsScreen(
   var is30DaysChart by remember { mutableStateOf(false) }
   var historyFilter by remember { mutableStateOf(StatsTimeFilter.ALL) }
   var showClearConfirm by remember { mutableStateOf(false) }
+  var showUninstallConfirm by remember { mutableStateOf(false) }
+  var pendingUninstallPkg by remember { mutableStateOf<String?>(null) }
+
+  val uninstallLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+      pendingUninstallPkg?.let { pkg ->
+        viewModel.onGameUninstallReturned(pkg)
+      }
+      pendingUninstallPkg = null
+      viewModel.loadGameDetailStatistics(packageName)
+    }
 
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner, packageName) {
     val observer =
       LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_RESUME) {
+          val pending = pendingUninstallPkg
+          if (pending != null) {
+            viewModel.onGameUninstallReturned(pending)
+            pendingUninstallPkg = null
+          } else {
+            viewModel.reconcileInstalledPackages()
+          }
           viewModel.loadGameDetailStatistics(packageName)
         }
       }
@@ -319,10 +340,16 @@ fun GameDetailStatsScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  val isGameArchivedOrMissing = drxGame?.isArchived == true || !info.isInstalled
                   item {
                     DrxStatusPill(
-                      text = if (info.isInstalled) strings.installedStatus else strings.notInstalledStatus,
-                      color = if (info.isInstalled) drxColors.optimalGreen else drxColors.alertCrimson,
+                      text =
+                        if (!isGameArchivedOrMissing) strings.installedStatus
+                        else strings.uninstalledBadge,
+                      color =
+                        if (!isGameArchivedOrMissing) drxColors.optimalGreen
+                        else drxColors.warningAmber,
+                      modifier = Modifier.testTag("detail_install_status_pill"),
                     )
                   }
                   if (stats.systemUsage.isCurrentlyForeground) {
@@ -350,7 +377,7 @@ fun GameDetailStatsScreen(
             }
             Spacer(Modifier.height(14.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              if (info.isInstalled && drxGame != null) {
+              if (info.isInstalled && drxGame != null && !drxGame.isArchived) {
                 DrxPrimaryButton(
                   label = strings.boostAndPlayBtn,
                   icon = Icons.Default.PlayArrow,
@@ -366,6 +393,15 @@ fun GameDetailStatsScreen(
                   modifier = Modifier.height(48.dp),
                 )
               }
+            }
+            if (info.isInstalled && drxGame?.isArchived != true) {
+              Spacer(Modifier.height(8.dp))
+              DrxDangerButton(
+                label = strings.uninstallGameBtn,
+                icon = Icons.Default.DeleteForever,
+                onClick = { showUninstallConfirm = true },
+                modifier = Modifier.fillMaxWidth().testTag("detail_uninstall_game_btn"),
+              )
             }
           }
         }
@@ -474,6 +510,15 @@ fun GameDetailStatsScreen(
           info.installSourceLabel ?: strings.notAvailableLabel,
         )
       }
+    }
+
+    // 2B. GAME NOTES & ARCHIVE LIFECYCLE
+    item {
+      GameNotesAndLifecycleCard(
+        drxGame = drxGame,
+        isIndo = isIndo,
+        onSaveNotes = { updated -> viewModel.updateGameNotes(packageName, updated) },
+      )
     }
 
     // 3. PLAYTIME STATISTICS
@@ -875,6 +920,29 @@ fun GameDetailStatsScreen(
         )
       }
     }
+  }
+
+  if (showUninstallConfirm) {
+    val targetAppName = stats?.gameInfo?.appName ?: drxGame?.appName ?: packageName
+    UninstallGameConfirmationModal(
+      appName = targetAppName,
+      packageName = packageName,
+      onConfirmUninstall = {
+        showUninstallConfirm = false
+        pendingUninstallPkg = packageName
+        runCatching {
+          uninstallLauncher.launch(viewModel.tweaksManager.buildUninstallIntent(packageName))
+        }.onFailure {
+          runCatching {
+            val fallback = viewModel.tweaksManager.buildUninstallIntent(packageName).apply {
+              addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallback)
+          }
+        }
+      },
+      onDismiss = { showUninstallConfirm = false },
+    )
   }
 }
 

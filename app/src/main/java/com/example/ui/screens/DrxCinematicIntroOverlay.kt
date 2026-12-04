@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
 import com.example.i18n.LocalStrings
 import com.example.ui.theme.BorderHairline
@@ -58,9 +61,11 @@ import com.example.ui.theme.CinematicElectricBlue
 import com.example.ui.theme.CinematicNeonCyan
 import com.example.ui.theme.DrxAetherParticleLayer
 import com.example.ui.theme.DrxAnimatedGifLogo
+import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.GraphiteSecondary
 import com.example.ui.theme.IceBlue
 import com.example.ui.theme.SilverChrome
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMain
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.rememberDrxAnimationsActive
@@ -351,6 +356,24 @@ fun DrxCinematicIntroOverlay(
           style = MaterialTheme.typography.bodySmall,
           color = TextSecondary,
           textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        LinearProgressIndicator(
+          progress = { (if (motionActive) t else 1f).coerceIn(0f, 1f) },
+          modifier =
+            Modifier
+              .width(156.dp)
+              .height(3.dp)
+              .clip(RoundedCornerShape(50))
+              .testTag("intro_progress_indicator"),
+          color = CinematicNeonCyan,
+          trackColor = SurfaceElevated,
+        )
+        Spacer(Modifier.height(10.dp))
+        DrxStatusPill(
+          text = "v${BuildConfig.VERSION_NAME}",
+          color = CinematicElectricBlue,
+          modifier = Modifier.testTag("intro_version_pill"),
         )
       }
     }

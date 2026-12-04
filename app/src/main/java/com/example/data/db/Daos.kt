@@ -12,6 +12,15 @@ interface GameDao {
   @Query("SELECT * FROM games ORDER BY isFavorite DESC, lastPlayedAt DESC, appName ASC")
   fun observeAllGames(): Flow<List<GameEntity>>
 
+  @Query("SELECT * FROM games WHERE isInstalled = 1 AND isArchived = 0 ORDER BY isFavorite DESC, lastPlayedAt DESC, appName ASC")
+  fun observeInstalledGames(): Flow<List<GameEntity>>
+
+  @Query("SELECT * FROM games WHERE isArchived = 1 OR isInstalled = 0 ORDER BY uninstalledAtMs DESC, lastPlayedAt DESC, appName ASC")
+  fun observeArchivedGames(): Flow<List<GameEntity>>
+
+  @Query("SELECT * FROM games")
+  suspend fun getAllSnapshot(): List<GameEntity>
+
   @Query("SELECT * FROM games WHERE packageName = :pkg LIMIT 1")
   suspend fun getGame(pkg: String): GameEntity?
 
@@ -23,6 +32,18 @@ interface GameDao {
 
   @Update
   suspend fun updateGame(game: GameEntity)
+
+  @Query("UPDATE games SET isInstalled = 0, isArchived = 1, uninstalledAtMs = :uninstalledAtMs WHERE packageName = :pkg")
+  suspend fun markUninstalled(pkg: String, uninstalledAtMs: Long)
+
+  @Query("UPDATE games SET isInstalled = 1, isArchived = 0, uninstalledAtMs = 0, appName = :appName, lastKnownVersionName = :versionName, lastKnownVersionCode = :versionCode WHERE packageName = :pkg")
+  suspend fun restoreReinstalled(pkg: String, appName: String, versionName: String, versionCode: Long)
+
+  @Query("UPDATE games SET lastKnownVersionName = :versionName, lastKnownVersionCode = :versionCode, firstDetectedAtMs = CASE WHEN firstDetectedAtMs = 0 THEN :firstDetectedAtMs ELSE firstDetectedAtMs END WHERE packageName = :pkg")
+  suspend fun updateVersionMeta(pkg: String, versionName: String, versionCode: Long, firstDetectedAtMs: Long)
+
+  @Query("UPDATE games SET previousNotes = :notes WHERE packageName = :pkg")
+  suspend fun updateNotes(pkg: String, notes: String)
 
   @Query("DELETE FROM games WHERE packageName = :pkg")
   suspend fun deleteGame(pkg: String)
@@ -75,11 +96,20 @@ interface NoteDao {
 
 @Dao
 interface AnnouncementHistoryDao {
-  @Query("SELECT * FROM announcement_history ORDER BY deliveredAt DESC LIMIT 50")
+  @Query("SELECT * FROM announcement_history WHERE isDeleted = 0 ORDER BY deliveredAt DESC LIMIT 50")
   fun observeRecentAnnouncements(): Flow<List<AnnouncementHistoryEntity>>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertAnnouncement(item: AnnouncementHistoryEntity): Long
+
+  @Query("UPDATE announcement_history SET isRead = 1 WHERE id = :id")
+  suspend fun markRead(id: Long)
+
+  @Query("UPDATE announcement_history SET isRead = 1 WHERE isRead = 0")
+  suspend fun markAllRead()
+
+  @Query("UPDATE announcement_history SET isDeleted = 1 WHERE id = :id")
+  suspend fun softDeleteById(id: Long)
 
   @Query("DELETE FROM announcement_history")
   suspend fun clearAll()
@@ -310,3 +340,20 @@ interface RemoteAnnouncementDao {
   suspend fun clearAll()
 }
 
+@Dao
+interface InfoLiveStateDao {
+  @Query("SELECT * FROM info_live_state")
+  fun observeAll(): Flow<List<InfoLiveItemStateEntity>>
+
+  @Query("SELECT * FROM info_live_state")
+  suspend fun getAllSnapshot(): List<InfoLiveItemStateEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(item: InfoLiveItemStateEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAll(items: List<InfoLiveItemStateEntity>)
+
+  @Query("DELETE FROM info_live_state")
+  suspend fun clearAll()
+}

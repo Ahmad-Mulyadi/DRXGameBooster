@@ -397,10 +397,10 @@ fun ToolsHubScreen(
             ),
             ToolEntry(
               ToolRoutes.UPDATE_NEWS,
-              strings.updateNewsTitle,
-              strings.updateNewsSub,
+              strings.infoLiveTitle,
+              strings.infoLiveSub,
               Icons.Default.Description,
-              "NEW",
+              "LIVE",
               true,
             ),
             ToolEntry(

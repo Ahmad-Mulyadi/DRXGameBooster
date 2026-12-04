@@ -86,6 +86,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.model.DrxUpdatePipelineState
+import com.example.data.model.InfoLiveFilter
 import com.example.data.model.LanguageMode
 import com.example.data.model.SessionGuardAlertType
 import com.example.data.model.UpdateOfferPolicyState
@@ -265,6 +266,7 @@ class MainActivity : ComponentActivity() {
   override fun onResume() {
     super.onResume()
     mainViewModelRef?.onHostAppResumed()
+    mainViewModelRef?.reconcileInstalledPackages()
     mainViewModelRef?.refreshSystemStates()
     mainViewModelRef?.syncAnnouncementSchedule(false)
     mainViewModelRef?.syncRemoteControl(forcePopupCheck = false)
@@ -294,6 +296,7 @@ fun DrxRootShell(
   val telemetry by mainViewModel.telemetry.collectAsStateWithLifecycle()
   val telemetryHistory by mainViewModel.telemetryHistory.collectAsStateWithLifecycle()
   val games by mainViewModel.games.collectAsStateWithLifecycle()
+  val allTrackedGames by mainViewModel.allTrackedGames.collectAsStateWithLifecycle()
   val installedApps by mainViewModel.installedApps.collectAsStateWithLifecycle()
   val isScanningGames by mainViewModel.isScanningGames.collectAsStateWithLifecycle()
   val allSessions by mainViewModel.allSessions.collectAsStateWithLifecycle()
@@ -664,7 +667,7 @@ fun DrxRootShell(
               GameDetailStatsScreen(
                 packageName = pkg,
                 prefs = prefs,
-                games = games,
+                games = allTrackedGames,
                 sessions = allSessions,
                 viewModel = mainViewModel,
                 onBack = { navController.popBackStack() },
@@ -684,13 +687,30 @@ fun DrxRootShell(
               )
             }
             composable(MainRoutes.UPDATE_LOG) {
-              UpdateLogScreen(
-                prefs = prefs,
-                viewModel = mainViewModel,
+              UpdateNewsScreen(
+                updateViewModel = updateViewModel,
+                mainViewModel = mainViewModel,
+                initialFilter = InfoLiveFilter.UPDATE_LOG,
+                onOpenUpdateCenter = { navController.navigate(ToolRoutes.UPDATE_CENTER) { launchSingleTop = true } },
+                onOpenAnnouncementSettings = { navController.navigate("announcement_settings") { launchSingleTop = true } },
+                onOpenRoute = { route -> handleDrxActionUrl(route) },
+                onOpenExternalUrl = { url -> handleDrxActionUrl(url) },
                 onBack = { navController.popBackStack() },
               )
             }
             composable(MainRoutes.ANNOUNCEMENT_CENTER) {
+              UpdateNewsScreen(
+                updateViewModel = updateViewModel,
+                mainViewModel = mainViewModel,
+                initialFilter = InfoLiveFilter.ANNOUNCEMENTS,
+                onOpenUpdateCenter = { navController.navigate(ToolRoutes.UPDATE_CENTER) { launchSingleTop = true } },
+                onOpenAnnouncementSettings = { navController.navigate("announcement_settings") { launchSingleTop = true } },
+                onOpenRoute = { route -> handleDrxActionUrl(route) },
+                onOpenExternalUrl = { url -> handleDrxActionUrl(url) },
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable("announcement_settings") {
               AnnouncementCenterScreen(
                 prefs = prefs,
                 history = announcementHistory,
@@ -883,7 +903,12 @@ fun DrxRootShell(
             composable(ToolRoutes.UPDATE_NEWS) {
               UpdateNewsScreen(
                 updateViewModel = updateViewModel,
+                mainViewModel = mainViewModel,
+                initialFilter = InfoLiveFilter.ALL,
                 onOpenUpdateCenter = { navController.navigate(ToolRoutes.UPDATE_CENTER) { launchSingleTop = true } },
+                onOpenAnnouncementSettings = { navController.navigate("announcement_settings") { launchSingleTop = true } },
+                onOpenRoute = { route -> handleDrxActionUrl(route) },
+                onOpenExternalUrl = { url -> handleDrxActionUrl(url) },
                 onBack = { navController.popBackStack() },
               )
             }

@@ -5,9 +5,11 @@ import android.content.Context
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
@@ -273,12 +275,20 @@ class DrxRebuildIntegrationTests {
       updateVm.uiState.value.selectedManifest?.versionName == "1.35.0"
     }
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("update_news_list")
+      .performScrollToNode(hasTestTag("update_news_latest_card"))
     composeTestRule.onNodeWithTag("update_news_latest_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("update_news_whats_new_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("update_news_bug_fixes_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("update_news_improvements_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("update_news_download_btn").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Persistent floating service recovery").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_news_list")
+      .performScrollToNode(hasTestTag("update_news_whats_new_card"))
+    composeTestRule.onNodeWithTag("update_news_whats_new_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_news_list")
+      .performScrollToNode(hasTestTag("update_news_bug_fixes_card"))
+    composeTestRule.onNodeWithTag("update_news_bug_fixes_card").assertIsDisplayed()
+    composeTestRule.onNodeWithText("• Persistent floating service recovery").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_news_list")
+      .performScrollToNode(hasTestTag("update_news_improvements_card"))
+    composeTestRule.onNodeWithTag("update_news_improvements_card").assertIsDisplayed()
   }
 
   @Test

@@ -26,8 +26,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     GameStorageHistoryEntity::class,
     PermissionAuditEntity::class,
     RemoteAnnouncementEntity::class,
+    InfoLiveItemStateEntity::class,
   ],
-  version = 8,
+  version = 9,
   exportSchema = false,
 )
 abstract class DrxDatabase : RoomDatabase() {
@@ -64,6 +65,8 @@ abstract class DrxDatabase : RoomDatabase() {
   abstract fun permissionAuditDao(): PermissionAuditDao
 
   abstract fun remoteAnnouncementDao(): RemoteAnnouncementDao
+
+  abstract fun infoLiveStateDao(): InfoLiveStateDao
 
   companion object {
     @Volatile private var INSTANCE: DrxDatabase? = null
@@ -363,6 +366,31 @@ abstract class DrxDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_8_9 =
+      object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `isInstalled` INTEGER NOT NULL DEFAULT 1")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `isArchived` INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `uninstalledAtMs` INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `firstDetectedAtMs` INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `lastKnownVersionName` TEXT NOT NULL DEFAULT ''")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `lastKnownVersionCode` INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `previousNotes` TEXT NOT NULL DEFAULT ''")
+          db.execSQL("ALTER TABLE `announcement_history` ADD COLUMN `isRead` INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE `announcement_history` ADD COLUMN `isDeleted` INTEGER NOT NULL DEFAULT 0")
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `info_live_state` (
+              `itemKey` TEXT NOT NULL PRIMARY KEY,
+              `isRead` INTEGER NOT NULL DEFAULT 0,
+              `isDeleted` INTEGER NOT NULL DEFAULT 0,
+              `updatedAtMs` INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+          )
+        }
+      }
+
     fun getInstance(context: Context): DrxDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -380,6 +408,7 @@ abstract class DrxDatabase : RoomDatabase() {
                 MIGRATION_5_6,
                 MIGRATION_6_7,
                 MIGRATION_7_8,
+                MIGRATION_8_9,
               )
               .build()
               .also { INSTANCE = it }

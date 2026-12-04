@@ -419,6 +419,28 @@ interface AppStrings {
   val customizationStudioTitle: String
   val smartAutomationTitle: String
   val maintenanceModeTitle: String
+  // v1.40.5 Info Live, Uninstall Game Archive, Splash & Landscape Cockpit
+  val infoLiveTitle: String
+  val infoLiveSub: String
+  val infoLiveSearchPlaceholder: String
+  val infoLiveEmptyTitle: String
+  val infoLiveEmptyBody: String
+  val infoLiveLoadMoreBtn: String
+  val infoLiveSelectModeBtn: String
+  val infoLiveDeleteSelectedBtn: String
+  val infoLiveMarkReadBtn: String
+  val uninstallGameBtn: String
+  val uninstallConfirmTitle: String
+  val uninstallConfirmBody: String
+  val archivedGamesTab: String
+  val activeGamesTab: String
+  val uninstalledBadge: String
+  val restoredOnReinstallHint: String
+  val deleteArchiveBtn: String
+  val gameNotesLabel: String
+  val gameNotesHint: String
+  val buildLabel: String
+  val landscapeCockpitBadge: String
 
   fun profileName(profile: GamingProfile): String =
     when (profile) {
@@ -854,6 +876,27 @@ object IndonesianStrings : AppStrings {
   override val customizationStudioTitle = "DRX Customization Studio"
   override val smartAutomationTitle = "Smart Automation"
   override val maintenanceModeTitle = "Mode Maintenance DRX"
+  override val infoLiveTitle = "DRX Info Live"
+  override val infoLiveSub = "Pusat info terpadu: Update Log, Pengumuman, Tips & Status Sistem"
+  override val infoLiveSearchPlaceholder = "Cari catatan rilis, pengumuman, tips, atau status..."
+  override val infoLiveEmptyTitle = "Belum Ada Info"
+  override val infoLiveEmptyBody = "Coba ubah kata kunci pencarian atau pilih kategori lain untuk melihat pembaruan DRX."
+  override val infoLiveLoadMoreBtn = "Muat Lebih Banyak"
+  override val infoLiveSelectModeBtn = "Pilih"
+  override val infoLiveDeleteSelectedBtn = "Hapus Terpilih"
+  override val infoLiveMarkReadBtn = "Tandai Dibaca"
+  override val uninstallGameBtn = "Uninstall Game"
+  override val uninstallConfirmTitle = "Copot Pemasangan Game?"
+  override val uninstallConfirmBody = "Android akan membuka dialog uninstall resmi. Setelah dihapus, histori playtime, sesi, dan catatan Anda akan disimpan ke Archived Games tanpa duplikasi jika dipasang ulang."
+  override val archivedGamesTab = "Archived Games"
+  override val activeGamesTab = "Game Terpasang"
+  override val uninstalledBadge = "UNINSTALLED"
+  override val restoredOnReinstallHint = "Histori & sesi tersimpan akan otomatis digabung saat game dipasang kembali."
+  override val deleteArchiveBtn = "Hapus Arsip"
+  override val gameNotesLabel = "Catatan Game"
+  override val gameNotesHint = "Tambahkan catatan taktis atau sensitivitas untuk game ini..."
+  override val buildLabel = "Build"
+  override val landscapeCockpitBadge = "LANDSCAPE COCKPIT"
 }
 
 object EnglishStrings : AppStrings {
@@ -1260,6 +1303,27 @@ object EnglishStrings : AppStrings {
   override val customizationStudioTitle = "DRX Customization Studio"
   override val smartAutomationTitle = "Smart Automation"
   override val maintenanceModeTitle = "DRX Maintenance Mode"
+  override val infoLiveTitle = "DRX Info Live"
+  override val infoLiveSub = "Unified hub: Update Log, Announcements, Tips & Live System Status"
+  override val infoLiveSearchPlaceholder = "Search release notes, announcements, tips, or status..."
+  override val infoLiveEmptyTitle = "No Info Items"
+  override val infoLiveEmptyBody = "Try adjusting your search query or switching category filters to view DRX updates."
+  override val infoLiveLoadMoreBtn = "Load More"
+  override val infoLiveSelectModeBtn = "Select"
+  override val infoLiveDeleteSelectedBtn = "Delete Selected"
+  override val infoLiveMarkReadBtn = "Mark Read"
+  override val uninstallGameBtn = "Uninstall Game"
+  override val uninstallConfirmTitle = "Uninstall Game?"
+  override val uninstallConfirmBody = "Android will open the official system uninstall prompt. Once removed, your playtime, sessions, and notes stay archived safely and merge cleanly if reinstalled."
+  override val archivedGamesTab = "Archived Games"
+  override val activeGamesTab = "Installed Games"
+  override val uninstalledBadge = "UNINSTALLED"
+  override val restoredOnReinstallHint = "Saved history & sessions automatically merge if you reinstall this game."
+  override val deleteArchiveBtn = "Delete Archive"
+  override val gameNotesLabel = "Game Notes"
+  override val gameNotesHint = "Add tactical notes or sensitivity setup for this game..."
+  override val buildLabel = "Build"
+  override val landscapeCockpitBadge = "LANDSCAPE COCKPIT"
 }
 
 fun stringsFor(mode: LanguageMode): AppStrings =

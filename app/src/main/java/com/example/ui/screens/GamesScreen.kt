@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -29,7 +31,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GridView
@@ -47,6 +51,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,10 +59,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.db.GameEntity
 import com.example.data.db.GameSessionEntity
 import com.example.data.model.GameCategory
@@ -69,6 +79,7 @@ import com.example.data.model.SystemGameUsageSummary
 import com.example.i18n.LocalStrings
 import com.example.system.TimeAndSizeFormatters
 import com.example.ui.theme.DrxCustomModal
+import com.example.ui.theme.DrxDangerButton
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
@@ -95,8 +106,12 @@ fun GamesScreen(
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   val activity = LocalActivity.current
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val isIndo = strings.navSettings == "Setelan"
+  val archivedGames by viewModel.archivedGames.collectAsStateWithLifecycle()
 
+  var showArchivedTab by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
   var selectedCategory by remember { mutableStateOf(GameCategory.ALL) }
   var favoritesOnly by remember { mutableStateOf(false) }
@@ -104,6 +119,34 @@ fun GamesScreen(
   var showAddModal by remember { mutableStateOf(false) }
   var appSearchQuery by remember { mutableStateOf("") }
   var selectedGameForDetails by remember { mutableStateOf<GameEntity?>(null) }
+  var pendingUninstallConfirmGame by remember { mutableStateOf<GameEntity?>(null) }
+  var pendingUninstallPkg by remember { mutableStateOf<String?>(null) }
+  var notesEditorGame by remember { mutableStateOf<GameEntity?>(null) }
+
+  val uninstallLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+      pendingUninstallPkg?.let { pkg ->
+        viewModel.onGameUninstallReturned(pkg)
+      }
+      pendingUninstallPkg = null
+    }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          val pending = pendingUninstallPkg
+          if (pending != null) {
+            viewModel.onGameUninstallReturned(pending)
+            pendingUninstallPkg = null
+          } else {
+            viewModel.reconcileInstalledPackages()
+          }
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   // Keep selected detail game synced with DB updates
   val activeDetailGame =
@@ -213,26 +256,85 @@ fun GamesScreen(
       },
     )
 
-    OutlinedTextField(
-      value = searchQuery,
-      onValueChange = { searchQuery = it },
-      placeholder = { Text(strings.searchGamesPlaceholder) },
-      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = drxColors.neonCyan) },
-      singleLine = true,
-      shape = RoundedCornerShape(50),
-      colors =
-        OutlinedTextFieldDefaults.colors(
-          focusedTextColor = MaterialTheme.colorScheme.onSurface,
-          unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-          focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-          unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-          focusedBorderColor = drxColors.neonCyan,
-          unfocusedBorderColor = drxColors.glassBorder,
-          focusedContainerColor = drxColors.elevatedSurface.copy(alpha = 0.85f),
-          unfocusedContainerColor = drxColors.cardSurface.copy(alpha = 0.88f),
-        ),
-      modifier = Modifier.fillMaxWidth().testTag("search_games_input"),
-    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      DrxFilterPill(
+        label = "${strings.activeGamesTab} (${games.size})",
+        selected = !showArchivedTab,
+        onClick = { showArchivedTab = false },
+        modifier = Modifier.weight(1f).testTag("games_tab_active"),
+      )
+      DrxFilterPill(
+        label = "${strings.archivedGamesTab} (${archivedGames.size})",
+        selected = showArchivedTab,
+        onClick = { showArchivedTab = true },
+        modifier = Modifier.weight(1f).testTag("games_tab_archived"),
+      )
+    }
+
+    Spacer(Modifier.height(10.dp))
+
+    if (showArchivedTab) {
+      val filteredArchived =
+        remember(archivedGames, searchQuery) {
+          if (searchQuery.isBlank()) archivedGames
+          else archivedGames.filter {
+            it.appName.contains(searchQuery, ignoreCase = true) ||
+              it.packageName.contains(searchQuery, ignoreCase = true)
+          }
+        }
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        placeholder = { Text(strings.searchGamesPlaceholder) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = drxColors.neonCyan) },
+        singleLine = true,
+        shape = RoundedCornerShape(50),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedBorderColor = drxColors.neonCyan,
+            unfocusedBorderColor = drxColors.glassBorder,
+            focusedContainerColor = drxColors.elevatedSurface.copy(alpha = 0.85f),
+            unfocusedContainerColor = drxColors.cardSurface.copy(alpha = 0.88f),
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("search_archived_games_input"),
+      )
+      Spacer(Modifier.height(10.dp))
+      GamesArchiveSection(
+        archivedGames = filteredArchived,
+        isIndo = isIndo,
+        onOpenGameStats = onOpenGameStats,
+        onEditNotes = { notesEditorGame = it },
+        onDeleteArchive = { viewModel.deleteArchivedGame(it.packageName) },
+        modifier = Modifier.fillMaxSize(),
+      )
+    } else {
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        placeholder = { Text(strings.searchGamesPlaceholder) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = drxColors.neonCyan) },
+        singleLine = true,
+        shape = RoundedCornerShape(50),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedBorderColor = drxColors.neonCyan,
+            unfocusedBorderColor = drxColors.glassBorder,
+            focusedContainerColor = drxColors.elevatedSurface.copy(alpha = 0.85f),
+            unfocusedContainerColor = drxColors.cardSurface.copy(alpha = 0.88f),
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("search_games_input"),
+      )
 
     Spacer(Modifier.height(10.dp))
 
@@ -374,6 +476,7 @@ fun GamesScreen(
         }
       }
     }
+    }
   }
 
   // Animated Game Details Modal
@@ -478,6 +581,25 @@ fun GamesScreen(
       }
 
       Spacer(Modifier.height(10.dp))
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        DrxSecondaryButton(
+          label = strings.gameNotesLabel,
+          icon = Icons.Default.EditNote,
+          onClick = { notesEditorGame = game },
+          modifier = Modifier.weight(1f).testTag("game_details_notes_btn"),
+        )
+        DrxDangerButton(
+          label = strings.uninstallGameBtn,
+          icon = Icons.Default.DeleteForever,
+          onClick = { pendingUninstallConfirmGame = game },
+          modifier = Modifier.weight(1f).testTag("game_details_uninstall_btn"),
+        )
+      }
+
+      Spacer(Modifier.height(10.dp))
       DrxSecondaryButton(
         label = strings.viewGameStatsBtn,
         icon = Icons.Default.BarChart,
@@ -510,6 +632,42 @@ fun GamesScreen(
         modifier = Modifier.fillMaxWidth().testTag("details_boost_play_${game.packageName}"),
       )
     }
+  }
+
+  pendingUninstallConfirmGame?.let { target ->
+    UninstallGameConfirmationModal(
+      appName = target.appName,
+      packageName = target.packageName,
+      onConfirmUninstall = {
+        pendingUninstallConfirmGame = null
+        selectedGameForDetails = null
+        pendingUninstallPkg = target.packageName
+        runCatching {
+          val intent = viewModel.tweaksManager.buildUninstallIntent(target.packageName)
+          uninstallLauncher.launch(intent)
+        }.onFailure {
+          runCatching {
+            val fallback = viewModel.tweaksManager.buildUninstallIntent(target.packageName).apply {
+              addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallback)
+          }
+        }
+      },
+      onDismiss = { pendingUninstallConfirmGame = null },
+    )
+  }
+
+  notesEditorGame?.let { target ->
+    GameNotesEditorModal(
+      appName = target.appName,
+      initialNotes = target.previousNotes,
+      onSave = { updatedNotes ->
+        viewModel.updateGameNotes(target.packageName, updatedNotes)
+        notesEditorGame = null
+      },
+      onDismiss = { notesEditorGame = null },
+    )
   }
 
   // Add Installed App Modal

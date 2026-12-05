@@ -23,11 +23,25 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+data class FetchedOtaManifest(
+  val rawJson: String,
+  val resolvedEndpoint: String,
+  val manifests: List<UpdateManifest>,
+)
+
+data class GitHubReleaseResolution(
+  val manifestAssetUrl: String? = null,
+  val fallbackManifest: UpdateManifest? = null,
+)
 
 enum class ManifestEvaluationStatus {
   UP_TO_DATE,
@@ -266,6 +280,158 @@ object UpdatePolicyEngine {
     }
   }
 
+  fun parseGitHubReleaseApiJson(
+    rawJson: String,
+    fallbackAppId: String = BuildConfig.APPLICATION_ID,
+  ): GitHubReleaseResolution? {
+    val root = runCatching { JSONObject(rawJson.trim()) }.getOrNull() ?: return null
+    if (!root.has("tag_name") && !root.has("assets")) return null
+    val assets = root.optJSONArray("assets") ?: JSONArray()
+
+    var jsonAssetUrl: String? = null
+    var releaseApkAsset: JSONObject? = null
+    var debugApkAsset: JSONObject? = null
+
+    for (i in 0 until assets.length()) {
+      val asset = assets.optJSONObject(i) ?: continue
+      val name = asset.optString("name", "").trim()
+      val dlUrl = asset.optString("browser_download_url", "").trim()
+      if (!dlUrl.startsWith("https://", ignoreCase = true) &&
+        !dlUrl.startsWith("http://127.0.0.1", ignoreCase = true) &&
+        !dlUrl.startsWith("http://localhost", ignoreCase = true)
+      ) {
+        continue
+      }
+      if (name.equals("update-manifest.json", ignoreCase = true) ||
+        (name.endsWith(".json", ignoreCase = true) && name.contains("manifest", ignoreCase = true))
+      ) {
+        jsonAssetUrl = dlUrl
+        break
+      }
+      if (name.endsWith(".apk", ignoreCase = true)) {
+        if (name.contains("debug", ignoreCase = true)) {
+          if (debugApkAsset == null) debugApkAsset = asset
+        } else {
+          if (releaseApkAsset == null) releaseApkAsset = asset
+        }
+      }
+    }
+
+    if (!jsonAssetUrl.isNullOrBlank()) {
+      return GitHubReleaseResolution(manifestAssetUrl = jsonAssetUrl)
+    }
+
+    val chosenApk = releaseApkAsset ?: debugApkAsset ?: return null
+    val rawTag = root.optString("tag_name", "").trim()
+    val versionName = rawTag.removePrefix("v").removePrefix("V").trim().ifBlank {
+      root.optString("name", "").removePrefix("v").removePrefix("V").trim()
+    }
+    val body = root.optString("body", "").trim()
+    val apkName = chosenApk.optString("name", "").trim()
+    val apkUrl = chosenApk.optString("browser_download_url", "").trim()
+    val fileSize = chosenApk.optLong("size", 0L).coerceAtLeast(0L)
+    val digestRaw = chosenApk.optString("digest", "").trim()
+    val assetSha =
+      if (digestRaw.startsWith("sha256:", ignoreCase = true)) digestRaw.substringAfter(":").trim()
+      else ""
+
+    val bodyVersionCode =
+      Regex("""(?:versionCode|"versionCode"|Build\s*#?)\s*[:=]\s*(\d+)""", RegexOption.IGNORE_CASE)
+        .find(body)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: 0
+    val bodySha256 =
+      Regex("""(?:sha256|"sha256")\s*[:=]\s*([a-fA-F0-9]{64})""", RegexOption.IGNORE_CASE)
+        .find(body)?.groupValues?.getOrNull(1).orEmpty()
+    val bodyCertSha256 =
+      Regex("""(?:signingCertSha256|signingCertificateFingerprint)\s*[:=]\s*([a-fA-F0-9]{64})""", RegexOption.IGNORE_CASE)
+        .find(body)?.groupValues?.getOrNull(1).orEmpty()
+    val bodyMandatory =
+      Regex("""(?:mandatory|forceUpdate)\s*[:=]\s*(true|yes|1)""", RegexOption.IGNORE_CASE)
+        .containsMatchIn(body)
+    val bodyMinSupported =
+      Regex("""(?:minSupportedVersionCode|minSupportedAppVersionCode)\s*[:=]\s*(\d+)""", RegexOption.IGNORE_CASE)
+        .find(body)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
+    val bodyMinApi =
+      Regex("""(?:minAndroidApi|minSdkVersion)\s*[:=]\s*(\d+)""", RegexOption.IGNORE_CASE)
+        .find(body)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24
+
+    val publishedDate = root.optString("published_at", "").take(10).ifBlank { BuildConfig.BUILD_DATE }
+    val apkType = if (apkName.contains("debug", ignoreCase = true)) "debug" else "release"
+    val manifest =
+      UpdateManifest(
+        versionName = versionName.ifBlank { BuildConfig.VERSION_NAME },
+        versionCode = bodyVersionCode,
+        releaseDate = publishedDate,
+        releaseNotes = body.ifBlank { root.optString("name", "DRX GAME TURBO PRO $rawTag") },
+        apkType = apkType,
+        downloadUrl = apkUrl,
+        localFileName = apkName,
+        fileSizeBytes = fileSize,
+        sha256 = bodySha256.ifBlank { assetSha },
+        isMandatorySuggested = bodyMandatory,
+        minSdkVersion = bodyMinApi,
+        appId = fallbackAppId,
+        signingCertSha256 = bodyCertSha256,
+        forceUpdate = bodyMandatory,
+        minSupportedAppVersionCode = bodyMinSupported,
+        title = root.optString("name", "").trim(),
+      )
+    return GitHubReleaseResolution(fallbackManifest = manifest)
+  }
+
+  fun toNormalizedManifestJson(manifests: List<UpdateManifest>): String {
+    val arr = JSONArray()
+    manifests.forEach { m ->
+      arr.put(
+        JSONObject().apply {
+          put("packageName", m.appId)
+          put("applicationId", m.appId)
+          put("appId", m.appId)
+          put("versionName", m.versionName)
+          put("versionCode", m.versionCode)
+          put("releaseType", m.apkType)
+          put("apkType", m.apkType)
+          put("mandatory", m.mandatory)
+          put("forceUpdate", m.forceUpdate)
+          put("isMandatorySuggested", m.isMandatorySuggested)
+          put("minSupportedVersionCode", m.minSupportedAppVersionCode)
+          put("minSupportedAppVersionCode", m.minSupportedAppVersionCode)
+          put("apkUrl", m.downloadUrl)
+          put("downloadUrl", m.downloadUrl)
+          put("apkFileName", m.localFileName)
+          put("localFileName", m.localFileName)
+          put("sha256", m.sha256)
+          put("signingCertSha256", m.signingCertSha256)
+          put("fileSize", m.fileSizeBytes)
+          put("fileSizeBytes", m.fileSizeBytes)
+          put("releaseDate", m.releaseDate)
+          put("title", m.title)
+          put("changelog", m.releaseNotes)
+          put("releaseNotes", m.releaseNotes)
+          put("minAndroidApi", m.minSdkVersion)
+          put("minSdkVersion", m.minSdkVersion)
+        }
+      )
+    }
+    return JSONObject().apply {
+      put("artifacts", arr)
+      manifests.firstOrNull()?.let { first ->
+        put("packageName", first.appId)
+        put("versionName", first.versionName)
+        put("versionCode", first.versionCode)
+        put("apkUrl", first.downloadUrl)
+        put("sha256", first.sha256)
+        put("fileSize", first.fileSizeBytes)
+        put("releaseDate", first.releaseDate)
+        put("title", first.title)
+        put("changelog", first.releaseNotes)
+        put("mandatory", first.mandatory)
+        put("minSupportedVersionCode", first.minSupportedAppVersionCode)
+        put("minAndroidApi", first.minSdkVersion)
+      }
+    }.toString()
+  }
+
   private fun parseSingleObject(obj: JSONObject): UpdateManifest {
     val fileName =
       obj.optString("apkFileName", "").ifBlank { obj.optString("localFileName", "") }
@@ -275,43 +441,52 @@ object UpdatePolicyEngine {
         obj.has("fileSizeBytes") && obj.optLong("fileSizeBytes", 0L) > 0L -> obj.optLong("fileSizeBytes", 0L)
         else -> obj.optLong("apkSize", 0L).coerceAtLeast(0L)
       }
-    val hasExplicitMinSdk = obj.has("minSdkVersion") && obj.optInt("minSdkVersion", 0) > 0
+    val hasExplicitMinApi =
+      (obj.has("minAndroidApi") && obj.optInt("minAndroidApi", 0) > 0) ||
+        (obj.has("minSdkVersion") && obj.optInt("minSdkVersion", 0) > 0)
     val minSdk =
-      if (hasExplicitMinSdk) {
-        obj.optInt("minSdkVersion", 24)
-      } else if (obj.has("minimumSupportedVersion") && obj.optInt("minimumSupportedVersion", 0) >= 21) {
-        obj.optInt("minimumSupportedVersion", 24)
-      } else {
-        24
+      when {
+        obj.has("minAndroidApi") && obj.optInt("minAndroidApi", 0) > 0 -> obj.optInt("minAndroidApi", 24)
+        obj.has("minSdkVersion") && obj.optInt("minSdkVersion", 0) > 0 -> obj.optInt("minSdkVersion", 24)
+        obj.has("minimumSupportedVersion") && obj.optInt("minimumSupportedVersion", 0) >= 21 ->
+          obj.optInt("minimumSupportedVersion", 24)
+        else -> 24
       }
     val minSupportedAppVersion =
       when {
+        obj.has("minSupportedVersionCode") -> obj.optInt("minSupportedVersionCode", 1).coerceAtLeast(1)
         obj.has("minSupportedAppVersionCode") -> obj.optInt("minSupportedAppVersionCode", 1).coerceAtLeast(1)
-        hasExplicitMinSdk && obj.has("minimumSupportedVersion") -> obj.optInt("minimumSupportedVersion", 1).coerceAtLeast(1)
+        hasExplicitMinApi && obj.has("minimumSupportedVersion") -> obj.optInt("minimumSupportedVersion", 1).coerceAtLeast(1)
         else -> 1
       }
     val releaseType =
       obj.optString("releaseType", "").ifBlank { obj.optString("apkType", "release") }
     val appId =
-      obj.optString("applicationId", "").ifBlank { obj.optString("appId", BuildConfig.APPLICATION_ID) }
+      obj.optString("packageName", "")
+        .ifBlank { obj.optString("applicationId", "") }
+        .ifBlank { obj.optString("appId", BuildConfig.APPLICATION_ID) }
     val signingCert =
       obj.optString("signingCertificateFingerprint", "").ifBlank { obj.optString("signingCertSha256", "") }
     val dlUrl =
-      obj.optString("downloadUrl", "").ifBlank { obj.optString("apkUrl", "") }
+      obj.optString("apkUrl", "").ifBlank { obj.optString("downloadUrl", "") }
     val notesList = parseStringOrArray(obj, "releaseNotes")
-    val changelogFallback = obj.optString("changelog", "")
+    val changelogList = parseStringOrArray(obj, "changelog")
     val releaseNotesJoined =
-      if (notesList.isNotEmpty()) notesList.joinToString("\n")
-      else obj.optString("releaseNotes", "").ifBlank { changelogFallback }
+      when {
+        notesList.isNotEmpty() -> notesList.joinToString("\n")
+        changelogList.isNotEmpty() -> changelogList.joinToString("\n")
+        else -> obj.optString("releaseNotes", "").ifBlank { obj.optString("changelog", "") }
+      }
     val bugFixes = parseStringOrArray(obj, "bugFixes")
     val improvements = parseStringOrArray(obj, "improvements")
     val releaseChannel =
       obj.optString("releaseChannel", "").ifBlank { obj.optString("channel", "stable") }
-    val forceUpdate = obj.optBoolean("forceUpdate", false)
+    val forceUpdate = obj.optBoolean("forceUpdate", false) || obj.optBoolean("mandatory", false)
     val mandatory =
       forceUpdate ||
         if (obj.has("isMandatorySuggested")) obj.optBoolean("isMandatorySuggested", false)
         else obj.optBoolean("mandatory", false)
+    val title = obj.optString("title", "").trim()
 
     return UpdateManifest(
       versionName = obj.optString("versionName", BuildConfig.VERSION_NAME),
@@ -333,6 +508,7 @@ object UpdatePolicyEngine {
       releaseChannel = releaseChannel,
       forceUpdate = forceUpdate,
       minSupportedAppVersionCode = minSupportedAppVersion,
+      title = title,
     )
   }
 
@@ -383,6 +559,127 @@ class DrxUpdateManager(private val context: Context) {
     return if (raw.isBlank()) emptyList() else runCatching { UpdatePolicyEngine.parseManifestJson(raw) }.getOrDefault(emptyList())
   }
 
+  suspend fun fetchOfficialManifest(
+    endpoints: List<String> = DrxOtaConfig.manifestEndpointCandidates(),
+  ): Result<FetchedOtaManifest> =
+    withContext(Dispatchers.IO) {
+      var lastError: Throwable = IllegalStateException("Server update DRX tidak dapat dijangkau.")
+      for (endpoint in endpoints) {
+        val rawRes = fetchJsonDocumentRaw(endpoint)
+        if (rawRes.isFailure) {
+          lastError = rawRes.exceptionOrNull() ?: lastError
+          continue
+        }
+        val body = rawRes.getOrNull().orEmpty()
+        val parsedDirect = runCatching { UpdatePolicyEngine.parseManifestJson(body) }.getOrNull().orEmpty()
+        if (parsedDirect.isNotEmpty()) {
+          val resolved = UpdatePolicyEngine.resolveDownloadUrlsAgainstManifest(parsedDirect, endpoint)
+          return@withContext Result.success(
+            FetchedOtaManifest(
+              rawJson = body,
+              resolvedEndpoint = endpoint,
+              manifests = resolved,
+            )
+          )
+        }
+
+        val ghRelease = UpdatePolicyEngine.parseGitHubReleaseApiJson(body, context.packageName)
+        if (ghRelease != null) {
+          if (!ghRelease.manifestAssetUrl.isNullOrBlank()) {
+            val assetRes = fetchRemoteManifestRaw(ghRelease.manifestAssetUrl)
+            if (assetRes.isSuccess) {
+              val assetRaw = assetRes.getOrThrow()
+              val resolved =
+                UpdatePolicyEngine.resolveDownloadUrlsAgainstManifest(
+                  UpdatePolicyEngine.parseManifestJson(assetRaw),
+                  ghRelease.manifestAssetUrl,
+                )
+              if (resolved.isNotEmpty()) {
+                return@withContext Result.success(
+                  FetchedOtaManifest(
+                    rawJson = assetRaw,
+                    resolvedEndpoint = ghRelease.manifestAssetUrl,
+                    manifests = resolved,
+                  )
+                )
+              }
+            } else {
+              lastError = assetRes.exceptionOrNull() ?: lastError
+            }
+          } else if (ghRelease.fallbackManifest != null && ghRelease.fallbackManifest.versionCode > 0) {
+            val list = listOf(ghRelease.fallbackManifest)
+            return@withContext Result.success(
+              FetchedOtaManifest(
+                rawJson = UpdatePolicyEngine.toNormalizedManifestJson(list),
+                resolvedEndpoint = endpoint,
+                manifests = list,
+              )
+            )
+          }
+        }
+        lastError = IllegalStateException("Manifest dari $endpoint tidak valid atau kosong.")
+      }
+      Result.failure(lastError)
+    }
+
+  private suspend fun fetchJsonDocumentRaw(urlString: String): Result<String> =
+    withContext(Dispatchers.IO) {
+      val trimmed = urlString.trim()
+      if (trimmed.isBlank()) {
+        return@withContext Result.failure(IllegalArgumentException("Manifest URL is empty."))
+      }
+      val uri = runCatching { trimmed.toUri() }.getOrNull()
+      val scheme = uri?.scheme?.lowercase(Locale.US)
+      val host = uri?.host?.lowercase(Locale.US).orEmpty()
+      val isAllowedHttp =
+        scheme == "https" ||
+          (scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2"))
+      if (!isAllowedHttp) {
+        return@withContext Result.failure(SecurityException("Only HTTPS update endpoints are permitted."))
+      }
+
+      var lastFailure: Throwable = IllegalStateException("Failed to reach DRX update server.")
+      for (attempt in 1..2) {
+        currentCoroutineContext().ensureActive()
+        var conn: HttpURLConnection? = null
+        try {
+          conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 10000
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            setRequestProperty(
+              "Accept",
+              if (host.contains("api.github.com")) "application/vnd.github+json" else "application/json",
+            )
+            setRequestProperty("User-Agent", "DRX-GAME-TURBO-PRO/${BuildConfig.VERSION_NAME}")
+          }
+          val code = conn.responseCode
+          if (code in 200..299) {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            if (body.isBlank() || (!body.trimStart().startsWith("{") && !body.trimStart().startsWith("["))) {
+              return@withContext Result.failure(IllegalStateException("Invalid JSON response from $host."))
+            }
+            return@withContext Result.success(body)
+          }
+          lastFailure = IllegalStateException("Server mengembalikan HTTP $code.")
+          if (code !in 500..599) {
+            return@withContext Result.failure(lastFailure)
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (t: Throwable) {
+          lastFailure = t
+        } finally {
+          conn?.disconnect()
+        }
+        if (attempt < 2) {
+          delay(350L)
+        }
+      }
+      Result.failure(lastFailure)
+    }
+
   suspend fun fetchRemoteManifestRaw(urlString: String): Result<String> =
     withContext(Dispatchers.IO) {
       val trimmed = urlString.trim()
@@ -401,18 +698,21 @@ class DrxUpdateManager(private val context: Context) {
 
       var lastFailure: Throwable = IllegalStateException("Failed to fetch update manifest.")
       for (attempt in 1..3) {
+        currentCoroutineContext().ensureActive()
         var conn: HttpURLConnection? = null
         try {
           conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
             connectTimeout = 8000
             readTimeout = 8000
             requestMethod = "GET"
+            instanceFollowRedirects = true
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "DRX-GAME-TURBO-PRO/${BuildConfig.VERSION_NAME}")
           }
           val code = conn.responseCode
           if (code in 200..299) {
             val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val parsed = UpdatePolicyEngine.parseManifestJson(body)
+            val parsed = runCatching { UpdatePolicyEngine.parseManifestJson(body) }.getOrNull().orEmpty()
             return@withContext if (parsed.isEmpty()) {
               Result.failure(IllegalStateException("Remote manifest contained no valid entries."))
             } else {
@@ -423,6 +723,8 @@ class DrxUpdateManager(private val context: Context) {
           if (code !in 500..599) {
             return@withContext Result.failure(lastFailure)
           }
+        } catch (ce: CancellationException) {
+          throw ce
         } catch (t: Throwable) {
           lastFailure = t
         } finally {
@@ -484,6 +786,7 @@ class DrxUpdateManager(private val context: Context) {
             connectTimeout = 10_000
             readTimeout = 20_000
             instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "DRX-GAME-TURBO-PRO/${BuildConfig.VERSION_NAME}")
           }
           val code = conn.responseCode
           if (code !in 200..299) {
@@ -495,6 +798,7 @@ class DrxUpdateManager(private val context: Context) {
             tempFile.outputStream().buffered().use { output ->
               val buf = ByteArray(16 * 1024)
               while (true) {
+                currentCoroutineContext().ensureActive()
                 val read = input.read(buf)
                 if (read <= 0) break
                 output.write(buf, 0, read)
@@ -505,9 +809,11 @@ class DrxUpdateManager(private val context: Context) {
               output.flush()
             }
           }
-          if (downloaded <= 1024L) {
+          if (downloaded <= 1024L || (totalBytes > 0L && downloaded < totalBytes)) {
             tempFile.delete()
-            return@withContext Result.failure(IllegalStateException("Downloaded file is empty or incomplete."))
+            return@withContext Result.failure(
+              IllegalStateException("Downloaded APK is incomplete ($downloaded / $totalBytes bytes).")
+            )
           }
           if (targetFile.exists()) targetFile.delete()
           if (!tempFile.renameTo(targetFile)) {
@@ -515,6 +821,9 @@ class DrxUpdateManager(private val context: Context) {
             tempFile.delete()
           }
           return@withContext Result.success(targetFile)
+        } catch (ce: CancellationException) {
+          if (tempFile.exists()) tempFile.delete()
+          throw ce
         } catch (t: Throwable) {
           if (tempFile.exists()) tempFile.delete()
           return@withContext Result.failure(t)
@@ -532,7 +841,7 @@ class DrxUpdateManager(private val context: Context) {
 
       Result.failure(
         IllegalStateException(
-          "Update Source Not Configured: set an HTTPS manifest/download URL or select a verified local APK."
+          "Berkas APK pembaruan tidak tersedia dari server resmi DRX."
         )
       )
     }

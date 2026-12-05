@@ -787,7 +787,7 @@ class DrxUiRobolectricTest {
   }
 
   @Test
-  fun `activity center renders ios segmented filters and switches tabs cleanly`() {
+  fun `activity center renders segmented filters and switches tabs cleanly`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
     val notifVm = obtainNotifVm(app)
 

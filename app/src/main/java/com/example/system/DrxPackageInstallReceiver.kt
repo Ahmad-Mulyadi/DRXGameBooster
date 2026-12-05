@@ -73,7 +73,51 @@ class DrxPackageInstallReceiver : BroadcastReceiver() {
         PackageInstallStatusBus.publish(
           PackageInstallStatusEvent(
             statusCode = status,
-            message = msg.ifBlank { "Installation cancelled by user." },
+            message = msg.ifBlank { "Instalasi dibatalkan oleh pengguna." },
+            requiresUserAction = false,
+            succeeded = false,
+            timestampMs = System.currentTimeMillis(),
+          )
+        )
+      }
+      PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
+        PackageInstallStatusBus.publish(
+          PackageInstallStatusEvent(
+            statusCode = status,
+            message = msg.ifBlank { "APK tidak kompatibel dengan perangkat atau versi Android ini." },
+            requiresUserAction = false,
+            succeeded = false,
+            timestampMs = System.currentTimeMillis(),
+          )
+        )
+      }
+      PackageInstaller.STATUS_FAILURE_CONFLICT -> {
+        PackageInstallStatusBus.publish(
+          PackageInstallStatusEvent(
+            statusCode = status,
+            message = msg.ifBlank { "Konflik tanda tangan atau versi paket dengan aplikasi terpasang." },
+            requiresUserAction = false,
+            succeeded = false,
+            timestampMs = System.currentTimeMillis(),
+          )
+        )
+      }
+      PackageInstaller.STATUS_FAILURE_STORAGE -> {
+        PackageInstallStatusBus.publish(
+          PackageInstallStatusEvent(
+            statusCode = status,
+            message = msg.ifBlank { "Penyimpanan perangkat tidak mencukupi untuk memasang update." },
+            requiresUserAction = false,
+            succeeded = false,
+            timestampMs = System.currentTimeMillis(),
+          )
+        )
+      }
+      PackageInstaller.STATUS_FAILURE_INVALID -> {
+        PackageInstallStatusBus.publish(
+          PackageInstallStatusEvent(
+            statusCode = status,
+            message = msg.ifBlank { "Paket APK tidak valid atau rusak saat diverifikasi Android." },
             requiresUserAction = false,
             succeeded = false,
             timestampMs = System.currentTimeMillis(),
@@ -84,7 +128,7 @@ class DrxPackageInstallReceiver : BroadcastReceiver() {
         PackageInstallStatusBus.publish(
           PackageInstallStatusEvent(
             statusCode = status,
-            message = msg.ifBlank { "Package installation failed (status=$status)." },
+            message = msg.ifBlank { "Instalasi paket gagal (status=$status)." },
             requiresUserAction = false,
             succeeded = false,
             timestampMs = System.currentTimeMillis(),

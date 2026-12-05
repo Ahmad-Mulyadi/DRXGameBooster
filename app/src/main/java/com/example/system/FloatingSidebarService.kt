@@ -932,7 +932,7 @@ class FloatingSidebarService : Service() {
     }
   }
 
-  // Redesigned slim iOS-inspired glowing Edge Handle with subtle DRX mark & reliable drag/expand separation
+  // Redesigned slim glowing Edge Handle with subtle DRX mark & reliable drag/expand separation
   private fun buildEdgeHandleView(params: WindowManager.LayoutParams): LinearLayout {
     val isRight = currentPrefs.floatingEdgeSide == 1
     val handleBg =

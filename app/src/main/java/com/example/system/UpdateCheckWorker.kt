@@ -111,23 +111,16 @@ class UpdateCheckWorker(
     return try {
       val prefs = DrxPreferences(applicationContext)
       val current = prefs.prefsFlow.first()
-      val url = current.customUpdateManifestUrl.trim().ifBlank { BuildConfig.DEFAULT_UPDATE_MANIFEST_URL.trim() }
-      if (url.isBlank()) return Result.success()
 
       val manager = DrxUpdateManager(applicationContext)
       if (!manager.isNetworkAvailable()) return Result.retry()
 
-      val rawRes = manager.fetchRemoteManifestRaw(url)
+      val rawRes = manager.fetchOfficialManifest()
       rawRes.fold(
-        onSuccess = { rawJson ->
+        onSuccess = { fetched ->
           val now = System.currentTimeMillis()
-          prefs.saveCachedUpdateManifest(rawJson, now)
-          val list =
-            UpdatePolicyEngine.resolveDownloadUrlsAgainstManifest(
-              UpdatePolicyEngine.parseManifestJson(rawJson),
-              url,
-            )
-          val best = UpdatePolicyEngine.selectBestManifest(list)
+          prefs.saveCachedUpdateManifest(fetched.rawJson, now)
+          val best = UpdatePolicyEngine.selectBestManifest(fetched.manifests)
           val existingFile = best?.let { manager.findExistingLocalUpdateApk(it) }
           val eval =
             UpdatePolicyEngine.evaluateManifestAgainstInstalled(

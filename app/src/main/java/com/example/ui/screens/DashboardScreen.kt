@@ -584,7 +584,7 @@ fun DashboardScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // iOS-Style Segmented Profile Capsule
+            // Segmented Profile Capsule
             val coreProfiles =
               listOf(
                 GamingProfile.PERFORMANCE,

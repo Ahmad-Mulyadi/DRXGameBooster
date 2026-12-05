@@ -170,7 +170,6 @@ import com.example.ui.viewmodel.DrxMainViewModel
 import com.example.ui.viewmodel.DrxNotificationsViewModel
 import com.example.ui.viewmodel.DrxToolsViewModel
 import com.example.ui.viewmodel.DrxUpdateViewModel
-import com.example.ui.viewmodel.SocialCounterViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -215,7 +214,6 @@ class MainActivity : ComponentActivity() {
       val diagnosticsViewModel: DrxDiagnosticsViewModel = viewModel()
       val notificationsViewModel: DrxNotificationsViewModel = viewModel()
       val updateViewModel: DrxUpdateViewModel = viewModel()
-      val socialCounterViewModel: SocialCounterViewModel = viewModel()
       mainViewModelRef = mainViewModel
       notificationsViewModelRef = notificationsViewModel
       updateViewModelRef = updateViewModel
@@ -241,7 +239,6 @@ class MainActivity : ComponentActivity() {
             diagnosticsViewModel = diagnosticsViewModel,
             notificationsViewModel = notificationsViewModel,
             updateViewModel = updateViewModel,
-            socialCounterViewModel = socialCounterViewModel,
             pendingDeepRoute = routeToOpen,
             onConsumeDeepRoute = { pendingDeepRoute.value = null },
           )
@@ -283,7 +280,6 @@ fun DrxRootShell(
   diagnosticsViewModel: DrxDiagnosticsViewModel,
   notificationsViewModel: DrxNotificationsViewModel,
   updateViewModel: DrxUpdateViewModel,
-  socialCounterViewModel: SocialCounterViewModel? = null,
   pendingDeepRoute: String? = null,
   onConsumeDeepRoute: () -> Unit = {},
 ) {
@@ -680,7 +676,6 @@ fun DrxRootShell(
               AboutScreen(
                 prefs = prefs,
                 viewModel = mainViewModel,
-                socialViewModel = socialCounterViewModel,
                 onOpenUpdateLog = { navController.navigate(MainRoutes.UPDATE_LOG) },
                 onOpenUpdateCenter = { navController.navigate(ToolRoutes.UPDATE_CENTER) },
                 onBack = { navController.popBackStack() },
@@ -1119,6 +1114,7 @@ fun DrxRootShell(
           }
           navController.navigate(MainRoutes.UPDATE_LOG) { launchSingleTop = true }
         },
+        onCancelDownload = { updateViewModel.cancelDownload() },
       )
     }
 

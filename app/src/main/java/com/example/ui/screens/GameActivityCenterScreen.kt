@@ -233,7 +233,7 @@ fun GameActivityCenterScreen(
       }
     }
 
-    // iOS-Style Segmented Control Filter
+    // Segmented Control Filter
     item {
       Row(
         modifier =

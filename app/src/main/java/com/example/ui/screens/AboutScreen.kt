@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,7 +17,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -38,18 +36,15 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -73,13 +68,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.model.DrxUpdateCatalog
 import com.example.data.model.LanguageMode
 import com.example.data.prefs.DrxUserPrefs
 import com.example.data.remote.SocialLinks
-import com.example.data.remote.SocialStatsState
 import com.example.i18n.LocalStrings
 import com.example.ui.theme.DrxHairlineDivider
 import com.example.ui.theme.DrxNotificationBanner
@@ -89,16 +82,12 @@ import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.LocalDrxColors
 import com.example.ui.viewmodel.DrxMainViewModel
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun AboutScreen(
   prefs: DrxUserPrefs,
-  viewModel: DrxMainViewModel,
-  socialViewModel: com.example.ui.viewmodel.SocialCounterViewModel? = null,
+  @Suppress("UNUSED_PARAMETER") viewModel: DrxMainViewModel,
   onOpenUpdateLog: () -> Unit = {},
   onOpenUpdateCenter: (() -> Unit)? = null,
   onBack: () -> Unit,
@@ -107,16 +96,6 @@ fun AboutScreen(
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   val context = LocalContext.current
-  val vmSocialStats by viewModel.socialStats.collectAsStateWithLifecycle()
-  val dedicatedSocialStats = socialViewModel?.socialStats?.collectAsStateWithLifecycle()?.value
-  val socialStats = dedicatedSocialStats ?: vmSocialStats
-  val triggerRefresh: () -> Unit = {
-    if (socialViewModel != null) {
-      socialViewModel.refreshSocialStats(forceRefresh = true)
-    } else {
-      viewModel.refreshSocialStats()
-    }
-  }
   val isIndo = prefs.language == LanguageMode.INDONESIAN
 
   var activeModal by remember { mutableStateOf<AboutModalType?>(null) }
@@ -125,11 +104,6 @@ fun AboutScreen(
 
   LaunchedEffect(Unit) {
     visibleStage = true
-    if (socialViewModel != null) {
-      socialViewModel.refreshSocialStats(forceRefresh = false)
-    } else if (socialStats is SocialStatsState.Loading) {
-      viewModel.refreshSocialStats()
-    }
   }
 
   val copyText: (String) -> Unit = { value ->
@@ -266,113 +240,17 @@ fun AboutScreen(
       }
     }
 
-    // DRX SOCIAL COMMUNITY — HEADER + REFRESH + INDIVIDUAL LAZY ITEMS
-    val loadedState = socialStats as? SocialStatsState.Loaded
-    val ytStatus = loadedState?.youtubeSubscribers
-    val ttStatus = loadedState?.tiktokFollowers
-    val supStatus = loadedState?.supporterProfile
-
-    val ytMetricDisplay =
-      when (socialStats) {
-        is SocialStatsState.Loading -> "..."
-        is SocialStatsState.Loaded ->
-          ytStatus?.displayMetric
-            ?: if (ytStatus?.sourceBadge == "KEY MISSING" || ytStatus?.note?.contains("API Key", ignoreCase = true) == true) {
-              strings.apiKeyMissingLabel
-            } else {
-              strings.dataUnavailableLabel
-            }
-        is SocialStatsState.Error -> strings.dataUnavailableLabel
-      }
-    val ttMetricDisplay =
-      when (socialStats) {
-        is SocialStatsState.Loading -> "..."
-        is SocialStatsState.Loaded ->
-          ttStatus?.displayMetric
-            ?: ttStatus?.note?.takeIf { it.contains("API Access Required", ignoreCase = true) }
-            ?: strings.apiAccessRequiredLabel
-        is SocialStatsState.Error -> strings.apiAccessRequiredLabel
-      }
-    val supFollowerDisplay =
-      when (socialStats) {
-        is SocialStatsState.Loading -> "..."
-        is SocialStatsState.Loaded ->
-          supStatus?.displayMetric
-            ?: supStatus?.note?.takeIf { it.contains("API Access Required", ignoreCase = true) }
-            ?: strings.apiAccessRequiredLabel
-        is SocialStatsState.Error -> strings.apiAccessRequiredLabel
-      }
-
-    val lastUpdatedMs =
-      when (val st = socialStats) {
-        is SocialStatsState.Loaded -> st.lastUpdatedMs
-        is SocialStatsState.Loading -> st.lastUpdatedMs
-        is SocialStatsState.Error -> st.lastUpdatedMs
-      }
-    val formattedTime =
-      lastUpdatedMs?.let {
-        SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.getDefault()).format(Date(it))
-      } ?: "N/A"
-
+    // DRX SOCIAL COMMUNITY — OFFICIAL LINKS WITHOUT COUNTERS
     item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        DrxSectionHeader(title = strings.socialCommunityTitle, modifier = Modifier.weight(1f))
-        Surface(
-          onClick = triggerRefresh,
-          shape = RoundedCornerShape(12.dp),
-          color = drxColors.elevatedSurface,
-          contentColor = MaterialTheme.colorScheme.onSurface,
-          border = BorderStroke(1.dp, drxColors.glassBorder),
-          modifier = Modifier.heightIn(min = 48.dp).testTag("refresh_social_stats_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            if (socialStats is SocialStatsState.Loading) {
-              CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                strokeWidth = 2.dp,
-                color = drxColors.neonCyan,
-              )
-            } else {
-              Icon(
-                Icons.Default.Refresh,
-                contentDescription = strings.refreshStatsBtn,
-                tint = drxColors.neonCyan,
-                modifier = Modifier.size(15.dp),
-              )
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(
-              strings.refreshStatsBtn,
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-        }
-      }
+      DrxSectionHeader(title = strings.socialCommunityTitle)
     }
 
     // Card 1: YouTube Channel (DerreXSA)
     item {
-      val ytExtra =
-        listOfNotNull(
-          ytStatus?.viewCountText?.let { "$it views" },
-          ytStatus?.videoCountText?.let { "$it videos" },
-        ).joinToString(" • ").takeIf { it.isNotEmpty() }
       SocialConnectionCard(
         platformLabel = "YOUTUBE",
         accountTitle = SocialLinks.YOUTUBE_NAME,
-        accountSubtitle =
-          if (ytExtra != null) "${SocialLinks.YOUTUBE_HANDLE} • $ytExtra"
-          else SocialLinks.YOUTUBE_HANDLE,
-        metricText = ytMetricDisplay,
-        badgeText = ytStatus?.sourceBadge ?: if (socialStats is SocialStatsState.Loading) "SYNC" else "UNAVAILABLE",
+        accountSubtitle = SocialLinks.YOUTUBE_HANDLE,
         ctaLabel = "Visit Channel",
         accentColor = Color(0xFFFF0033),
         iconContent = { YouTubeBrandIcon() },
@@ -387,11 +265,7 @@ fun AboutScreen(
       SocialConnectionCard(
         platformLabel = "TIKTOK",
         accountTitle = SocialLinks.TIKTOK_USERNAME,
-        accountSubtitle =
-          ttStatus?.likesCountText?.let { "Official Creator • $it likes" }
-            ?: "Official Creator Profile",
-        metricText = ttMetricDisplay,
-        badgeText = ttStatus?.sourceBadge ?: if (socialStats is SocialStatsState.Loading) "SYNC" else "API ACCESS",
+        accountSubtitle = "Official Creator Profile",
         ctaLabel = "Visit Profile",
         accentColor = Color(0xFF25F4EE),
         iconContent = { TikTokBrandIcon() },
@@ -406,134 +280,93 @@ fun AboutScreen(
       val supporterShape = RoundedCornerShape(24.dp)
       val supporterDisplayName = SocialLinks.SUPPORTER_NAME // Locked permanently to NANAY
       Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .clip(supporterShape)
-              .background(
-                Brush.verticalGradient(
-                  listOf(drxColors.elevatedSurface.copy(alpha = 0.94f), drxColors.cardSurface.copy(alpha = 0.88f))
-                )
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .clip(supporterShape)
+            .background(
+              Brush.verticalGradient(
+                listOf(drxColors.elevatedSurface.copy(alpha = 0.94f), drxColors.cardSurface.copy(alpha = 0.88f))
               )
-              .border(
-                1.dp,
-                Brush.linearGradient(
-                  listOf(drxColors.electricBlue.copy(alpha = 0.45f), drxColors.glassBorder)
-                ),
-                supporterShape,
-              )
-              .padding(20.dp)
-              .testTag("about_supporter_card"),
+            )
+            .border(
+              1.dp,
+              Brush.linearGradient(
+                listOf(drxColors.electricBlue.copy(alpha = 0.45f), drxColors.glassBorder)
+              ),
+              supporterShape,
+            )
+            .padding(20.dp)
+            .testTag("about_supporter_card"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            SupporterAvatarBadge(
-              avatarPath = prefs.supporterAvatarPath,
-              size = 68.dp,
-              glowAlpha = 0.5f,
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                DrxStatusPill(
-                  text = strings.officialSupporterBadge,
-                  color = drxColors.electricBlue,
-                )
-                Spacer(Modifier.width(8.dp))
-                TikTokBrandIcon(modifier = Modifier.size(22.dp))
-              }
-              Spacer(Modifier.height(6.dp))
-              Text(
-                text = supporterDisplayName,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                  fontWeight = FontWeight.SemiBold,
-                  letterSpacing = 1.0.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
+          SupporterAvatarBadge(
+            avatarPath = prefs.supporterAvatarPath,
+            size = 68.dp,
+            glowAlpha = 0.5f,
+          )
+          Spacer(Modifier.width(14.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              DrxStatusPill(
+                text = strings.officialSupporterBadge,
+                color = drxColors.electricBlue,
               )
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                  Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { copyText(SocialLinks.SUPPORTER_TIKTOK) }
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
-              ) {
-                Text(
-                  text = SocialLinks.SUPPORTER_TIKTOK,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = drxColors.neonCyan,
-                )
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                  imageVector = Icons.Default.ContentCopy,
-                  contentDescription = "Copy ${SocialLinks.SUPPORTER_TIKTOK}",
-                  tint = drxColors.neonCyan,
-                  modifier = Modifier.size(14.dp),
-                )
-              }
+              Spacer(Modifier.width(8.dp))
+              TikTokBrandIcon(modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = supporterDisplayName,
+              style = MaterialTheme.typography.headlineMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.0.sp,
+              ),
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .clip(RoundedCornerShape(6.dp))
+                  .clickable { copyText(SocialLinks.SUPPORTER_TIKTOK) }
+                  .padding(vertical = 8.dp, horizontal = 4.dp),
+            ) {
+              Text(
+                text = SocialLinks.SUPPORTER_TIKTOK,
+                style = MaterialTheme.typography.bodySmall,
+                color = drxColors.neonCyan,
+              )
+              Spacer(Modifier.width(6.dp))
+              Icon(
+                imageVector = Icons.Default.ContentCopy,
+                contentDescription = "Copy ${SocialLinks.SUPPORTER_TIKTOK}",
+                tint = drxColors.neonCyan,
+                modifier = Modifier.size(14.dp),
+              )
             }
           }
+        }
 
-          Spacer(Modifier.height(10.dp))
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(drxColors.cardSurface.copy(alpha = 0.8f))
-                .border(1.dp, drxColors.glassBorder, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .testTag("supporter_tiktok_followers_box"),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = if (isIndo) "Followers TikTok (@naila27302)" else "TikTok Followers (@naila27302)",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Spacer(Modifier.height(2.dp))
-              Text(
-                text = supFollowerDisplay,
-                style = DrxTypographyTokens.numericReadout,
-                color =
-                  if (supStatus?.displayMetric != null) Color(0xFF25F4EE)
-                  else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            DrxStatusPill(
-              text = supStatus?.sourceBadge ?: if (socialStats is SocialStatsState.Loading) "SYNC" else "API ACCESS",
-              color =
-                when (supStatus?.sourceBadge) {
-                  "LIVE" -> drxColors.optimalGreen
-                  "CACHED" -> drxColors.warningAmber
-                  else -> drxColors.electricBlue
-                },
-            )
-          }
+        Spacer(Modifier.height(12.dp))
+        Text(
+          text = strings.supporterDescription,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
 
-          Spacer(Modifier.height(12.dp))
-          Text(
-            text = strings.supporterDescription,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.height(14.dp))
-
-          GradientActionButton(
-            label = "Visit TikTok",
-            gradient = Brush.horizontalGradient(listOf(drxColors.electricBlueDeep, drxColors.electricBlue)),
-            icon = Icons.AutoMirrored.Filled.OpenInNew,
-            onClick = { openExternalUrl(context, SocialLinks.SUPPORTER_URL, onError = onExternalError) },
-            modifier = Modifier.fillMaxWidth().testTag("visit_supporter_tiktok_button"),
-          )
+        GradientActionButton(
+          label = "Visit TikTok",
+          gradient = Brush.horizontalGradient(listOf(drxColors.electricBlueDeep, drxColors.electricBlue)),
+          icon = Icons.AutoMirrored.Filled.OpenInNew,
+          onClick = { openExternalUrl(context, SocialLinks.SUPPORTER_URL, onError = onExternalError) },
+          modifier = Modifier.fillMaxWidth().testTag("visit_supporter_tiktok_button"),
+        )
       }
     }
 
@@ -542,8 +375,6 @@ fun AboutScreen(
         platformLabel = "WHATSAPP CHANNEL",
         accountTitle = SocialLinks.WHATSAPP_NAME,
         accountSubtitle = "Official Updates & Releases",
-        metricText = null,
-        badgeText = null,
         ctaLabel = "Join Channel",
         accentColor = Color(0xFF25D366),
         iconContent = { WhatsAppBrandIcon() },
@@ -551,138 +382,6 @@ fun AboutScreen(
         onCopyHandle = { copyText(SocialLinks.WHATSAPP_URL) },
         modifier = Modifier.testTag("social_whatsapp_card"),
       )
-    }
-
-    // Cohesive Social Counters Summary & Last Updated Timestamp
-    item {
-      Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(20.dp))
-              .background(drxColors.cardSurface)
-              .border(1.dp, drxColors.glassBorder, RoundedCornerShape(20.dp))
-              .padding(16.dp)
-              .testTag("social_counters_card"),
-        ) {
-          if (socialStats is SocialStatsState.Error) {
-            Row(
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(12.dp))
-                  .background(drxColors.alertCrimson.copy(alpha = 0.12f))
-                  .border(1.dp, drxColors.alertCrimson.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-                  .padding(10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(
-                Icons.Default.ErrorOutline,
-                contentDescription = null,
-                tint = drxColors.alertCrimson,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(Modifier.width(8.dp))
-              Text(
-                text = "${strings.dataUnavailableLabel} • ${socialStats.message}",
-                style = MaterialTheme.typography.bodySmall,
-                color = drxColors.alertCrimson,
-              )
-            }
-            Spacer(Modifier.height(10.dp))
-          }
-
-          val ytBadge = ytStatus?.sourceBadge ?: if (socialStats is SocialStatsState.Loading) "SYNC" else "UNAVAILABLE"
-          val ttBadge = ttStatus?.sourceBadge ?: if (socialStats is SocialStatsState.Loading) "SYNC" else "API ACCESS"
-          val supBadge = supStatus?.sourceBadge ?: if (socialStats is SocialStatsState.Loading) "SYNC" else "API ACCESS"
-
-          BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val useHorizontal = maxWidth >= 340.dp
-            if (useHorizontal) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                CounterTile(
-                  title = "YouTube",
-                  value = ytMetricDisplay,
-                  sub = SocialLinks.YOUTUBE_HANDLE,
-                  badge = ytBadge,
-                  accent = Color(0xFFFF0033),
-                  modifier = Modifier.weight(1f),
-                )
-                CounterTile(
-                  title = "TikTok",
-                  value = ttMetricDisplay,
-                  sub = SocialLinks.TIKTOK_USERNAME,
-                  badge = ttBadge,
-                  accent = Color(0xFF25F4EE),
-                  modifier = Modifier.weight(1f),
-                )
-                CounterTile(
-                  title = "NANAY",
-                  value = supFollowerDisplay,
-                  sub = SocialLinks.SUPPORTER_TIKTOK,
-                  badge = supBadge,
-                  accent = drxColors.electricBlue,
-                  modifier = Modifier.weight(1f),
-                )
-              }
-            } else {
-              Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                CounterTile(
-                  title = "YouTube",
-                  value = ytMetricDisplay,
-                  sub = SocialLinks.YOUTUBE_HANDLE,
-                  badge = ytBadge,
-                  accent = Color(0xFFFF0033),
-                  modifier = Modifier.fillMaxWidth(),
-                )
-                CounterTile(
-                  title = "TikTok",
-                  value = ttMetricDisplay,
-                  sub = SocialLinks.TIKTOK_USERNAME,
-                  badge = ttBadge,
-                  accent = Color(0xFF25F4EE),
-                  modifier = Modifier.fillMaxWidth(),
-                )
-                CounterTile(
-                  title = "NANAY",
-                  value = supFollowerDisplay,
-                  sub = SocialLinks.SUPPORTER_TIKTOK,
-                  badge = supBadge,
-                  accent = drxColors.electricBlue,
-                  modifier = Modifier.fillMaxWidth(),
-                )
-              }
-            }
-          }
-
-          val metricNotes = listOfNotNull(
-            ytStatus?.note?.takeIf { ytStatus.displayMetric == null || ytStatus.isCachedFallback }?.let { "YouTube: $it" },
-            ttStatus?.note?.takeIf { ttStatus.displayMetric == null || ttStatus.isCachedFallback }?.let { "TikTok: $it" },
-            supStatus?.note?.takeIf { supStatus.displayMetric == null || supStatus.isCachedFallback }?.let { "NANAY: $it" },
-          )
-          if (metricNotes.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-              text = metricNotes.joinToString(" • "),
-              style = DrxTypographyTokens.caption,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-
-        Spacer(Modifier.height(10.dp))
-        Text(
-          text = "${strings.lastUpdatedLabel}: $formattedTime${if (loadedState?.isUsingCache == true) " (Cached)" else ""}",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.testTag("social_last_updated_text"),
-        )
-      }
     }
 
     // APPLICATION INFORMATION
@@ -704,7 +403,7 @@ fun AboutScreen(
           AppInfoKeyRow("Developer", "DerreX")
           AppInfoKeyRow("Supported By", "Nanay")
           AppInfoKeyRow("Category", "Gaming Companion")
-          AppInfoKeyRow("Platform", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+          AppInfoKeyRow("Platform", "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
           AppInfoKeyRow("Version", "v${BuildConfig.VERSION_NAME}")
           AppInfoKeyRow("Build Number", "#${BuildConfig.VERSION_CODE}")
           AppInfoKeyRow("Release Date", BuildConfig.BUILD_DATE)
@@ -823,8 +522,6 @@ private fun SocialConnectionCard(
   platformLabel: String,
   accountTitle: String,
   accountSubtitle: String,
-  metricText: String?,
-  badgeText: String? = null,
   ctaLabel: String,
   accentColor: Color,
   iconContent: @Composable () -> Unit,
@@ -850,26 +547,11 @@ private fun SocialConnectionCard(
       iconContent()
       Spacer(Modifier.width(12.dp))
       Column(modifier = Modifier.weight(1f)) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Text(
-            text = platformLabel,
-            style = MaterialTheme.typography.labelMedium,
-            color = accentColor,
-          )
-          if (!badgeText.isNullOrBlank()) {
-            val pillColor =
-              when (badgeText) {
-                "LIVE" -> drxColors.optimalGreen
-                "CACHED" -> drxColors.warningAmber
-                "SYNC" -> drxColors.neonCyan
-                else -> drxColors.electricBlue
-              }
-            DrxStatusPill(text = badgeText, color = pillColor)
-          }
-        }
+        Text(
+          text = platformLabel,
+          style = MaterialTheme.typography.labelMedium,
+          color = accentColor,
+        )
         Text(
           text = accountTitle,
           style = MaterialTheme.typography.titleMedium,
@@ -878,7 +560,7 @@ private fun SocialConnectionCard(
           overflow = TextOverflow.Ellipsis,
         )
         Text(
-          text = if (metricText != null) "$accountSubtitle • $metricText" else accountSubtitle,
+          text = accountSubtitle,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
@@ -959,70 +641,6 @@ private fun GradientActionButton(
         overflow = TextOverflow.Ellipsis,
       )
     }
-  }
-}
-
-@Composable
-private fun CounterTile(
-  title: String,
-  value: String,
-  sub: String,
-  badge: String,
-  accent: Color,
-  modifier: Modifier = Modifier,
-) {
-  val drxColors = LocalDrxColors.current
-  val badgeColor =
-    when (badge) {
-      "LIVE", "VERIFIED" -> drxColors.optimalGreen
-      "CACHED" -> drxColors.warningAmber
-      "SYNC" -> drxColors.neonCyan
-      else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-  Column(
-    modifier =
-      modifier
-        .clip(RoundedCornerShape(14.dp))
-        .background(drxColors.elevatedSurface)
-        .border(1.dp, drxColors.glassBorder, RoundedCornerShape(14.dp))
-        .padding(10.dp),
-    horizontalAlignment = Alignment.Start,
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        text = badge,
-        style = DrxTypographyTokens.caption.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
-        color = badgeColor,
-        maxLines = 1,
-      )
-    }
-    Spacer(Modifier.height(4.dp))
-    Text(
-      text = value,
-      style = DrxTypographyTokens.numericReadout,
-      color = accent,
-      maxLines = 2,
-      overflow = TextOverflow.Ellipsis,
-    )
-    Spacer(Modifier.height(2.dp))
-    Text(
-      text = sub,
-      style = DrxTypographyTokens.caption,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
   }
 }
 

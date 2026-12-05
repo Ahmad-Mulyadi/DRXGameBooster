@@ -92,6 +92,7 @@ data class UpdateManifest(
   val releaseChannel: String = "stable",
   val forceUpdate: Boolean = false,
   val minSupportedAppVersionCode: Int = 1,
+  val title: String = "",
 ) {
   val apkFileName: String
     get() = localFileName
@@ -101,6 +102,24 @@ data class UpdateManifest(
 
   val minimumSupportedVersion: Int
     get() = minSdkVersion
+
+  val packageName: String
+    get() = appId
+
+  val apkUrl: String
+    get() = downloadUrl
+
+  val minAndroidApi: Int
+    get() = minSdkVersion
+
+  val minSupportedVersionCode: Int
+    get() = minSupportedAppVersionCode
+
+  val mandatory: Boolean
+    get() = forceUpdate || isMandatorySuggested
+
+  val changelog: String
+    get() = releaseNotes
 }
 
 enum class UpdateOfferPolicyState {

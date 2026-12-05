@@ -181,8 +181,8 @@ fun UpdateNewsScreen(
       DrxUpdatePipelineState.VERIFYING -> if (isIndo) "MEMVERIFIKASI" else "VERIFYING"
       DrxUpdatePipelineState.REJECTED_WARNING -> if (isIndo) "DIBLOKIR" else "BLOCKED"
       DrxUpdatePipelineState.OFFLINE -> "OFFLINE"
-      DrxUpdatePipelineState.SOURCE_NOT_CONFIGURED -> if (isIndo) "SUMBER BELUM DIATUR" else "UNCONFIGURED"
-      DrxUpdatePipelineState.FAILED -> if (isIndo) "GAGAL" else "FAILED"
+      DrxUpdatePipelineState.SOURCE_NOT_CONFIGURED -> if (isIndo) "TERHUBUNG" else "CONNECTED"
+      DrxUpdatePipelineState.FAILED -> if (isIndo) "KONEKSI GAGAL" else "ERROR"
       else -> uiState.pipelineState.name
     }
   val statusColor =

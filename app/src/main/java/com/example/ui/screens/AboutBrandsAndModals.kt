@@ -373,7 +373,7 @@ internal fun AboutDetailModal(
             color = MaterialTheme.colorScheme.onSurface,
           )
           Text(
-            "1. DRX GAME TURBO PRO adalah aplikasi Gaming Companion resmi yang hanya memanfaatkan API resmi Android tanpa root, tanpa modifikasi file game (.apk/.obb), dan tanpa intervensi tidak sah.\n\n" +
+            "1. DRX GAME TURBO PRO adalah aplikasi Gaming Companion resmi yang hanya memanfaatkan layanan sistem resmi Android tanpa root, tanpa modifikasi file game (.apk/.obb), dan tanpa intervensi tidak sah.\n\n" +
               "2. Fitur seperti penggunaan CPU (%) atau injeksi audio ke proses eksternal mengikuti kebijakan keamanan Android OEM pada masing-masing perangkat.\n\n" +
               "3. Tautan sosial resmi milik DerreX dan Nanay ditujukan untuk informasi komunitas dan pembaruan resmi.",
             style = MaterialTheme.typography.bodySmall,

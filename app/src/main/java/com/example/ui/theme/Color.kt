@@ -2,7 +2,7 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// DRX AETHER Color System v1.30.0 (iOS-Inspired Futuristic Gaming Ecosystem)
+// DRX AETHER Color System v1.30.0 (Modern Futuristic Gaming Ecosystem)
 val GraphiteBg = Color(0xFF05060A)         // Main BG
 val GraphiteSecondary = Color(0xFF090D15)  // Secondary BG
 val SurfacePrimary = Color(0xFF101722)     // Surface Deep

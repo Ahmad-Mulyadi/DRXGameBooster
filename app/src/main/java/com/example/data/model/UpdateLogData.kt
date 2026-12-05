@@ -91,17 +91,17 @@ object DrxUpdateCatalog {
           listOf(
             "Merombak Floating HUD menjadi DRX GAME SPACE (Performance Control Center) dengan navigasi rel vertikal 6 ikon vektor (Perf, Tools, Apps, Monitor, Custom, Settings), gauge FPS animasi, badge status telemetri, dan 10 Gaming Tools cepat.",
             "Menghadirkan Auto Floating Control yang memunculkan HUD otomatis saat game berada di foreground dan menyembunyikannya dengan rapi saat keluar ke launcher atau layar DRX tanpa memutus layanan.",
-            "Menghadirkan SocialCounterViewModel berbasis Retrofit, OkHttp, dan Moshi untuk YouTube Data API v3, TikTok Research API (@ahmdmlyadi_ dan supporter terkunci NANAY @naila27302), cache lokal, dan stempel Last Updated.",
+            "Menghadirkan kartu komunitas sosial resmi DRX (@ahmdmlyadi_, DerreXSA, WhatsApp Channel, serta supporter terkunci NANAY @naila27302).",
           ),
         improvements =
           listOf(
             "Menyelaraskan seluruh Floating HUD bebas emoji menggunakan ikon vektor tajam serta kontrol kustomisasi opacity, skala panel, posisi tepi, dan auto-hide langsung di panel.",
-            "Memindahkan konfigurasi API sosial ke Secrets & BuildConfig tanpa key literal di repositori.",
+            "Merapikan konfigurasi internal DRX dan keamanan build tanpa kredensial di repositori.",
           ),
         bugFixes =
           listOf(
             "Memperbaiki masalah Floating HUD yang tetap tertinggal di luar game atau hilang permanen setelah berpindah aplikasi / Recent Apps.",
-            "Menampilkan status jujur API Access Required / API Key Not Configured saat kuota atau otorisasi API pihak ketiga tidak tersedia.",
+            "Menyederhanakan tampilan kartu komunitas agar cepat dibuka dan mudah disalin tanpa informasi status berlebih.",
           ),
         performanceImprovements =
           listOf(
@@ -113,20 +113,20 @@ object DrxUpdateCatalog {
       AppUpdateEntry(
         versionNumber = "1.30.0",
         releaseDate = "2026-11-26",
-        title = "DRX Aether Reconstruction — iOS-Inspired Futuristic Gaming Ecosystem",
+        title = "DRX Aether Reconstruction — Modern Futuristic Gaming Ecosystem",
         badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.SECURITY),
         newFeatures =
           listOf(
             "Meluncurkan bahasa desain DRX AETHER (#05060A, #090D15, #101722, #151E2B, Electric Blue #087BFF, Neon Cyan #12D9FF, Ice Blue #9AEAFF) dengan partikel latar dinamis, border rim kaca berlapis, dan kapsul navigasi mengambang yang menghormati Reduce Motion.",
             "Menghadirkan DRX Unified Diagnostic Report Engine yang menggabungkan Thermal, Memory, Storage, Network, Battery, dan Stabilitas Aplikasi ke dalam satu laporan siap salin & bagikan.",
             "Menata ulang Tools Hub menjadi 6 modul kategori terstruktur (Performance, Capture, Audio, Diagnostics, Utilities, Gaming Intelligence) lengkap dengan pill status langsung (READY/ACTIVE/REC/NEW).",
-            "Menghadirkan DRX Activity Center bersegmen ala iOS (All, Gaming, Captures, Notifications) dengan feed kronologis terpadu dan pintasan laporan diagnostik.",
+            "Menghadirkan DRX Activity Center bersegmen modern (All, Gaming, Captures, Notifications) dengan feed kronologis terpadu dan pintasan laporan diagnostik.",
             "Menyelaraskan DRX Control Island (Floating Edge Control Center) dengan panel kaca semi-transparan dan strip tepi Ice-Blue/Cyan/Electric-Blue.",
           ),
         improvements =
           listOf(
             "Merekonstruksi Home Dashboard sebagai Aether Performance Center dengan cincin kesiapan (DrxAetherPerformanceRing), grid telemetri 6-KPI, Quick Profile, dan 6 kartu cepat.",
-            "Mengorganisasi Settings menjadi 9 grup terstruktur ala iOS (Appearance, Floating Controls, Gaming Tools, Notifications, Capture Settings, Performance Monitoring terhubung live, Permissions, Storage & Privacy, dan About).",
+            "Mengorganisasi Settings menjadi 9 grup terstruktur rapi (Appearance, Floating Controls, Gaming Tools, Notifications, Capture Settings, Performance Monitoring terhubung live, Permissions, Storage & Privacy, dan About).",
             "Menyatukan seluruh layar lain (Games, Game Detail, Profiles, Utilities, Statistics, About, dan Cinematic/Boost/Launch overlays) ke atmosfer DRX Aether transparan.",
           ),
         bugFixes =
@@ -179,7 +179,7 @@ object DrxUpdateCatalog {
         badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.SECURITY),
         newFeatures =
           listOf(
-            "Merombak identitas visual ke DRX Elite Blue (#050609 Deep Black, #0B0E14 Dark Graphite, #111722 Elevated Surface, #DCE4F0 Metallic Silver, #087BFF Electric Blue, #13D9FF Neon Cyan) bergaya modern iOS-inspired gaming flagship.",
+            "Merombak identitas visual ke DRX Elite Blue (#050609 Deep Black, #0B0E14 Dark Graphite, #111722 Elevated Surface, #DCE4F0 Metallic Silver, #087BFF Electric Blue, #13D9FF Neon Cyan) bergaya modern gaming flagship.",
             "Menghadirkan DRX Cinematic Logo Intro 6 adegan (ambient glow, shimmer metallic, energy orbit, tagline resmi POWER YOUR GAME. OWN YOUR EXPERIENCE., dan tombol Skip) yang menghormati setelan Reduced Motion & Low-RAM.",
             "Merancang ulang Home Dashboard menjadi lebih ringkas: Header berlogo DRX + pill v1.20.0, Hero READY FOR GAMING, grid telemetri 6-KPI real-time (UI FPS, CPU, RAM, Baterai, Suhu, Jaringan + Storage), serta Quick Tools 6 pintasan ringkas.",
             "Menyatukan 5 tab kapsul mengambang di bawah layar (Home, Games, Tools, Activity, Profile) serta menyelaraskan gaya Floating Edge Control Center & Mini-Windows.",
@@ -330,7 +330,7 @@ object DrxUpdateCatalog {
             "Menghadirkan halaman About DRX GAME TURBO PRO bergaya AMOLED hitam dengan aksen neon biru dan ungu untuk profil resmi DerreX.",
             "Menambahkan kartu Social Connections (YouTube DerreXSA, TikTok @ahmdmlyadi_, WhatsApp DRX Official Channel) beserta tombol salin & buka link.",
             "Menambahkan kartu apresiasi Supported By NANAY (@naila27302) dengan avatar custom via Android Photo Picker di Setelan.",
-            "Menambahkan panel Social Counters yang menampilkan status koneksi nyata serta tanggal build aplikasi dinamis.",
+            "Menampilkan informasi build aplikasi dinamis di halaman About.",
           ),
         improvements =
           listOf(
@@ -339,11 +339,11 @@ object DrxUpdateCatalog {
           ),
         bugFixes =
           listOf(
-            "Mengatasi tampilan metrik sosial yang membingungkan dengan label Data Unavailable yang jujur saat jaringan offline atau dibatasi.",
+            "Merapikan penanganan tautan eksternal agar aman ketika aplikasi pembuka tidak tersedia.",
           ),
         performanceImprovements =
           listOf(
-            "Menggunakan pengecekan HTTP HEAD ringan untuk Social Counters dengan fallback aman dan bebas blocking UI.",
+            "Mengoptimalkan render kartu profil About agar tetap ringan dan responsif.",
           ),
         additionalNotes =
           "Semua data pribadi pengguna tetap 100% berada di perangkat menggunakan DataStore & Room.",

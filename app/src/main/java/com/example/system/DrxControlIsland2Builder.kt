@@ -272,7 +272,7 @@ object DrxControlIsland2Builder {
     dockScroll.addView(dockItemsCol)
     dockShell.addView(dockScroll)
 
-    // 2. Main Control Center Panel (iOS-inspired Cyan-Blue Translucent Glass)
+    // 2. Main Control Center Panel (Cyan-Blue Translucent Glass)
     val mainCard =
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL

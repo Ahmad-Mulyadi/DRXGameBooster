@@ -1075,14 +1075,17 @@ fun DrxRootShell(
     }
 
     // Smart Update Offer Policy Modal (Offers 1 & 2 optional; Offer 3 mandatory blocking)
+    // Never lock the app when server is unreachable / device is offline without a staged APK.
     val updateTarget = updateUiState.selectedManifest
     val isMandatoryOffer = updateUiState.policyState == UpdateOfferPolicyState.MANDATORY_REQUIRED
     val isOptionalOffer =
       updateUiState.policyState == UpdateOfferPolicyState.OPTIONAL_OFFER_1 ||
         updateUiState.policyState == UpdateOfferPolicyState.OPTIONAL_OFFER_2
     val isOnUpdateCenter = currentDest?.route == ToolRoutes.UPDATE_CENTER
+    val isOfflineUnlocked = updateUiState.isOffline && updateUiState.stagedApkFile == null
     val shouldShowUpdateModal =
       !showIntro &&
+        !isOfflineUnlocked &&
         updateUiState.isUpdateAvailable &&
         updateTarget != null &&
         updateTarget.versionCode > BuildConfig.VERSION_CODE &&

@@ -14,6 +14,8 @@ import com.example.data.prefs.DrxUserPrefs
 import com.example.system.DrxOtaConfig
 import com.example.system.DrxUpdateManager
 import com.example.system.ManifestEvaluationStatus
+import com.example.system.OtaFetchErrorKind
+import com.example.system.OtaFetchException
 import com.example.system.OtaServerConnectionStatus
 import com.example.system.PackageInstallStatusBus
 import com.example.system.PackageInstallStatusEvent
@@ -35,7 +37,9 @@ import kotlinx.coroutines.launch
 data class DrxUpdateUiState(
   val pipelineState: DrxUpdatePipelineState = DrxUpdatePipelineState.IDLE,
   val serverStatus: OtaServerConnectionStatus = OtaServerConnectionStatus.CONNECTED,
+  val errorKind: OtaFetchErrorKind = OtaFetchErrorKind.NONE,
   val officialRepoLabel: String = DrxOtaConfig.REPOSITORY_DISPLAY,
+  val resolvedEndpointUrl: String = DrxOtaConfig.GITHUB_RELEASES_API_URL,
   val selectedManifest: UpdateManifest? = null,
   val availableManifests: List<UpdateManifest> = emptyList(),
   val policyState: UpdateOfferPolicyState = UpdateOfferPolicyState.NONE,
@@ -48,6 +52,7 @@ data class DrxUpdateUiState(
   val verificationResult: ApkVerificationResult? = null,
   val statusMessage: String = "",
   val errorMessage: String? = null,
+  val technicalErrorDetails: String? = null,
   val manifestSourceLabel: String = DrxOtaConfig.REPOSITORY_DISPLAY,
   val canInstallPackages: Boolean = true,
   val dialogDismissedThisSession: Boolean = false,
@@ -102,9 +107,11 @@ class DrxUpdateViewModel @JvmOverloads constructor(
             current.copy(
               pipelineState = DrxUpdatePipelineState.UP_TO_DATE,
               serverStatus = OtaServerConnectionStatus.UP_TO_DATE,
+              errorKind = OtaFetchErrorKind.NONE,
               stagedApkFile = null,
               isUpdateAvailable = false,
               errorMessage = null,
+              technicalErrorDetails = null,
               statusMessage = evt.message,
             )
         } else if (!evt.requiresUserAction && current.pipelineState == DrxUpdatePipelineState.INSTALLING) {
@@ -186,6 +193,20 @@ class DrxUpdateViewModel @JvmOverloads constructor(
     }
   }
 
+  private fun mapErrorToServerStatus(err: OtaFetchException?): OtaServerConnectionStatus =
+    when (err?.kind) {
+      OtaFetchErrorKind.HTTP_404 -> OtaServerConnectionStatus.HTTP_404
+      OtaFetchErrorKind.HTTP_403 -> OtaServerConnectionStatus.HTTP_403
+      OtaFetchErrorKind.HTTP_429 -> OtaServerConnectionStatus.HTTP_429
+      OtaFetchErrorKind.HTTP_5XX -> OtaServerConnectionStatus.SERVER_ERROR
+      OtaFetchErrorKind.TIMEOUT -> OtaServerConnectionStatus.TIMEOUT
+      OtaFetchErrorKind.OFFLINE -> OtaServerConnectionStatus.OFFLINE
+      OtaFetchErrorKind.NO_RELEASE_YET,
+      OtaFetchErrorKind.NO_STABLE_RELEASE -> OtaServerConnectionStatus.NO_RELEASE_YET
+      OtaFetchErrorKind.APK_ASSET_MISSING -> OtaServerConnectionStatus.APK_MISSING
+      else -> OtaServerConnectionStatus.CONNECTION_ERROR
+    }
+
   private suspend fun checkOfficialServerInternal(
     endpoints: List<String>,
     currentPrefs: DrxUserPrefs,
@@ -196,11 +217,14 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       _uiState.value.copy(
         pipelineState = DrxUpdatePipelineState.CHECKING,
         serverStatus = OtaServerConnectionStatus.CHECKING,
+        errorKind = OtaFetchErrorKind.NONE,
         errorMessage = null,
+        technicalErrorDetails = null,
         developerWarningMessage = null,
         isDownloadCancelled = false,
         manifestSourceLabel = primaryDisplay,
         officialRepoLabel = primaryDisplay,
+        resolvedEndpointUrl = endpoints.firstOrNull().orEmpty(),
         isSourceConfigured = true,
       )
 
@@ -210,10 +234,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       val cachedList =
         if (cachedRaw.isNotBlank()) {
           runCatching {
-            UpdatePolicyEngine.resolveDownloadUrlsAgainstManifest(
-              UpdatePolicyEngine.parseManifestJson(cachedRaw),
-              endpoints.firstOrNull() ?: DrxOtaConfig.OFFICIAL_MANIFEST_URL,
-            )
+            UpdatePolicyEngine.parseManifestJson(cachedRaw)
           }.getOrNull().orEmpty()
         } else emptyList()
 
@@ -221,23 +242,28 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         applyManifestList(
           manifests = cachedList,
           sourceLabel = primaryDisplay,
+          resolvedEndpoint = endpoints.firstOrNull().orEmpty(),
           hasRemoteSourceConfigured = true,
           isOnline = false,
           usingCached = true,
           checkedAtMs = currentPrefs.lastUpdateCheckAtMs.takeIf { it > 0L } ?: now,
-          overrideError = "Tidak ada koneksi internet. Menampilkan informasi cache terakhir.",
+          overrideError = "Tidak ada koneksi internet. Menampilkan data cache terakhir.",
+          overrideErrorKind = OtaFetchErrorKind.OFFLINE,
+          overrideTechnicalDetail = "ConnectivityManager reports no active NET_CAPABILITY_INTERNET transport.",
         )
       } else {
         _uiState.value =
           _uiState.value.copy(
             pipelineState = DrxUpdatePipelineState.OFFLINE,
-            serverStatus = OtaServerConnectionStatus.CONNECTION_ERROR,
+            serverStatus = OtaServerConnectionStatus.OFFLINE,
+            errorKind = OtaFetchErrorKind.OFFLINE,
             isUpdateAvailable = false,
             isSourceConfigured = true,
             isOffline = true,
             lastCheckedAtMs = currentPrefs.lastUpdateCheckAtMs.takeIf { it > 0L } ?: now,
-            errorMessage = "Tidak ada koneksi internet. Periksa jaringan lalu ketuk Coba Lagi.",
-            statusMessage = "Offline — gagal terhubung ke DRX Official Update Server.",
+            errorMessage = "Tidak ada koneksi internet. Periksa Wi-Fi/data seluler lalu ketuk Coba Lagi.",
+            technicalErrorDetails = "Offline mode: no internet capability reported by system network manager.",
+            statusMessage = "Offline — perangkat tidak terhubung ke internet.",
           )
       }
       return
@@ -250,6 +276,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         applyManifestList(
           manifests = fetched.manifests,
           sourceLabel = primaryDisplay,
+          resolvedEndpoint = fetched.resolvedEndpoint,
           hasRemoteSourceConfigured = true,
           isOnline = true,
           usingCached = false,
@@ -257,37 +284,74 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         )
       },
       onFailure = { err ->
+        val otaErr = err as? OtaFetchException
+        val mappedStatus = mapErrorToServerStatus(otaErr)
+        val kind = otaErr?.kind ?: OtaFetchErrorKind.UNKNOWN
+        val techDetail =
+          buildString {
+            if (otaErr != null) {
+              append("Kind=${otaErr.kind.name}")
+              if (otaErr.httpStatusCode > 0) append(" HTTP=${otaErr.httpStatusCode}")
+              if (otaErr.endpoint.isNotBlank()) append("\nEndpoint=${otaErr.endpoint}")
+              if (otaErr.technicalDetail.isNotBlank()) append("\nDetail=${otaErr.technicalDetail}")
+            } else {
+              append("${err::class.java.simpleName}: ${err.message.orEmpty()}")
+            }
+          }
+
+        if (kind == OtaFetchErrorKind.NO_RELEASE_YET || kind == OtaFetchErrorKind.NO_STABLE_RELEASE) {
+          _uiState.value =
+            _uiState.value.copy(
+              pipelineState = DrxUpdatePipelineState.IDLE,
+              serverStatus = OtaServerConnectionStatus.NO_RELEASE_YET,
+              errorKind = kind,
+              selectedManifest = null,
+              isUpdateAvailable = false,
+              isSourceConfigured = true,
+              isOffline = false,
+              lastCheckedAtMs = now,
+              errorMessage = null,
+              technicalErrorDetails = techDetail,
+              statusMessage = err.message ?: "Belum ada release stabil yang dipublikasikan.",
+            )
+          return@fold
+        }
+
         val cachedRaw = currentPrefs.cachedUpdateManifestJson
         val cachedList =
           if (cachedRaw.isNotBlank()) {
-            runCatching {
-              UpdatePolicyEngine.resolveDownloadUrlsAgainstManifest(
-                UpdatePolicyEngine.parseManifestJson(cachedRaw),
-                endpoints.firstOrNull() ?: DrxOtaConfig.OFFICIAL_MANIFEST_URL,
-              )
-            }.getOrNull().orEmpty()
+            runCatching { UpdatePolicyEngine.parseManifestJson(cachedRaw) }.getOrNull().orEmpty()
           } else emptyList()
-        if (cachedList.isNotEmpty()) {
+
+        if (cachedList.isNotEmpty() && kind != OtaFetchErrorKind.APK_ASSET_MISSING) {
           applyManifestList(
             manifests = cachedList,
             sourceLabel = primaryDisplay,
+            resolvedEndpoint = otaErr?.endpoint?.ifBlank { endpoints.firstOrNull().orEmpty() }
+              ?: endpoints.firstOrNull().orEmpty(),
             hasRemoteSourceConfigured = true,
-            isOnline = false,
+            isOnline = true,
             usingCached = true,
             checkedAtMs = currentPrefs.lastUpdateCheckAtMs.takeIf { it > 0L } ?: now,
             overrideError = err.message ?: "Server update DRX tidak dapat dijangkau; menampilkan cache terakhir.",
+            overrideErrorKind = kind,
+            overrideTechnicalDetail = techDetail,
           )
         } else {
           _uiState.value =
             _uiState.value.copy(
               pipelineState = DrxUpdatePipelineState.FAILED,
-              serverStatus = OtaServerConnectionStatus.CONNECTION_ERROR,
+              serverStatus = mappedStatus,
+              errorKind = kind,
               isUpdateAvailable = false,
               isSourceConfigured = true,
               isOffline = !updateManager.isNetworkAvailable(),
+              resolvedEndpointUrl = otaErr?.endpoint?.ifBlank { endpoints.firstOrNull().orEmpty() }
+                ?: endpoints.firstOrNull().orEmpty(),
               lastCheckedAtMs = now,
-              errorMessage = err.message ?: "Gagal memeriksa pembaruan dari DRX Official Update Server.",
-              statusMessage = err.message ?: "Koneksi ke server update DRX gagal.",
+              errorMessage = err.message ?: "Gagal memeriksa pembaruan dari server rilis GitHub.",
+              technicalErrorDetails = techDetail,
+              statusMessage = err.message ?: "Pemeriksaan pembaruan gagal.",
             )
         }
       },
@@ -302,7 +366,9 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         _uiState.value.copy(
           pipelineState = DrxUpdatePipelineState.CHECKING,
           serverStatus = OtaServerConnectionStatus.CHECKING,
+          errorKind = OtaFetchErrorKind.NONE,
           errorMessage = null,
+          technicalErrorDetails = null,
           developerWarningMessage = null,
           manifestSourceLabel = sourceLabel,
         )
@@ -312,6 +378,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
           _uiState.value.copy(
             pipelineState = DrxUpdatePipelineState.FAILED,
             serverStatus = OtaServerConnectionStatus.CONNECTION_ERROR,
+            errorKind = OtaFetchErrorKind.INVALID_MANIFEST,
             isUpdateAvailable = false,
             errorMessage = "Manifest JSON format invalid or empty.",
           )
@@ -321,6 +388,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         applyManifestList(
           manifests = parsed,
           sourceLabel = sourceLabel,
+          resolvedEndpoint = sourceLabel,
           hasRemoteSourceConfigured = true,
           isOnline = true,
           usingCached = false,
@@ -333,11 +401,14 @@ class DrxUpdateViewModel @JvmOverloads constructor(
   private suspend fun applyManifestList(
     manifests: List<UpdateManifest>,
     sourceLabel: String,
+    resolvedEndpoint: String,
     hasRemoteSourceConfigured: Boolean,
     isOnline: Boolean,
     usingCached: Boolean,
     checkedAtMs: Long,
     overrideError: String? = null,
+    overrideErrorKind: OtaFetchErrorKind = OtaFetchErrorKind.NONE,
+    overrideTechnicalDetail: String? = null,
   ) {
     val best = UpdatePolicyEngine.selectBestManifest(manifests)
     val currentVc = BuildConfig.VERSION_CODE
@@ -416,7 +487,14 @@ class DrxUpdateViewModel @JvmOverloads constructor(
 
     val nextServerStatus =
       when {
-        overrideError != null || nextState == DrxUpdatePipelineState.OFFLINE || nextState == DrxUpdatePipelineState.FAILED ->
+        overrideErrorKind == OtaFetchErrorKind.OFFLINE || nextState == DrxUpdatePipelineState.OFFLINE ->
+          OtaServerConnectionStatus.OFFLINE
+        overrideErrorKind == OtaFetchErrorKind.HTTP_404 -> OtaServerConnectionStatus.HTTP_404
+        overrideErrorKind == OtaFetchErrorKind.HTTP_403 -> OtaServerConnectionStatus.HTTP_403
+        overrideErrorKind == OtaFetchErrorKind.HTTP_429 -> OtaServerConnectionStatus.HTTP_429
+        overrideErrorKind == OtaFetchErrorKind.HTTP_5XX -> OtaServerConnectionStatus.SERVER_ERROR
+        overrideErrorKind == OtaFetchErrorKind.TIMEOUT -> OtaServerConnectionStatus.TIMEOUT
+        overrideError != null || nextState == DrxUpdatePipelineState.FAILED ->
           OtaServerConnectionStatus.CONNECTION_ERROR
         nextState == DrxUpdatePipelineState.AVAILABLE || nextState == DrxUpdatePipelineState.READY_TO_INSTALL ->
           OtaServerConnectionStatus.UPDATE_AVAILABLE
@@ -455,13 +533,16 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       _uiState.value.copy(
         pipelineState = nextState,
         serverStatus = nextServerStatus,
+        errorKind = overrideErrorKind,
         selectedManifest = best,
         availableManifests = manifests,
         policyState = policy,
         stagedApkFile = if (hasValidStaged) existingFile else null,
         verificationResult = if (hasValidStaged) existingVerif else null,
         manifestSourceLabel = sourceLabel,
+        resolvedEndpointUrl = resolvedEndpoint,
         errorMessage = overrideError ?: warningMsg,
+        technicalErrorDetails = overrideTechnicalDetail,
         developerWarningMessage = warningMsg,
         isUpdateAvailable = installable,
         isSourceConfigured = true,
@@ -504,7 +585,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
                   else -> DrxUpdatePipelineState.REJECTED_WARNING
                 },
               serverStatus =
-                if (eval.status == ManifestEvaluationStatus.OFFLINE) OtaServerConnectionStatus.CONNECTION_ERROR
+                if (eval.status == ManifestEvaluationStatus.OFFLINE) OtaServerConnectionStatus.OFFLINE
                 else _uiState.value.serverStatus,
               isUpdateAvailable = false,
               errorMessage = eval.reason,
@@ -530,7 +611,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
     val current = _uiState.value
     val manifest = current.selectedManifest
     val outName =
-      manifest?.localFileName?.ifBlank { "DRX-GAME-TURBO-PRO-v${manifest.versionName}.apk" }
+      manifest?.localFileName?.ifBlank { "DRXGameTurbo-v${manifest.versionName}.apk" }
     if (!outName.isNullOrBlank()) {
       runCatching { File(updateManager.updatesDir(), "$outName.download").delete() }
     }
@@ -547,7 +628,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         downloadSpeedBytesPerSec = 0L,
         isDownloadCancelled = true,
         errorMessage = null,
-        statusMessage = "Unduhan dibatalkan. Ketuk Unduh Update jika ingin mengulang.",
+        statusMessage = "Unduhan dibatalkan. Ketuk Download Update jika ingin mengulang.",
       )
   }
 
@@ -556,7 +637,8 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       _uiState.value =
         _uiState.value.copy(
           pipelineState = DrxUpdatePipelineState.OFFLINE,
-          serverStatus = OtaServerConnectionStatus.CONNECTION_ERROR,
+          serverStatus = OtaServerConnectionStatus.OFFLINE,
+          errorKind = OtaFetchErrorKind.OFFLINE,
           isOffline = true,
           errorMessage = "Perangkat sedang offline. Hubungkan ke internet lalu ketuk Coba Lagi.",
           statusMessage = "Offline: tidak dapat mengunduh APK.",
@@ -574,6 +656,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         downloadSpeedBytesPerSec = 0L,
         isDownloadCancelled = false,
         errorMessage = null,
+        technicalErrorDetails = null,
         statusMessage = "Mengunduh ${manifest.localFileName.ifBlank { "DRX Update APK" }}...",
       )
 
@@ -632,6 +715,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
               stagedApkFile = file,
               verificationResult = verif,
               errorMessage = null,
+              technicalErrorDetails = null,
               developerWarningMessage = null,
               isUpdateAvailable = true,
               statusMessage = "Terverifikasi ${file.name} (${verif.sha256Full.take(16)}).",
@@ -655,12 +739,15 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         }
       },
       onFailure = { err ->
+        val otaErr = err as? OtaFetchException
         // Download failure NEVER counts as user skip
         _uiState.value =
           _uiState.value.copy(
             pipelineState = DrxUpdatePipelineState.FAILED,
-            serverStatus = OtaServerConnectionStatus.CONNECTION_ERROR,
+            serverStatus = mapErrorToServerStatus(otaErr),
+            errorKind = otaErr?.kind ?: OtaFetchErrorKind.UNKNOWN,
             errorMessage = err.message ?: "Unduhan gagal.",
+            technicalErrorDetails = otaErr?.technicalDetail ?: err.message,
             statusMessage = err.message ?: "Unduhan gagal.",
           )
       },

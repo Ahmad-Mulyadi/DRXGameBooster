@@ -77,7 +77,7 @@ data class UpdateManifest(
   val versionCode: Int,
   val releaseDate: String,
   val releaseNotes: String,
-  val apkType: String, // "release" or "debug"
+  val apkType: String, // "stable", "release", or "debug"
   val downloadUrl: String = "",
   val localFileName: String = "",
   val fileSizeBytes: Long = 0L,
@@ -93,8 +93,14 @@ data class UpdateManifest(
   val forceUpdate: Boolean = false,
   val minSupportedAppVersionCode: Int = 1,
   val title: String = "",
+  val appName: String = "DRX GAME TURBO PRO",
+  val isPrerelease: Boolean = false,
+  val isDraft: Boolean = false,
 ) {
   val apkFileName: String
+    get() = localFileName
+
+  val apkAsset: String
     get() = localFileName
 
   val fileSize: Long

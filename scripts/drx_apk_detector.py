@@ -328,10 +328,10 @@ def scan_and_generate() -> Dict[str, Any]:
                     f"with same/lower versionCode; increment versionCode in app/build.gradle.kts."
                 )
 
-        if change_status == "NEW" and prev_highest_vc > 0 and vc > 0 and vc < prev_highest_vc:
+        if prev_highest_vc > 0 and vc > 0 and vc < prev_highest_vc:
             eligible = False
             item_warnings.append(
-                f"Developer Warning: New APK '{fname}' has lower versionCode ({vc} < published {prev_highest_vc}); "
+                f"Developer Warning: APK '{fname}' has lower versionCode ({vc} < published {prev_highest_vc}); "
                 f"excluded from installable updates."
             )
 
@@ -344,18 +344,31 @@ def scan_and_generate() -> Dict[str, Any]:
 
         warnings.extend(item_warnings)
 
-        download_url = f"{base_url}/{fname}" if base_url else ""
+        release_tag = os.environ.get("DRX_RELEASE_TAG", "").strip()
+        if base_url:
+            download_url = f"{base_url}/{fname}"
+        elif release_tag:
+            download_url = f"https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/{release_tag}/{fname}"
+        else:
+            download_url = ""
+        notes_text = extract_release_notes(vn or baseline["versionName"])
+        changelog_list = [seg.strip() for seg in re.split(r"[\n;]+", notes_text) if seg.strip()] or [notes_text]
         artifact = {
+            "appName": "DRX GAME TURBO PRO",
             "appId": app_id or expected_app_id,
+            "packageName": app_id or expected_app_id,
             "applicationId": app_id or expected_app_id,
             "versionName": vn or baseline["versionName"],
             "versionCode": vc,
             "releaseDate": today,
-            "releaseNotes": extract_release_notes(vn or baseline["versionName"]),
+            "releaseNotes": notes_text,
+            "changelog": changelog_list,
             "apkType": apk_type,
-            "releaseType": apk_type,
+            "releaseType": "stable" if apk_type == "release" else "debug",
+            "apkAsset": fname,
             "apkFileName": fname,
             "localFileName": fname,
+            "apkUrl": download_url,
             "downloadUrl": download_url,
             "fileSize": file_size,
             "fileSizeBytes": file_size,
@@ -364,6 +377,7 @@ def scan_and_generate() -> Dict[str, Any]:
             "signingCertificateFingerprint": cert_sha,
             "minimumSupportedVersion": min_sdk,
             "minSdkVersion": min_sdk,
+            "minAndroidApi": min_sdk,
             "isMandatorySuggested": False,
             "updateEligible": eligible,
             "detectedChangeStatus": change_status,
@@ -396,16 +410,21 @@ def scan_and_generate() -> Dict[str, Any]:
     )
 
     primary = pool[0] if pool else {
+        "appName": "DRX GAME TURBO PRO",
         "appId": expected_app_id,
+        "packageName": expected_app_id,
         "applicationId": expected_app_id,
         "versionName": baseline["versionName"],
         "versionCode": baseline["versionCode"],
         "releaseDate": today,
         "releaseNotes": extract_release_notes(baseline["versionName"]),
+        "changelog": [extract_release_notes(baseline["versionName"])],
         "apkType": "release",
-        "releaseType": "release",
+        "releaseType": "stable",
+        "apkAsset": "",
         "apkFileName": "",
         "localFileName": "",
+        "apkUrl": "",
         "downloadUrl": "",
         "fileSize": 0,
         "fileSizeBytes": 0,
@@ -414,6 +433,7 @@ def scan_and_generate() -> Dict[str, Any]:
         "signingCertificateFingerprint": "",
         "minimumSupportedVersion": 24,
         "minSdkVersion": 24,
+        "minAndroidApi": 24,
         "isMandatorySuggested": False,
         "updateEligible": False,
         "detectedChangeStatus": "NONE",
@@ -429,14 +449,18 @@ def scan_and_generate() -> Dict[str, Any]:
     next_cert = prev_cert or str(primary.get("signingCertSha256", "") or "").lower()
 
     manifest_doc: Dict[str, Any] = {
+        "appName": primary.get("appName", "DRX GAME TURBO PRO"),
         "appId": primary["appId"],
+        "packageName": primary["appId"],
         "applicationId": primary["applicationId"],
         "versionName": primary["versionName"],
         "versionCode": primary["versionCode"],
+        "apkAsset": primary["apkAsset"],
         "apkFileName": primary["apkFileName"],
         "localFileName": primary["localFileName"],
         "apkType": primary["apkType"],
         "releaseType": primary["releaseType"],
+        "apkUrl": primary["downloadUrl"],
         "downloadUrl": primary["downloadUrl"],
         "fileSize": primary["fileSize"],
         "fileSizeBytes": primary["fileSizeBytes"],
@@ -445,10 +469,12 @@ def scan_and_generate() -> Dict[str, Any]:
         "signingCertificateFingerprint": primary["signingCertificateFingerprint"],
         "releaseDate": primary["releaseDate"],
         "releaseNotes": primary["releaseNotes"],
+        "changelog": primary["changelog"],
         "minimumSupportedVersion": primary["minimumSupportedVersion"],
         "minSdkVersion": primary["minSdkVersion"],
+        "minAndroidApi": primary["minAndroidApi"],
         "isMandatorySuggested": False,
-        "distributionConfigured": bool(base_url),
+        "distributionConfigured": bool(base_url or primary["downloadUrl"]),
         "updateEligible": bool(primary.get("updateEligible", False)),
         "detectedChangeStatus": "CHANGED" if any_change_detected else "UNCHANGED",
         "developerWarning": combined_warning or primary.get("developerWarning", ""),

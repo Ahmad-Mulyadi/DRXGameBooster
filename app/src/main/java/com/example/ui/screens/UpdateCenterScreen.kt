@@ -1,7 +1,14 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,30 +18,40 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -78,6 +95,7 @@ fun UpdateCenterScreen(
   val uiState by updateViewModel.uiState.collectAsStateWithLifecycle()
   val installEvent by updateViewModel.installEvents.collectAsStateWithLifecycle()
   val isIndo = prefs.language == LanguageMode.INDONESIAN
+  var showTechnicalDetails by rememberSaveable { mutableStateOf(false) }
 
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
     updateViewModel.refreshInstallPermissionState()
@@ -85,48 +103,71 @@ fun UpdateCenterScreen(
   }
 
   val statusColor =
-    when (uiState.pipelineState) {
-      DrxUpdatePipelineState.UP_TO_DATE,
-      DrxUpdatePipelineState.READY_TO_INSTALL -> drxColors.optimalGreen
-      DrxUpdatePipelineState.FAILED,
-      DrxUpdatePipelineState.REJECTED_WARNING -> drxColors.alertCrimson
-      DrxUpdatePipelineState.OFFLINE -> drxColors.warningAmber
-      DrxUpdatePipelineState.AVAILABLE -> drxColors.neonCyan
-      else -> drxColors.electricBlue
+    when (uiState.serverStatus) {
+      OtaServerConnectionStatus.UP_TO_DATE,
+      OtaServerConnectionStatus.CONNECTED -> drxColors.optimalGreen
+      OtaServerConnectionStatus.UPDATE_AVAILABLE -> drxColors.neonCyan
+      OtaServerConnectionStatus.CHECKING -> drxColors.electricBlue
+      OtaServerConnectionStatus.NO_RELEASE_YET,
+      OtaServerConnectionStatus.OFFLINE,
+      OtaServerConnectionStatus.TIMEOUT,
+      OtaServerConnectionStatus.HTTP_429 -> drxColors.warningAmber
+      OtaServerConnectionStatus.HTTP_404,
+      OtaServerConnectionStatus.HTTP_403,
+      OtaServerConnectionStatus.APK_MISSING,
+      OtaServerConnectionStatus.SERVER_ERROR,
+      OtaServerConnectionStatus.CONNECTION_ERROR -> drxColors.alertCrimson
     }
 
   val statusBadgeLabel =
-    when (uiState.pipelineState) {
-      DrxUpdatePipelineState.UP_TO_DATE -> if (isIndo) "TERBARU" else "UP TO DATE"
-      DrxUpdatePipelineState.OFFLINE -> "OFFLINE"
-      DrxUpdatePipelineState.REJECTED_WARNING -> if (isIndo) "DITOLAK" else "BLOCKED"
-      DrxUpdatePipelineState.AVAILABLE -> if (isIndo) "UPDATE TERSEDIA" else "UPDATE AVAILABLE"
-      DrxUpdatePipelineState.DOWNLOADING -> if (isIndo) "MENGUNDUH" else "DOWNLOADING"
-      DrxUpdatePipelineState.VERIFYING -> if (isIndo) "MEMVERIFIKASI" else "VERIFYING"
-      DrxUpdatePipelineState.READY_TO_INSTALL -> if (isIndo) "SIAP PASANG" else "READY TO INSTALL"
-      DrxUpdatePipelineState.INSTALLING -> if (isIndo) "MEMASANG" else "INSTALLING"
-      DrxUpdatePipelineState.CHECKING -> if (isIndo) "MEMERIKSA" else "CHECKING"
-      DrxUpdatePipelineState.FAILED -> if (isIndo) "KONEKSI GAGAL" else "ERROR"
+    when {
+      uiState.pipelineState == DrxUpdatePipelineState.READY_TO_INSTALL ->
+        if (isIndo) "SIAP PASANG" else "READY TO INSTALL"
+      uiState.pipelineState == DrxUpdatePipelineState.DOWNLOADING ->
+        if (isIndo) "MENGUNDUH" else "DOWNLOADING"
+      uiState.pipelineState == DrxUpdatePipelineState.VERIFYING ->
+        if (isIndo) "MEMVERIFIKASI" else "VERIFYING"
+      uiState.pipelineState == DrxUpdatePipelineState.INSTALLING ->
+        if (isIndo) "MEMASANG" else "INSTALLING"
+      uiState.pipelineState == DrxUpdatePipelineState.REJECTED_WARNING ->
+        if (isIndo) "DITOLAK" else "BLOCKED"
+      uiState.serverStatus == OtaServerConnectionStatus.UP_TO_DATE ->
+        if (isIndo) "TERBARU" else "UP TO DATE"
+      uiState.serverStatus == OtaServerConnectionStatus.UPDATE_AVAILABLE ->
+        if (isIndo) "UPDATE TERSEDIA" else "UPDATE AVAILABLE"
+      uiState.serverStatus == OtaServerConnectionStatus.CHECKING ->
+        if (isIndo) "MEMERIKSA" else "CHECKING"
+      uiState.serverStatus == OtaServerConnectionStatus.NO_RELEASE_YET ->
+        if (isIndo) "BELUM ADA RILIS" else "NO RELEASES"
+      uiState.serverStatus == OtaServerConnectionStatus.APK_MISSING ->
+        if (isIndo) "APK BELUM ADA" else "APK MISSING"
+      uiState.serverStatus == OtaServerConnectionStatus.HTTP_404 -> "HTTP 404"
+      uiState.serverStatus == OtaServerConnectionStatus.HTTP_403 -> "HTTP 403"
+      uiState.serverStatus == OtaServerConnectionStatus.HTTP_429 -> "HTTP 429"
+      uiState.serverStatus == OtaServerConnectionStatus.SERVER_ERROR -> "SERVER 5XX"
+      uiState.serverStatus == OtaServerConnectionStatus.TIMEOUT -> "TIMEOUT"
+      uiState.serverStatus == OtaServerConnectionStatus.OFFLINE -> "OFFLINE"
       else -> if (isIndo) "TERHUBUNG" else "CONNECTED"
     }
 
   val serverStatusLabel =
     when (uiState.serverStatus) {
-      OtaServerConnectionStatus.CONNECTED -> if (isIndo) "Connected" else "Connected"
-      OtaServerConnectionStatus.CHECKING -> if (isIndo) "Checking for updates" else "Checking for updates"
-      OtaServerConnectionStatus.UPDATE_AVAILABLE -> if (isIndo) "Update available" else "Update available"
-      OtaServerConnectionStatus.UP_TO_DATE -> if (isIndo) "Up to date" else "Up to date"
-      OtaServerConnectionStatus.CONNECTION_ERROR -> if (isIndo) "Connection error" else "Connection error"
+      OtaServerConnectionStatus.CONNECTED -> "Connected"
+      OtaServerConnectionStatus.CHECKING -> if (isIndo) "Memeriksa rilis..." else "Checking for updates"
+      OtaServerConnectionStatus.UPDATE_AVAILABLE -> "Update available"
+      OtaServerConnectionStatus.UP_TO_DATE -> "Up to date"
+      OtaServerConnectionStatus.NO_RELEASE_YET -> if (isIndo) "Belum ada rilis" else "No releases yet"
+      OtaServerConnectionStatus.APK_MISSING -> if (isIndo) "Aset APK belum ada" else "APK asset missing"
+      OtaServerConnectionStatus.HTTP_404 -> "HTTP 404"
+      OtaServerConnectionStatus.HTTP_403 -> "HTTP 403"
+      OtaServerConnectionStatus.HTTP_429 -> "HTTP 429"
+      OtaServerConnectionStatus.SERVER_ERROR -> "Server error (5xx)"
+      OtaServerConnectionStatus.TIMEOUT -> "Timeout"
+      OtaServerConnectionStatus.OFFLINE -> "Offline"
+      OtaServerConnectionStatus.CONNECTION_ERROR -> if (isIndo) "Gangguan jaringan" else "Network error"
     }
 
-  val serverStatusColor =
-    when (uiState.serverStatus) {
-      OtaServerConnectionStatus.CONNECTED,
-      OtaServerConnectionStatus.UP_TO_DATE -> drxColors.optimalGreen
-      OtaServerConnectionStatus.CHECKING -> drxColors.electricBlue
-      OtaServerConnectionStatus.UPDATE_AVAILABLE -> drxColors.neonCyan
-      OtaServerConnectionStatus.CONNECTION_ERROR -> drxColors.warningAmber
-    }
+  val serverStatusColor = statusColor
 
   LazyColumn(
     modifier =
@@ -162,7 +203,7 @@ fun UpdateCenterScreen(
     nonWarningError?.let { errText ->
       item {
         DrxNotificationBanner(
-          title = if (isIndo) "Status Pembaruan" else "Update Notice",
+          title = serverStatusLabel,
           body = errText,
           accentColor = drxColors.alertCrimson,
           icon = Icons.Default.Warning,
@@ -172,7 +213,7 @@ fun UpdateCenterScreen(
       }
     }
 
-    // Current Installed Version & DRX Official Update Server Card
+    // Installed Version & DRX Official Update Server Card
     item {
       DrxGlassCard(
         accentColor = drxColors.electricBlue,
@@ -186,7 +227,7 @@ fun UpdateCenterScreen(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = if (isIndo) "Versi Terpasang Saat Ini" else "Current Version",
+              text = if (isIndo) "Versi Terpasang Saat Ini" else "Installed Version",
               style = MaterialTheme.typography.labelMedium,
               color = drxColors.neonCyan,
             )
@@ -213,13 +254,31 @@ fun UpdateCenterScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            Icon(
-              imageVector =
-                if (uiState.serverStatus == OtaServerConnectionStatus.CONNECTION_ERROR) Icons.Default.CloudOff
-                else Icons.Default.CloudDone,
-              contentDescription = "DRX Official Update Server",
-              tint = serverStatusColor,
-            )
+            if (uiState.pipelineState == DrxUpdatePipelineState.CHECKING) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.2.dp,
+                color = drxColors.neonCyan,
+              )
+            } else {
+              val isErrorStatus =
+                uiState.serverStatus in
+                  setOf(
+                    OtaServerConnectionStatus.OFFLINE,
+                    OtaServerConnectionStatus.HTTP_404,
+                    OtaServerConnectionStatus.HTTP_403,
+                    OtaServerConnectionStatus.HTTP_429,
+                    OtaServerConnectionStatus.SERVER_ERROR,
+                    OtaServerConnectionStatus.TIMEOUT,
+                    OtaServerConnectionStatus.APK_MISSING,
+                    OtaServerConnectionStatus.CONNECTION_ERROR,
+                  )
+              Icon(
+                imageVector = if (isErrorStatus) Icons.Default.CloudOff else Icons.Default.CloudDone,
+                contentDescription = "DRX Official Update Server",
+                tint = serverStatusColor,
+              )
+            }
             Spacer(Modifier.width(8.dp))
             Column {
               Text(
@@ -266,18 +325,77 @@ fun UpdateCenterScreen(
           )
         }
 
+        val techDetails = uiState.technicalErrorDetails
+        if (!techDetails.isNullOrBlank()) {
+          Spacer(Modifier.height(8.dp))
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+              Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { showTechnicalDetails = !showTechnicalDetails }
+                .padding(vertical = 4.dp, horizontal = 2.dp)
+                .testTag("update_technical_details_btn"),
+          ) {
+            Icon(
+              imageVector = if (showTechnicalDetails) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+              contentDescription = null,
+              tint = drxColors.neonCyan,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+              text =
+                if (showTechnicalDetails) (if (isIndo) "Sembunyikan Detail Teknis" else "Hide Technical Details")
+                else (if (isIndo) "Lihat Detail Teknis" else "Technical Details"),
+              style = DrxTypographyTokens.caption.copy(fontWeight = FontWeight.SemiBold),
+              color = drxColors.neonCyan,
+            )
+          }
+          AnimatedVisibility(
+            visible = showTechnicalDetails,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+          ) {
+            Text(
+              text = techDetails,
+              style = DrxTypographyTokens.caption.copy(fontFamily = FontFamily.Monospace),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .padding(top = 6.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(drxColors.secondaryBg)
+                  .border(1.dp, drxColors.glassBorder, RoundedCornerShape(12.dp))
+                  .padding(10.dp)
+                  .testTag("update_technical_details_box"),
+            )
+          }
+        }
+
         Spacer(Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          val isErrorOrOffline =
+          val isRetryState =
             uiState.isOffline ||
               uiState.pipelineState == DrxUpdatePipelineState.OFFLINE ||
               uiState.pipelineState == DrxUpdatePipelineState.FAILED ||
-              uiState.serverStatus == OtaServerConnectionStatus.CONNECTION_ERROR
+              uiState.serverStatus in
+              setOf(
+                OtaServerConnectionStatus.HTTP_404,
+                OtaServerConnectionStatus.HTTP_403,
+                OtaServerConnectionStatus.HTTP_429,
+                OtaServerConnectionStatus.SERVER_ERROR,
+                OtaServerConnectionStatus.TIMEOUT,
+                OtaServerConnectionStatus.OFFLINE,
+                OtaServerConnectionStatus.CONNECTION_ERROR,
+                OtaServerConnectionStatus.APK_MISSING,
+              )
           val checkBtnText =
-            if (isErrorOrOffline) {
+            if (isRetryState) {
               if (isIndo) "Coba Lagi" else "Retry"
             } else {
-              "Check Updates"
+              if (isIndo) "Periksa Pembaruan" else "Check Updates"
             }
           DrxPrimaryButton(
             label = checkBtnText,
@@ -331,9 +449,9 @@ fun UpdateCenterScreen(
           Text(
             text =
               if (isIndo) {
-                "Koneksi internet tidak tersedia. Hubungkan jaringan lalu tekan Coba Lagi untuk memeriksa rilis terbaru dari server resmi DRX."
+                "Koneksi internet tidak tersedia. Hubungkan jaringan lalu tekan Coba Lagi untuk memeriksa rilis terbaru dari GitHub Releases."
               } else {
-                "No internet connection detected. Connect to a network and tap Retry to check the latest release from DRX Official Update Server."
+                "No internet connection detected. Connect to a network and tap Retry to check the latest release on GitHub Releases."
               },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -342,7 +460,7 @@ fun UpdateCenterScreen(
       }
     }
 
-    // Install Unknown Apps Permission Card (shown cleanly if permission needed)
+    // Install Unknown Apps Permission Card
     if (!uiState.canInstallPackages) {
       item {
         DrxGlassCard(
@@ -385,7 +503,7 @@ fun UpdateCenterScreen(
       }
     }
 
-    // Developer Rejection / Policy Warning Card (same/lower versionCode, cert mismatch, appId mismatch)
+    // Developer Rejection / Policy Warning Card
     uiState.developerWarningMessage?.let { warn ->
       item {
         DrxGlassCard(
@@ -416,12 +534,14 @@ fun UpdateCenterScreen(
       }
     }
 
-    // Target Manifest & Download / Verification / Install Card
+    // Latest Release & Download Progress Card
     uiState.selectedManifest?.let { target ->
       item {
-        val isReleaseType = target.apkType.equals("release", ignoreCase = true)
+        val isStableOrRelease =
+          target.apkType.equals("release", ignoreCase = true) ||
+            target.apkType.equals("stable", ignoreCase = true)
         DrxGlassCard(
-          accentColor = if (isReleaseType) drxColors.optimalGreen else drxColors.warningAmber,
+          accentColor = if (isStableOrRelease) drxColors.optimalGreen else drxColors.warningAmber,
           highlighted = uiState.isUpdateAvailable,
           modifier = Modifier.testTag("update_target_manifest_card"),
         ) {
@@ -431,6 +551,11 @@ fun UpdateCenterScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (isIndo) "Rilis Terbaru" else "Latest Release",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
               if (target.title.isNotBlank()) {
                 Text(
                   text = target.title,
@@ -439,7 +564,7 @@ fun UpdateCenterScreen(
                 )
               }
               Text(
-                text = "${if (isIndo) "Versi Terbaru" else "Latest Version"}: v${target.versionName} (#${target.versionCode})",
+                text = "v${target.versionName} (#${target.versionCode})",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
               )
               Text(
@@ -456,8 +581,10 @@ fun UpdateCenterScreen(
               }
             }
             DrxStatusPill(
-              text = "${target.apkType.uppercase()} • ${target.releaseChannel.uppercase()}",
-              color = if (isReleaseType) drxColors.optimalGreen else drxColors.warningAmber,
+              text =
+                if (target.apkType.equals("debug", ignoreCase = true)) "DEBUG FALLBACK"
+                else "STABLE • ${target.releaseChannel.uppercase()}",
+              color = if (isStableOrRelease) drxColors.optimalGreen else drxColors.warningAmber,
             )
           }
 
@@ -535,6 +662,12 @@ fun UpdateCenterScreen(
 
           if (uiState.pipelineState == DrxUpdatePipelineState.DOWNLOADING) {
             Spacer(Modifier.height(10.dp))
+            Text(
+              text = if (isIndo) "Progres Unduhan" else "Download Progress",
+              style = MaterialTheme.typography.labelMedium,
+              color = drxColors.neonCyan,
+            )
+            Spacer(Modifier.height(4.dp))
             val clampedProgress = uiState.downloadProgress.coerceIn(0f, 1f)
             val percent = if (uiState.downloadProgress >= 0f) (clampedProgress * 100f).roundToInt() else 0
             DrxCustomProgressBar(progress = clampedProgress)
@@ -559,7 +692,7 @@ fun UpdateCenterScreen(
             )
             Spacer(Modifier.height(10.dp))
             DrxSecondaryButton(
-              label = if (isIndo) "Batal" else "Cancel",
+              label = if (isIndo) "Batalkan" else "Cancel",
               icon = Icons.Default.Cancel,
               onClick = { updateViewModel.cancelDownload() },
               modifier = Modifier.fillMaxWidth().testTag("update_cancel_download_btn"),
@@ -818,7 +951,7 @@ fun SmartUpdateOfferModal(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           if (isDownloading) {
             DrxSecondaryButton(
-              label = if (isIndo) "Batal" else "Cancel",
+              label = if (isIndo) "Batalkan" else "Cancel",
               onClick = onCancelDownload,
               modifier = Modifier.weight(1f).testTag("smart_update_cancel_btn"),
             )

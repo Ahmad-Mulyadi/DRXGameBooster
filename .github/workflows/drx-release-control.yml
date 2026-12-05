@@ -1,22 +1,33 @@
-name: DRX GAME TURBO PRO Release & Control Sync
+name: DRX GAME TURBO PRO Release & OTA Publish
 
 on:
   workflow_dispatch:
     inputs:
-      build_release:
-        description: "Build signed Release APK/AAB (requires KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD secrets)"
+      release_tag:
+        description: "Release tag (leave empty to auto-use v<versionName>)"
         required: false
-        default: "false"
+        default: ""
       force_update:
-        description: "Mark published update as forceUpdate=true on DRX Control Backend"
+        description: "Mark published release as mandatory=true"
         required: false
         default: "false"
+      min_supported_version_code:
+        description: "Minimum supported versionCode before update becomes mandatory"
+        required: false
+        default: "1"
+      allow_debug_fallback:
+        description: "Fallback to Debug APK when signed Release APK/keystore is unavailable"
+        required: false
+        default: "true"
   push:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
-  verify-and-build:
+  verify-build-and-publish-ota:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -27,6 +38,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Set up Android SDK build-tools
+        uses: android-actions/setup-android@v3
 
       - name: Set up Node.js 22 for Backend & Bot checks
         uses: actions/setup-node@v4
@@ -39,7 +53,7 @@ jobs:
       - name: Run Android Unit & Robolectric Tests
         run: gradle :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
 
-      - name: Build & Validate Debug APK
+      - name: Build Debug APK
         run: |
           bash scripts/drx_auto_build.sh debug-apk
           bash scripts/drx_auto_build.sh validate-apk
@@ -58,7 +72,6 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          DRX_UPDATE_BASE_URL: ${{ secrets.DRX_UPDATE_BASE_URL }}
           DRX_CONTROL_API_BASE_URL: ${{ secrets.DRX_CONTROL_API_BASE_URL }}
           DRX_ADMIN_API_SECRET: ${{ secrets.DRX_ADMIN_API_SECRET }}
           DRX_CONTROL_HMAC_SECRET: ${{ secrets.DRX_CONTROL_HMAC_SECRET }}
@@ -68,15 +81,88 @@ jobs:
           bash scripts/drx_auto_build.sh aab
           bash scripts/drx_auto_build.sh validate-aab
 
+      - name: Select, Validate & Package OTA APK + update-manifest.json
+        id: ota_pkg
+        env:
+          INPUT_TAG: ${{ github.event.inputs.release_tag || '' }}
+          FORCE_UPDATE: ${{ github.event.inputs.force_update || 'false' }}
+          MIN_SUP_VC: ${{ github.event.inputs.min_supported_version_code || '1' }}
+          ALLOW_DEBUG: ${{ github.event.inputs.allow_debug_fallback || 'true' }}
+        run: |
+          EXTRA_ARGS=(--from-src-apk --min-supported "$MIN_SUP_VC")
+          if [ "$FORCE_UPDATE" = "true" ]; then
+            EXTRA_ARGS+=(--mandatory)
+          fi
+          if [ "$ALLOW_DEBUG" = "true" ]; then
+            EXTRA_ARGS+=(--allow-debug-fallback)
+          fi
+          if [ -n "$INPUT_TAG" ]; then
+            EXTRA_ARGS+=(--tag "$INPUT_TAG")
+          elif [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            EXTRA_ARGS+=(--tag "${GITHUB_REF#refs/tags/}")
+          fi
+          bash scripts/drx_release_ota.sh "${EXTRA_ARGS[@]}"
+
+          MANIFEST="src/ota-release/update-manifest.json"
+          TAG_OUT="$(python3 -c 'import json; d=json.load(open("src/ota-release/update-manifest.json")); print("v"+d["versionName"])')"
+          if [ -n "$INPUT_TAG" ]; then TAG_OUT="$INPUT_TAG"; fi
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then TAG_OUT="${GITHUB_REF#refs/tags/}"; fi
+          ASSET_APK="$(python3 -c 'import json; d=json.load(open("src/ota-release/update-manifest.json")); print(d["apkAsset"])')"
+          TITLE_OUT="$(python3 -c 'import json; d=json.load(open("src/ota-release/update-manifest.json")); print(d["title"])')"
+          echo "tag=$TAG_OUT" >> "$GITHUB_OUTPUT"
+          echo "apk_path=src/ota-release/$ASSET_APK" >> "$GITHUB_OUTPUT"
+          echo "manifest_path=$MANIFEST" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE_OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Publish APK & update-manifest.json to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ota_pkg.outputs.tag }}
+          APK_FILE: ${{ steps.ota_pkg.outputs.apk_path }}
+          MANIFEST_FILE: ${{ steps.ota_pkg.outputs.manifest_path }}
+          RELEASE_TITLE: ${{ steps.ota_pkg.outputs.title }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="src/ota-release/release-notes.md"
+          python3 - "$MANIFEST_FILE" "$NOTES_FILE" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1], encoding="utf-8"))
+          lines = [
+              f"## {m.get('title', 'DRX GAME TURBO PRO')}",
+              "",
+              f"- **Package**: `{m.get('packageName')}`",
+              f"- **Version**: `v{m.get('versionName')}` (`versionCode: {m.get('versionCode')}`)",
+              f"- **Release Type**: `{m.get('releaseType')}`",
+              f"- **SHA-256**: `{m.get('sha256')}`",
+              f"- **Min Android API**: `{m.get('minAndroidApi')}`",
+              "",
+              "### Changelog",
+          ]
+          for item in m.get("changelog", []):
+              lines.append(f"- {item}")
+          open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines) + "\n")
+          PY
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" "$MANIFEST_FILE" --repo "${{ github.repository }}" --clobber
+            gh release edit "$TAG" --repo "${{ github.repository }}" --title "$RELEASE_TITLE" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" "$APK_FILE" "$MANIFEST_FILE" \
+              --repo "${{ github.repository }}" \
+              --title "$RELEASE_TITLE" \
+              --notes-file "$NOTES_FILE"
+          fi
+
       - name: Cleanup transient keystore
         if: always()
         run: rm -f my-upload-key.jks
 
-      - name: Upload build artifacts
+      - name: Upload workflow backup artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: drx-game-turbo-pro-artifacts
+          name: drx-game-turbo-pro-ota-release
           path: |
+            src/ota-release/*.apk
+            src/ota-release/update-manifest.json
             src/apk/*.apk
             src/aab/*.aab
             src/update-manifest.json

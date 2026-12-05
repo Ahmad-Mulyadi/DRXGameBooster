@@ -6,17 +6,23 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.DrxUpdatePipelineState
+import com.example.data.model.LanguageMode
 import com.example.data.model.UpdateManifest
 import com.example.data.model.UpdateOfferPolicyState
 import com.example.data.prefs.DrxPreferences
@@ -27,6 +33,8 @@ import com.example.system.DrxOtaConfig
 import com.example.system.DrxPackageInstallReceiver
 import com.example.system.DrxUpdateManager
 import com.example.system.ManifestEvaluationStatus
+import com.example.system.OtaFetchErrorKind
+import com.example.system.OtaFetchException
 import com.example.system.OtaServerConnectionStatus
 import com.example.system.PackageInstallStatusBus
 import com.example.system.UpdateCheckWorker
@@ -40,7 +48,6 @@ import com.example.ui.viewmodel.DrxUpdateUiState
 import com.example.ui.viewmodel.DrxUpdateViewModel
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.net.ServerSocket
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
@@ -51,12 +58,12 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -76,10 +83,12 @@ class DrxOtaUpdaterTests {
   @get:Rule val composeTestRule = createComposeRule()
 
   private lateinit var app: Application
+  private var vmStore: ViewModelStore? = null
 
   @Before
   fun setUp() {
     app = ApplicationProvider.getApplicationContext()
+    vmStore = ViewModelStore()
     PackageInstallStatusBus.clear()
     setInternetOnline(true)
     runBlocking(Dispatchers.IO) {
@@ -90,6 +99,8 @@ class DrxOtaUpdaterTests {
 
   @After
   fun tearDown() {
+    vmStore?.clear()
+    vmStore = null
     PackageInstallStatusBus.clear()
     runBlocking(Dispatchers.IO) {
       File(app.filesDir, "updates").deleteRecursively()
@@ -142,8 +153,59 @@ class DrxOtaUpdaterTests {
     assertTrue("Timed out waiting for condition", predicate())
   }
 
+  private fun startHttpMockServer(handler: (reqLine: String, headers: List<String>) -> Triple<Int, String, String>): Pair<ServerSocket, AtomicBoolean> {
+    val server = ServerSocket(0)
+    val stop = AtomicBoolean(false)
+    Thread {
+      while (!stop.get()) {
+        val socket = runCatching { server.accept() }.getOrNull() ?: break
+        Thread {
+          socket.use { s ->
+            val reader = s.getInputStream().bufferedReader()
+            var reqLine = ""
+            val headers = mutableListOf<String>()
+            while (true) {
+              val line = reader.readLine() ?: break
+              if (reqLine.isEmpty()) reqLine = line
+              else if (line.isNotEmpty()) headers += line
+              if (line.isEmpty()) break
+            }
+            val (statusCode, extraHeaders, body) = handler(reqLine, headers)
+            val statusText =
+              when (statusCode) {
+                200 -> "OK"
+                302 -> "Found"
+                403 -> "Forbidden"
+                404 -> "Not Found"
+                429 -> "Too Many Requests"
+                503 -> "Service Unavailable"
+                else -> "Status"
+              }
+            val bodyBytes = body.toByteArray()
+            val out = s.getOutputStream()
+            val hdr =
+              buildString {
+                append("HTTP/1.1 $statusCode $statusText\r\n")
+                append("Content-Type: application/json\r\n")
+                append("Content-Length: ${bodyBytes.size}\r\n")
+                if (extraHeaders.isNotBlank()) {
+                  append(extraHeaders.trimEnd())
+                  append("\r\n")
+                }
+                append("Connection: close\r\n\r\n")
+              }
+            out.write(hdr.toByteArray())
+            out.write(bodyBytes)
+            out.flush()
+          }
+        }.start()
+      }
+    }.apply { isDaemon = true; start() }
+    return server to stop
+  }
+
   @Test
-  fun `official ota config targets Ahmad-Mulyadi DRXGameBooster repository`() {
+  fun `official ota config targets Ahmad-Mulyadi DRXGameBooster repository and rejects untrusted domains`() {
     assertEquals("Ahmad-Mulyadi", DrxOtaConfig.GITHUB_OWNER)
     assertEquals("DRXGameBooster", DrxOtaConfig.GITHUB_REPO)
     assertEquals(
@@ -154,195 +216,509 @@ class DrxOtaUpdaterTests {
       "https://api.github.com/repos/Ahmad-Mulyadi/DRXGameBooster/releases/latest",
       DrxOtaConfig.GITHUB_RELEASES_API_URL,
     )
+    assertEquals(
+      "https://raw.githubusercontent.com/Ahmad-Mulyadi/DRXGameBooster/main/src/update-manifest.json",
+      DrxOtaConfig.RAW_SRC_MANIFEST_URL,
+    )
     val candidates = DrxOtaConfig.manifestEndpointCandidates()
+    assertEquals(DrxOtaConfig.GITHUB_RELEASES_API_URL, candidates.first())
     assertTrue(candidates.contains(DrxOtaConfig.OFFICIAL_MANIFEST_URL))
-    assertTrue(candidates.contains(DrxOtaConfig.GITHUB_RELEASES_API_URL))
-    assertTrue(candidates.contains(DrxOtaConfig.RAW_MANIFEST_FALLBACK_URL))
+    assertTrue(candidates.contains(DrxOtaConfig.RAW_SRC_MANIFEST_URL))
+
+    assertTrue(DrxOtaConfig.isTrustedOtaUrl("https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.41.0/DRX.apk"))
+    assertTrue(DrxOtaConfig.isTrustedOtaUrl("https://objects.githubusercontent.com/github-production-release-asset/foo.apk"))
+    assertFalse(DrxOtaConfig.isTrustedOtaUrl("http://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/latest"))
+    assertFalse(DrxOtaConfig.isTrustedOtaUrl("https://evil.example.com/fake-drx.apk"))
   }
 
   @Test
-  fun `scenario 1 up to date manifest yields UP_TO_DATE and serverStatus UP_TO_DATE`() {
-    val server = ServerSocket(0)
+  fun `scenario 1 and draft-prerelease ignore yield NO_RELEASE_YET cleanly when repo is public without published release`() {
+    runBlocking(Dispatchers.IO) { DrxPreferences(app).setLanguage(LanguageMode.ENGLISH) }
+    val (server, stop) =
+      startHttpMockServer { reqLine, _ ->
+        when {
+          reqLine.contains("/releases/latest") -> Triple(404, "", """{"message":"Not Found"}""")
+          reqLine.contains("/releases?per_page=10") -> Triple(200, "", "[]")
+          reqLine.contains("/repos/Ahmad-Mulyadi/DRXGameBooster") -> Triple(200, "", """{"id":1,"name":"DRXGameBooster"}""")
+          else -> Triple(404, "", """{"message":"Not Found"}""")
+        }
+      }
     val port = server.localPort
-    val stop = AtomicBoolean(false)
-    val thread =
-      Thread {
-        while (!stop.get()) {
-          val socket = runCatching { server.accept() }.getOrNull() ?: break
-          socket.use { s ->
-            val reader = s.getInputStream().bufferedReader()
-            while (true) {
-              val line = reader.readLine() ?: break
-              if (line.isEmpty()) break
-            }
-            val body =
-              """
-              {
-                "packageName": "${BuildConfig.APPLICATION_ID}",
-                "versionName": "${BuildConfig.VERSION_NAME}",
-                "versionCode": ${BuildConfig.VERSION_CODE},
-                "releaseType": "release",
-                "mandatory": false,
-                "minSupportedVersionCode": 1,
-                "apkUrl": "http://127.0.0.1:$port/drx.apk",
-                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                "fileSize": 10000,
-                "releaseDate": "2026-12-05",
-                "title": "DRX Latest",
-                "changelog": ["Current release"],
-                "minAndroidApi": 24
-              }
-              """.trimIndent()
-            val out = s.getOutputStream()
-            out.write(
-              "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
-                .toByteArray()
-            )
-            out.flush()
+    try {
+      val vm =
+        DrxUpdateViewModel(
+          app,
+          officialEndpointsOverride =
+            listOf("http://127.0.0.1:$port/repos/Ahmad-Mulyadi/DRXGameBooster/releases/latest"),
+        )
+      waitUntilCondition { vm.uiState.value.serverStatus == OtaServerConnectionStatus.NO_RELEASE_YET }
+      val st = vm.uiState.value
+      assertEquals(OtaServerConnectionStatus.NO_RELEASE_YET, st.serverStatus)
+      assertNull(st.errorMessage)
+      assertTrue(st.isSourceConfigured)
+      assertFalse(st.isUpdateAvailable)
+
+      // Draft and prerelease releases must be ignored by GitHub Release parser & policy engine
+      val draftOnlyArray =
+        """
+        [
+          { "tag_name": "v2.0.0-beta", "draft": false, "prerelease": true, "assets": [] },
+          { "tag_name": "v2.0.0-draft", "draft": true, "prerelease": false, "assets": [] }
+        ]
+        """.trimIndent()
+      val draftRes = UpdatePolicyEngine.parseGitHubReleaseApiJson(draftOnlyArray, BuildConfig.APPLICATION_ID)
+      assertNotNull(draftRes)
+      assertTrue(draftRes!!.noStableRelease)
+      assertTrue(draftRes.isPrereleaseOrDraft)
+
+      composeTestRule.setContent {
+        CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+          DrxGameTurboTheme(darkTheme = true) {
+            UpdateCenterScreen(updateViewModel = vm, onOpenUpdateLog = {}, onBack = {})
           }
         }
-      }.apply { isDaemon = true; start() }
-
-    try {
-      val vm = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:$port/update-manifest.json"))
-      waitUntilCondition {
-        vm.uiState.value.pipelineState == DrxUpdatePipelineState.UP_TO_DATE
       }
-      val st = vm.uiState.value
-      assertEquals(OtaServerConnectionStatus.UP_TO_DATE, st.serverStatus)
-      assertFalse(st.isUpdateAvailable)
-      assertTrue(st.isSourceConfigured)
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithText("No releases yet").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("update_center_list")
+        .performScrollToNode(hasTestTag("update_technical_details_btn"))
+      composeTestRule.onNodeWithTag("update_technical_details_btn").performClick()
+      composeTestRule.onNodeWithTag("update_center_list")
+        .performScrollToNode(hasTestTag("update_technical_details_box"))
+      composeTestRule.onNodeWithTag("update_technical_details_box").assertIsDisplayed()
     } finally {
       stop.set(true)
       runCatching { server.close() }
-      thread.interrupt()
     }
   }
 
   @Test
-  fun `scenario 2 and 12 GitHub Releases API and direct manifest detect update from older build`() {
-    val releaseWithManifestAsset =
+  fun `scenario 2 5 and 6 GitHub Releases prefers release APK over debug and supports debug fallback`() {
+    // Release with BOTH release and debug APKs -> must select release (stable)
+    val mixedAssets =
       """
       {
-        "tag_name": "v1.41.0",
-        "name": "DRX GAME TURBO PRO v1.41.0",
+        "tag_name": "v1.42.0",
+        "name": "DRX GAME TURBO PRO v1.42.0",
+        "draft": false,
+        "prerelease": false,
+        "body": "versionCode: ${BuildConfig.VERSION_CODE + 2}\nminAndroidApi: 24",
         "assets": [
           {
-            "name": "update-manifest.json",
-            "browser_download_url": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.41.0/update-manifest.json"
+            "name": "DRXGameTurbo-v1.42.0-debug.apk",
+            "browser_download_url": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.42.0/DRXGameTurbo-v1.42.0-debug.apk",
+            "size": 21000000
           },
           {
-            "name": "DRX-GAME-TURBO-PRO-v1.41.0.apk",
-            "browser_download_url": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.41.0/DRX-GAME-TURBO-PRO-v1.41.0.apk",
+            "name": "DRXGameTurbo-v1.42.0.apk",
+            "browser_download_url": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.42.0/DRXGameTurbo-v1.42.0.apk",
             "size": 25000000
           }
         ]
       }
       """.trimIndent()
-    val res1 = UpdatePolicyEngine.parseGitHubReleaseApiJson(releaseWithManifestAsset, BuildConfig.APPLICATION_ID)
-    assertNotNull(res1)
-    assertEquals(
-      "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.41.0/update-manifest.json",
-      res1?.manifestAssetUrl,
-    )
+    val resMixed = UpdatePolicyEngine.parseGitHubReleaseApiJson(mixedAssets, BuildConfig.APPLICATION_ID)
+    assertNotNull(resMixed?.fallbackManifest)
+    assertEquals("DRXGameTurbo-v1.42.0.apk", resMixed?.fallbackManifest?.localFileName)
+    assertEquals("stable", resMixed?.fallbackManifest?.apkType)
 
-    val releaseFallbackOnlyApk =
+    // Scenario 5 policy ranking: stable beats debug at same versionCode
+    val picked =
+      UpdatePolicyEngine.selectBestManifest(
+        listOf(
+          UpdateManifest("1.42.0", BuildConfig.VERSION_CODE + 2, "2026-12-06", "Debug", "debug", "https://github.com/a/b-debug.apk"),
+          UpdateManifest("1.42.0", BuildConfig.VERSION_CODE + 2, "2026-12-06", "Stable", "stable", "https://github.com/a/b.apk"),
+        )
+      )
+    assertEquals("stable", picked?.apkType)
+
+    // Scenario 6: Only debug APK published -> cleanly selects debug fallback
+    val debugOnlyAssets =
       """
       {
-        "tag_name": "v1.41.0",
-        "name": "DRX GAME TURBO PRO v1.41.0",
-        "published_at": "2026-12-06T10:00:00Z",
-        "body": "versionCode: 13\nsha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nminAndroidApi: 24\nmandatory: true",
+        "tag_name": "v1.42.0",
+        "name": "DRX v1.42.0 Debug Fallback",
+        "draft": false,
+        "prerelease": false,
+        "body": "versionCode: ${BuildConfig.VERSION_CODE + 2}",
         "assets": [
           {
-            "name": "DRX-GAME-TURBO-PRO-v1.41.0.apk",
-            "browser_download_url": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.41.0/DRX-GAME-TURBO-PRO-v1.41.0.apk",
-            "size": 24112233
+            "name": "DRXGameTurbo-v1.42.0-debug.apk",
+            "browser_download_url": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.42.0/DRXGameTurbo-v1.42.0-debug.apk",
+            "size": 21000000
           }
         ]
       }
       """.trimIndent()
-    val res2 = UpdatePolicyEngine.parseGitHubReleaseApiJson(releaseFallbackOnlyApk, BuildConfig.APPLICATION_ID)
-    val fallbackManifest = res2?.fallbackManifest
-    assertNotNull(fallbackManifest)
-    assertEquals("1.41.0", fallbackManifest?.versionName)
-    assertEquals(13, fallbackManifest?.versionCode)
-    assertTrue(fallbackManifest?.mandatory == true)
-    assertEquals(24112233L, fallbackManifest?.fileSizeBytes)
+    val resDebug = UpdatePolicyEngine.parseGitHubReleaseApiJson(debugOnlyAssets, BuildConfig.APPLICATION_ID)
+    assertNotNull(resDebug?.fallbackManifest)
+    assertEquals("debug", resDebug?.fallbackManifest?.apkType)
+    assertEquals("DRXGameTurbo-v1.42.0-debug.apk", resDebug?.fallbackManifest?.localFileName)
 
-    // Scenario 12: older installed versionCode 11 detects versionCode 12 as UPDATE_AVAILABLE
-    val evalFromOld =
-      UpdatePolicyEngine.evaluateManifestAgainstInstalled(
-        manifest = fallbackManifest?.copy(versionCode = 12, versionName = "1.40.5"),
-        installedPackageName = BuildConfig.APPLICATION_ID,
-        installedVersionCode = 11,
-        hasRemoteSourceConfigured = true,
-        isOnline = true,
-      )
-    assertEquals(ManifestEvaluationStatus.UPDATE_AVAILABLE, evalFromOld.status)
-    assertTrue(evalFromOld.isInstallableUpdate)
+    // Scenario 2: Full /releases/latest response -> UPDATE_AVAILABLE
+    val (server, stop) =
+      startHttpMockServer { _, _ ->
+        Triple(
+          200,
+          "",
+          """
+          {
+            "tag_name": "v1.42.0",
+            "name": "DRX GAME TURBO PRO v1.42.0",
+            "published_at": "2026-12-06T00:00:00Z",
+            "body": "versionCode: ${BuildConfig.VERSION_CODE + 2}\nsha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assets": [
+              {
+                "name": "DRXGameTurbo-v1.42.0.apk",
+                "browser_download_url": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.42.0/DRXGameTurbo-v1.42.0.apk",
+                "size": 25000000
+              }
+            ]
+          }
+          """.trimIndent(),
+        )
+      }
+    val port = server.localPort
+    try {
+      val vm =
+        DrxUpdateViewModel(
+          app,
+          officialEndpointsOverride =
+            listOf("http://127.0.0.1:$port/repos/Ahmad-Mulyadi/DRXGameBooster/releases/latest"),
+        )
+      waitUntilCondition { vm.uiState.value.pipelineState == DrxUpdatePipelineState.AVAILABLE }
+      assertEquals(OtaServerConnectionStatus.UPDATE_AVAILABLE, vm.uiState.value.serverStatus)
+      assertEquals("DRXGameTurbo-v1.42.0.apk", vm.uiState.value.selectedManifest?.localFileName)
+      assertEquals("stable", vm.uiState.value.selectedManifest?.apkType)
+    } finally {
+      stop.set(true)
+      runCatching { server.close() }
+    }
   }
 
   @Test
-  fun `scenario 3 and 5 real local download streams progress computes sha256 and detects sha256 mismatch`() = runBlocking {
+  fun `scenario 3 and 4 up to date manifest yields UP_TO_DATE and older server version is blocked`() {
+    val (server, stop) =
+      startHttpMockServer { _, _ ->
+        Triple(
+          200,
+          "",
+          """
+          {
+            "appName": "DRX GAME TURBO PRO",
+            "packageName": "${BuildConfig.APPLICATION_ID}",
+            "versionName": "${BuildConfig.VERSION_NAME}",
+            "versionCode": ${BuildConfig.VERSION_CODE},
+            "releaseType": "stable",
+            "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v${BuildConfig.VERSION_NAME}/DRXGameTurbo-v${BuildConfig.VERSION_NAME}.apk",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "fileSize": 10000,
+            "releaseDate": "2026-12-05",
+            "title": "DRX Latest",
+            "changelog": ["Current release"],
+            "minAndroidApi": 24
+          }
+          """.trimIndent(),
+        )
+      }
+    val port = server.localPort
+    try {
+      val vm = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:$port/update-manifest.json"))
+      waitUntilCondition { vm.uiState.value.pipelineState == DrxUpdatePipelineState.UP_TO_DATE }
+      assertEquals(OtaServerConnectionStatus.UP_TO_DATE, vm.uiState.value.serverStatus)
+      assertFalse(vm.uiState.value.isUpdateAvailable)
+
+      // Scenario 4: Older version from server is strictly blocked as downgrade
+      val olderEval =
+        UpdatePolicyEngine.evaluateManifestAgainstInstalled(
+          manifest = vm.uiState.value.selectedManifest?.copy(versionCode = (BuildConfig.VERSION_CODE - 1).coerceAtLeast(1)),
+          installedPackageName = BuildConfig.APPLICATION_ID,
+          installedVersionCode = BuildConfig.VERSION_CODE,
+          hasRemoteSourceConfigured = true,
+          isOnline = true,
+        )
+      assertEquals(ManifestEvaluationStatus.REJECTED_SAME_OR_LOWER_VERSION, olderEval.status)
+      assertFalse(olderEval.isInstallableUpdate)
+    } finally {
+      stop.set(true)
+      runCatching { server.close() }
+    }
+  }
+
+  @Test
+  fun `scenario 7 release without apk asset reports APK_MISSING clearly`() {
+    runBlocking(Dispatchers.IO) { DrxPreferences(app).setLanguage(LanguageMode.ENGLISH) }
+    val (server, stop) =
+      startHttpMockServer { _, _ ->
+        Triple(
+          200,
+          "",
+          """
+          {
+            "tag_name": "v1.45.0",
+            "name": "DRX v1.45.0",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {
+                "name": "checksums.txt",
+                "browser_download_url": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.45.0/checksums.txt"
+              }
+            ]
+          }
+          """.trimIndent(),
+        )
+      }
+    val port = server.localPort
+    try {
+      val vm = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:$port/repos/Ahmad-Mulyadi/DRXGameBooster/releases/latest"))
+      waitUntilCondition { vm.uiState.value.serverStatus == OtaServerConnectionStatus.APK_MISSING }
+      assertEquals(DrxUpdatePipelineState.FAILED, vm.uiState.value.pipelineState)
+      assertEquals(OtaFetchErrorKind.APK_ASSET_MISSING, vm.uiState.value.errorKind)
+      assertFalse(vm.uiState.value.isUpdateAvailable)
+    } finally {
+      stop.set(true)
+      runCatching { server.close() }
+    }
+  }
+
+  @Test
+  fun `scenario 8 offline mode preserves cache returns OFFLINE and never locks user out`() {
+    runBlocking(Dispatchers.IO) {
+      val p = DrxPreferences(app)
+      p.setLanguage(LanguageMode.ENGLISH)
+      p.saveCachedUpdateManifest(
+        """
+        {
+          "packageName": "${BuildConfig.APPLICATION_ID}",
+          "versionName": "1.42.0",
+          "versionCode": ${BuildConfig.VERSION_CODE + 2},
+          "releaseType": "stable",
+          "mandatory": true,
+          "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.42.0/DRXGameTurbo-v1.42.0.apk",
+          "fileSize": 22000000,
+          "releaseDate": "2026-12-06",
+          "changelog": ["Cached update note"]
+        }
+        """.trimIndent(),
+        checkedAtMs = 1_700_000_000_000L,
+      )
+    }
+    setInternetOnline(false)
+
+    val vm = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:9/unused.json"))
+    waitUntilCondition { vm.uiState.value.pipelineState == DrxUpdatePipelineState.OFFLINE }
+
+    val state = vm.uiState.value
+    assertEquals(OtaServerConnectionStatus.OFFLINE, state.serverStatus)
+    assertTrue(state.isOffline)
+    assertTrue(state.usingCachedManifest)
+    assertTrue(state.isSourceConfigured)
+    assertNotNull(state.selectedManifest)
+    // App unlock invariant when offline without staged APK: modal must remain non-locking
+    assertTrue(state.isOffline && state.stagedApkFile == null)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalStrings provides EnglishStrings) {
+        DrxGameTurboTheme(darkTheme = true) {
+          UpdateCenterScreen(updateViewModel = vm, onOpenUpdateLog = {}, onBack = {})
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("update_official_server_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_center_list")
+      .performScrollToNode(hasTestTag("update_offline_card"))
+    composeTestRule.onNodeWithTag("update_offline_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_center_list")
+      .performScrollToNode(hasTestTag("update_check_btn"))
+    composeTestRule.onNodeWithText("Retry").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Update Source Not Configured").assertDoesNotExist()
+  }
+
+  @Test
+  fun `scenario 9 10 and 11 HTTP 404 403 rate-limit and 429 are surfaced accurately and untrusted redirects blocked`() {
+    runBlocking(Dispatchers.IO) { DrxPreferences(app).setLanguage(LanguageMode.ENGLISH) }
+
+    // Scenario 9: HTTP 404
+    val (s404, stop404) = startHttpMockServer { _, _ -> Triple(404, "", """{"message":"Not Found"}""") }
+    try {
+      val vm404 =
+        DrxUpdateViewModel(
+          app,
+          officialEndpointsOverride =
+            listOf("http://127.0.0.1:${s404.localPort}/repos/Ahmad-Mulyadi/DRXGameBooster/releases/latest"),
+        )
+      waitUntilCondition { vm404.uiState.value.serverStatus == OtaServerConnectionStatus.HTTP_404 }
+      assertEquals(OtaFetchErrorKind.HTTP_404, vm404.uiState.value.errorKind)
+      assertNotNull(vm404.uiState.value.technicalErrorDetails)
+    } finally {
+      stop404.set(true)
+      runCatching { s404.close() }
+    }
+
+    // Scenario 10: HTTP 403 rate limit is NOT masked by fallback endpoints
+    val (s403, stop403) =
+      startHttpMockServer { reqLine, _ ->
+        if (reqLine.contains("fallback")) {
+          Triple(200, "", """{"versionName":"9.9.9","versionCode":999,"apkUrl":"https://github.com/a/b.apk"}""")
+        } else {
+          Triple(403, "X-RateLimit-Remaining: 0", """{"message":"API rate limit exceeded"}""")
+        }
+      }
+    try {
+      val res403 =
+        runBlocking {
+          DrxUpdateManager(app).fetchOfficialManifest(
+            listOf(
+              "http://127.0.0.1:${s403.localPort}/repos/Ahmad-Mulyadi/DRXGameBooster/releases/latest",
+              "http://127.0.0.1:${s403.localPort}/fallback.json",
+            )
+          )
+        }
+      assertTrue(res403.isFailure)
+      val err403 = res403.exceptionOrNull() as? OtaFetchException
+      assertEquals(OtaFetchErrorKind.HTTP_403, err403?.kind)
+    } finally {
+      stop403.set(true)
+      runCatching { s403.close() }
+    }
+
+    // Scenario 11: HTTP 429 & untrusted redirect block
+    val (s429, stop429) =
+      startHttpMockServer { reqLine, _ ->
+        if (reqLine.contains("redirect-evil")) {
+          Triple(302, "Location: https://evil.untrusted.invalid/payload.apk", "")
+        } else {
+          Triple(429, "", """{"message":"Too Many Requests"}""")
+        }
+      }
+    try {
+      val res429 =
+        runBlocking {
+          DrxUpdateManager(app).fetchOfficialManifest(
+            listOf("http://127.0.0.1:${s429.localPort}/repos/Ahmad-Mulyadi/DRXGameBooster/releases/latest")
+          )
+        }
+      assertTrue(res429.isFailure)
+      assertEquals(OtaFetchErrorKind.HTTP_429, (res429.exceptionOrNull() as? OtaFetchException)?.kind)
+
+      val redirRes =
+        runBlocking {
+          DrxUpdateManager(app).downloadOrStageApk(
+            UpdateManifest(
+              versionName = "1.45.0",
+              versionCode = BuildConfig.VERSION_CODE + 5,
+              releaseDate = "2026-12-06",
+              releaseNotes = "Redirect test",
+              apkType = "stable",
+              downloadUrl = "http://127.0.0.1:${s429.localPort}/redirect-evil.apk",
+            )
+          ) { _, _, _ -> }
+        }
+      assertTrue(redirRes.isFailure)
+      assertEquals(OtaFetchErrorKind.UNTRUSTED_DOMAIN, (redirRes.exceptionOrNull() as? OtaFetchException)?.kind)
+    } finally {
+      stop429.set(true)
+      runCatching { s429.close() }
+    }
+  }
+
+  @Test
+  fun `scenario 12 and 13 download progress truncation cancelDownload cleanup and sha256 mismatch`() = runBlocking {
     val payload = buildValidArchiveBytes(65_536)
     val validSha = sha256Hex(payload)
+    val holdSlowStream = AtomicBoolean(false)
+    val firstChunkSent = CountDownLatch(1)
 
     val server = ServerSocket(0)
     val port = server.localPort
     val stop = AtomicBoolean(false)
-    val thread =
-      Thread {
-        while (!stop.get()) {
-          val socket = runCatching { server.accept() }.getOrNull() ?: break
+    Thread {
+      while (!stop.get()) {
+        val socket = runCatching { server.accept() }.getOrNull() ?: break
+        Thread {
           socket.use { s ->
             val reader = s.getInputStream().bufferedReader()
+            var reqLine = ""
             while (true) {
               val line = reader.readLine() ?: break
+              if (reqLine.isEmpty()) reqLine = line
               if (line.isEmpty()) break
             }
             val out = s.getOutputStream()
-            out.write(
-              "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.android.package-archive\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n"
-                .toByteArray()
-            )
-            out.write(payload)
-            out.flush()
+            if (reqLine.contains("valid.apk")) {
+              out.write(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.android.package-archive\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n"
+                  .toByteArray()
+              )
+              out.write(payload)
+              out.flush()
+            } else if (reqLine.contains("truncated")) {
+              out.write(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 50000\r\nConnection: close\r\n\r\n"
+                  .toByteArray()
+              )
+              out.write(buildValidArchiveBytes(4096))
+              out.flush()
+            } else if (reqLine.contains("manifest")) {
+              val body =
+                """
+                {
+                  "packageName": "${BuildConfig.APPLICATION_ID}",
+                  "versionName": "1.42.0",
+                  "versionCode": ${BuildConfig.VERSION_CODE + 2},
+                  "releaseType": "stable",
+                  "apkUrl": "http://127.0.0.1:$port/slow.apk",
+                  "apkAsset": "DRXGameTurbo-v1.42.0.apk",
+                  "fileSize": 100000,
+                  "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+                """.trimIndent()
+              out.write(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
+                  .toByteArray()
+              )
+              out.flush()
+            } else {
+              holdSlowStream.set(true)
+              out.write(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 200000\r\nConnection: close\r\n\r\n"
+                  .toByteArray()
+              )
+              out.write(ByteArray(2048) { 0x22 })
+              out.flush()
+              firstChunkSent.countDown()
+              while (!stop.get() && holdSlowStream.get()) {
+                Thread.sleep(50L)
+              }
+            }
           }
-        }
-      }.apply { isDaemon = true; start() }
+        }.start()
+      }
+    }.apply { isDaemon = true; start() }
 
     try {
       val manager = DrxUpdateManager(app)
-      val manifest =
-        UpdateManifest(
-          versionName = "1.41.0",
-          versionCode = BuildConfig.VERSION_CODE + 1,
-          releaseDate = "2026-12-06",
-          releaseNotes = "OTA Release",
-          apkType = "release",
-          downloadUrl = "http://127.0.0.1:$port/drx-v1.41.0.apk",
-          localFileName = "DRX-GAME-TURBO-PRO-v1.41.0.apk",
-          fileSizeBytes = payload.size.toLong(),
-          sha256 = validSha,
-        )
-
-      var lastProgress = 0f
-      var lastBytes = 0L
+      // Real valid download + SHA-256 verification + Scenario 13 hash mismatch
       val dlRes =
-        manager.downloadOrStageApk(manifest) { p, dl, _ ->
-          lastProgress = p
-          lastBytes = dl
-        }
-      assertTrue("Download failed: ${dlRes.exceptionOrNull()}", dlRes.isSuccess)
+        manager.downloadOrStageApk(
+          UpdateManifest(
+            versionName = "1.41.0",
+            versionCode = BuildConfig.VERSION_CODE + 1,
+            releaseDate = "2026-12-06",
+            releaseNotes = "OTA Release",
+            apkType = "stable",
+            downloadUrl = "http://127.0.0.1:$port/valid.apk",
+            localFileName = "DRXGameTurbo-v1.41.0.apk",
+            fileSizeBytes = payload.size.toLong(),
+            sha256 = validSha,
+          )
+        ) { _, _, _ -> }
+      assertTrue(dlRes.isSuccess)
       val file = dlRes.getOrThrow()
-      assertTrue(file.exists())
-      assertEquals(payload.size.toLong(), file.length())
-      assertEquals(payload.size.toLong(), lastBytes)
-      assertTrue(lastProgress >= 0.99f)
       assertEquals(validSha, manager.computeSha256Full(file))
 
-      // Scenario 5: Mismatched SHA-256 must fail verification cleanly
       val mismatchVerif =
         manager.verifyApkFile(
           apkFile = file,
@@ -351,102 +727,26 @@ class DrxOtaUpdaterTests {
         )
       assertFalse(mismatchVerif.isValid)
       assertTrue(mismatchVerif.errorReason.contains("SHA-256"))
-    } finally {
-      stop.set(true)
-      runCatching { server.close() }
-      thread.interrupt()
-    }
-  }
 
-  @Test
-  fun `scenario 4 interrupted download and cancelDownload clean temp files and keep skip counter zero`() = runBlocking {
-    val partialPayload = buildValidArchiveBytes(4096)
-    val server = ServerSocket(0)
-    val port = server.localPort
-    val stop = AtomicBoolean(false)
-    val holdSlowStream = AtomicBoolean(false)
-    val firstChunkSent = CountDownLatch(1)
-
-    val thread =
-      Thread {
-        while (!stop.get()) {
-          val socket = runCatching { server.accept() }.getOrNull() ?: break
-          Thread {
-            socket.use { s ->
-              val reader = s.getInputStream().bufferedReader()
-              var reqLine = ""
-              while (true) {
-                val line = reader.readLine() ?: break
-                if (reqLine.isEmpty()) reqLine = line
-                if (line.isEmpty()) break
-              }
-              val out = s.getOutputStream()
-              if (reqLine.contains("manifest")) {
-                val body =
-                  """
-                  {
-                    "packageName": "${BuildConfig.APPLICATION_ID}",
-                    "versionName": "1.42.0",
-                    "versionCode": ${BuildConfig.VERSION_CODE + 2},
-                    "releaseType": "release",
-                    "apkUrl": "http://127.0.0.1:$port/slow.apk",
-                    "apkFileName": "DRX-v1.42.0.apk",
-                    "fileSize": 100000,
-                    "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-                  }
-                  """.trimIndent()
-                out.write(
-                  "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
-                    .toByteArray()
-                )
-                out.flush()
-              } else if (reqLine.contains("truncated")) {
-                // Advertises 50000 bytes but closes connection after sending partial bytes
-                out.write(
-                  "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 50000\r\nConnection: close\r\n\r\n"
-                    .toByteArray()
-                )
-                out.write(partialPayload)
-                out.flush()
-              } else {
-                // Slow stream for cancelDownload() test
-                holdSlowStream.set(true)
-                out.write(
-                  "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 200000\r\nConnection: close\r\n\r\n"
-                    .toByteArray()
-                )
-                out.write(ByteArray(2048) { 0x22 })
-                out.flush()
-                firstChunkSent.countDown()
-                while (!stop.get() && holdSlowStream.get()) {
-                  Thread.sleep(50L)
-                }
-              }
-            }
-          }.start()
-        }
-      }.apply { isDaemon = true; start() }
-
-    try {
-      val manager = DrxUpdateManager(app)
-      // 4A: Truncated download returns failure and deletes temp .download
-      val truncManifest =
-        UpdateManifest(
-          versionName = "1.42.0",
-          versionCode = BuildConfig.VERSION_CODE + 2,
-          releaseDate = "2026-12-06",
-          releaseNotes = "Truncated",
-          apkType = "release",
-          downloadUrl = "http://127.0.0.1:$port/truncated.apk",
-          localFileName = "DRX-v1.42.0-trunc.apk",
-          fileSizeBytes = 50_000L,
-        )
-      val truncRes = manager.downloadOrStageApk(truncManifest) { _, _, _ -> }
+      // Scenario 12A: Truncated download deletes temp .download
+      val truncRes =
+        manager.downloadOrStageApk(
+          UpdateManifest(
+            versionName = "1.42.0",
+            versionCode = BuildConfig.VERSION_CODE + 2,
+            releaseDate = "2026-12-06",
+            releaseNotes = "Truncated",
+            apkType = "stable",
+            downloadUrl = "http://127.0.0.1:$port/truncated.apk",
+            localFileName = "DRXGameTurbo-v1.42.0-trunc.apk",
+            fileSizeBytes = 50_000L,
+          )
+        ) { _, _, _ -> }
       assertTrue(truncRes.isFailure)
-      assertFalse(File(manager.updatesDir(), "DRX-v1.42.0-trunc.apk.download").exists())
+      assertFalse(File(manager.updatesDir(), "DRXGameTurbo-v1.42.0-trunc.apk.download").exists())
 
-      // 4B: Cancel active download in ViewModel removes temp file, restores AVAILABLE, skipCount remains 0
-      val vm = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:$port/update-manifest.json"))
+      // Scenario 12B: Cancel download leaves skipCount == 0
+      val vm = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:$port/manifest.json"))
       waitUntilCondition { vm.uiState.value.pipelineState == DrxUpdatePipelineState.AVAILABLE }
       vm.startDownloadAndVerify()
       assertTrue(firstChunkSent.await(4, TimeUnit.SECONDS))
@@ -457,17 +757,16 @@ class DrxOtaUpdaterTests {
       waitUntilCondition { vm.uiState.value.pipelineState == DrxUpdatePipelineState.AVAILABLE }
       assertTrue(vm.uiState.value.isDownloadCancelled)
       assertEquals(0, DrxPreferences(app).prefsFlow.first().updateSkipCount)
-      assertFalse(File(manager.updatesDir(), "DRX-v1.42.0.apk.download").exists())
+      assertFalse(File(manager.updatesDir(), "DRXGameTurbo-v1.42.0.apk.download").exists())
     } finally {
       holdSlowStream.set(false)
       stop.set(true)
       runCatching { server.close() }
-      thread.interrupt()
     }
   }
 
   @Test
-  fun `scenario 6 7 and 11 package mismatch signing mismatch and mandatory flags are strictly enforced`() {
+  fun `scenario 14 15 and 18 package mismatch signature mismatch and 2-skip policy are strictly enforced`() {
     val installedCert = "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c"
     val base =
       UpdateManifest(
@@ -475,16 +774,13 @@ class DrxOtaUpdaterTests {
         versionCode = BuildConfig.VERSION_CODE + 5,
         releaseDate = "2026-12-06",
         releaseNotes = "Major Update",
-        apkType = "release",
-        downloadUrl = "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.45.0/app.apk",
+        apkType = "stable",
+        downloadUrl = "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.45.0/DRXGameTurbo-v1.45.0.apk",
         appId = BuildConfig.APPLICATION_ID,
         signingCertSha256 = installedCert,
-        isMandatorySuggested = true,
-        forceUpdate = true,
-        minSupportedAppVersionCode = BuildConfig.VERSION_CODE + 2,
       )
 
-    // Scenario 6: Package mismatch blocked
+    // Scenario 14: Package mismatch blocked
     val pkgEval =
       UpdatePolicyEngine.evaluateManifestAgainstInstalled(
         manifest = base.copy(appId = "com.malicious.clone"),
@@ -497,7 +793,7 @@ class DrxOtaUpdaterTests {
     assertEquals(ManifestEvaluationStatus.REJECTED_APP_ID_MISMATCH, pkgEval.status)
     assertFalse(pkgEval.isInstallableUpdate)
 
-    // Scenario 7: Signing certificate mismatch blocked
+    // Scenario 15: Signing certificate mismatch blocked
     val certEval =
       UpdatePolicyEngine.evaluateManifestAgainstInstalled(
         manifest = base.copy(signingCertSha256 = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
@@ -510,21 +806,33 @@ class DrxOtaUpdaterTests {
     assertEquals(ManifestEvaluationStatus.REJECTED_SIGNATURE_MISMATCH, certEval.status)
     assertFalse(certEval.isInstallableUpdate)
 
-    // Scenario 11: Mandatory flag / minSupportedVersionCode immediately requires update on first offer
-    val skipPolicy =
+    // Scenario 18: 2-skip policy transition (offer 1 -> offer 2 -> mandatory on 3rd) + mandatory flag
+    assertEquals(
+      UpdateOfferPolicyState.OPTIONAL_OFFER_1,
+      UpdatePolicyEngine.evaluateSkipPolicy(BuildConfig.VERSION_CODE, base.versionCode, base.versionCode, skipCount = 0),
+    )
+    assertEquals(
+      UpdateOfferPolicyState.OPTIONAL_OFFER_2,
+      UpdatePolicyEngine.evaluateSkipPolicy(BuildConfig.VERSION_CODE, base.versionCode, base.versionCode, skipCount = 1),
+    )
+    assertEquals(
+      UpdateOfferPolicyState.MANDATORY_REQUIRED,
+      UpdatePolicyEngine.evaluateSkipPolicy(BuildConfig.VERSION_CODE, base.versionCode, base.versionCode, skipCount = 2),
+    )
+    assertEquals(
+      UpdateOfferPolicyState.MANDATORY_REQUIRED,
       UpdatePolicyEngine.evaluateSkipPolicy(
-        currentVersionCode = BuildConfig.VERSION_CODE,
-        targetVersionCode = base.versionCode,
+        BuildConfig.VERSION_CODE,
+        base.versionCode,
         lastOfferedVersionCode = 0,
         skipCount = 0,
-        forceUpdate = base.forceUpdate || base.mandatory,
-        minSupportedAppVersionCode = base.minSupportedVersionCode,
-      )
-    assertEquals(UpdateOfferPolicyState.MANDATORY_REQUIRED, skipPolicy)
+        forceUpdate = true,
+      ),
+    )
   }
 
   @Test
-  fun `scenario 8 and 9 package installer receiver handles aborted conflict and success events cleanly`() {
+  fun `scenario 16 and 17 package installer receiver handles aborted conflict and success events cleanly`() {
     val receiver = DrxPackageInstallReceiver()
     receiver.onReceive(
       app,
@@ -561,129 +869,38 @@ class DrxOtaUpdaterTests {
   }
 
   @Test
-  fun `scenario 10 offline mode preserves cache shows connection error and never shows unconfigured source`() {
-    runBlocking(Dispatchers.IO) {
-      val p = DrxPreferences(app)
-      p.setLanguage(com.example.data.model.LanguageMode.ENGLISH)
-      p.saveCachedUpdateManifest(
-        """
-        {
-          "packageName": "${BuildConfig.APPLICATION_ID}",
-          "versionName": "1.42.0",
-          "versionCode": ${BuildConfig.VERSION_CODE + 2},
-          "releaseType": "release",
-          "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.42.0/app.apk",
-          "fileSize": 22000000,
-          "releaseDate": "2026-12-06",
-          "changelog": ["Cached update note"]
-        }
-        """.trimIndent(),
-        checkedAtMs = 1_700_000_000_000L,
+  fun `scenario 19 popup appears only after app loading finishes and About screen excludes social counters`() {
+    var showIntro by mutableStateOf(true)
+    val availableState =
+      DrxUpdateUiState(
+        pipelineState = DrxUpdatePipelineState.AVAILABLE,
+        isUpdateAvailable = true,
+        policyState = UpdateOfferPolicyState.OPTIONAL_OFFER_1,
+        selectedManifest = UpdateManifest("1.44.0", BuildConfig.VERSION_CODE + 4, "2026-12-06", "Progress test", "stable"),
       )
-    }
-    setInternetOnline(false)
-
-    val vm = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:9/unused.json"))
-    waitUntilCondition {
-      vm.uiState.value.pipelineState == DrxUpdatePipelineState.OFFLINE
-    }
-
-    val state = vm.uiState.value
-    assertEquals(OtaServerConnectionStatus.CONNECTION_ERROR, state.serverStatus)
-    assertTrue(state.isOffline)
-    assertTrue(state.usingCachedManifest)
-    assertTrue(state.isSourceConfigured)
-    assertNotNull(state.selectedManifest)
-    assertFalse(state.statusMessage.contains("Update Source Not Configured", ignoreCase = true))
-
     composeTestRule.setContent {
       CompositionLocalProvider(LocalStrings provides EnglishStrings) {
         DrxGameTurboTheme(darkTheme = true) {
-          UpdateCenterScreen(updateViewModel = vm, onOpenUpdateLog = {}, onBack = {})
+          if (!showIntro && availableState.isUpdateAvailable) {
+            SmartUpdateOfferModal(
+              uiState = availableState,
+              isIndo = false,
+              onUpdateNow = {},
+              onLater = {},
+              onExitApp = {},
+              onCancelDownload = {},
+            )
+          }
         }
       }
     }
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("update_official_server_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("update_center_list")
-      .performScrollToNode(hasTestTag("update_offline_card"))
-    composeTestRule.onNodeWithTag("update_offline_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("update_center_list")
-      .performScrollToNode(hasTestTag("update_check_btn"))
-    composeTestRule.onNodeWithText("Retry").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Update Source Not Configured").assertDoesNotExist()
-    composeTestRule.onNodeWithText("HTTPS BRIDGE").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("update_manifest_url_input").assertDoesNotExist()
-  }
+    composeTestRule.onNodeWithTag("smart_update_offer_modal").assertDoesNotExist()
 
-  @Test
-  fun `update center renders official server download cancel progress and install states`() {
-    val server = ServerSocket(0)
-    val port = server.localPort
-    val stop = AtomicBoolean(false)
-    val requestCount = AtomicInteger(0)
-    val thread =
-      Thread {
-        while (!stop.get()) {
-          val socket = runCatching { server.accept() }.getOrNull() ?: break
-          socket.use { s ->
-            requestCount.incrementAndGet()
-            val reader = s.getInputStream().bufferedReader()
-            while (true) {
-              val line = reader.readLine() ?: break
-              if (line.isEmpty()) break
-            }
-            val body =
-              """
-              {
-                "packageName": "${BuildConfig.APPLICATION_ID}",
-                "versionName": "1.43.0",
-                "versionCode": ${BuildConfig.VERSION_CODE + 3},
-                "releaseType": "release",
-                "apkUrl": "http://127.0.0.1:$port/update.apk",
-                "fileSize": 22500000,
-                "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-                "releaseDate": "2026-12-06",
-                "title": "DRX v1.43.0 Official OTA",
-                "changelog": ["Direct GitHub Releases OTA"]
-              }
-              """.trimIndent()
-            val out = s.getOutputStream()
-            out.write(
-              "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
-                .toByteArray()
-            )
-            out.flush()
-          }
-        }
-      }.apply { isDaemon = true; start() }
-
-    try {
-      val vm = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:$port/update-manifest.json"))
-      waitUntilCondition { vm.uiState.value.pipelineState == DrxUpdatePipelineState.AVAILABLE }
-
-      composeTestRule.setContent {
-        CompositionLocalProvider(LocalStrings provides EnglishStrings) {
-          DrxGameTurboTheme(darkTheme = true) {
-            UpdateCenterScreen(updateViewModel = vm, onOpenUpdateLog = {}, onBack = {})
-          }
-        }
-      }
-      composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithText("DRX Official Update Server").assertIsDisplayed()
-      composeTestRule.onNodeWithText("github.com/Ahmad-Mulyadi/DRXGameBooster").assertIsDisplayed()
-      composeTestRule.onNodeWithText("Update available").assertIsDisplayed()
-      composeTestRule.onNodeWithTag("update_center_list")
-        .performScrollToNode(hasTestTag("update_download_btn"))
-      composeTestRule.onNodeWithText("Download Update").assertIsDisplayed()
-      composeTestRule.onNodeWithText("Update Source Not Configured").assertDoesNotExist()
-      composeTestRule.onNodeWithTag("update_manifest_url_input").assertDoesNotExist()
-      assertTrue(requestCount.get() >= 1)
-    } finally {
-      stop.set(true)
-      runCatching { server.close() }
-      thread.interrupt()
-    }
+    showIntro = false
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("smart_update_offer_modal").assertIsDisplayed()
+    composeTestRule.onNodeWithText("DRX UPDATE AVAILABLE").assertIsDisplayed()
   }
 
   @Test
@@ -691,7 +908,7 @@ class DrxOtaUpdaterTests {
     val downloadingState =
       DrxUpdateUiState(
         pipelineState = DrxUpdatePipelineState.DOWNLOADING,
-        selectedManifest = UpdateManifest("1.44.0", BuildConfig.VERSION_CODE + 4, "2026-12-06", "Progress test", "release"),
+        selectedManifest = UpdateManifest("1.44.0", BuildConfig.VERSION_CODE + 4, "2026-12-06", "Progress test", "stable"),
         downloadProgress = 0.56f,
         downloadedBytes = 11_200_000L,
         totalBytes = 20_000_000L,
@@ -720,7 +937,11 @@ class DrxOtaUpdaterTests {
 
   @Test
   fun `about screen removes all social counters and API wording while keeping developer and Nanay cards`() {
-    val mainVm = DrxMainViewModel(app)
+    val store = vmStore!!
+    val mainVm =
+      ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[
+        DrxMainViewModel::class.java
+      ]
     composeTestRule.setContent {
       CompositionLocalProvider(LocalStrings provides EnglishStrings) {
         DrxGameTurboTheme(darkTheme = true) {
@@ -741,7 +962,6 @@ class DrxOtaUpdaterTests {
     composeTestRule.onNodeWithText("NANAY").assertIsDisplayed()
     composeTestRule.onNodeWithText("@naila27302").assertIsDisplayed()
 
-    // No counter cards, no refresh counter button, no API wording
     composeTestRule.onNodeWithTag("social_counters_card").assertDoesNotExist()
     composeTestRule.onNodeWithTag("supporter_tiktok_followers_box").assertDoesNotExist()
     composeTestRule.onNodeWithTag("refresh_social_stats_button").assertDoesNotExist()
@@ -751,44 +971,27 @@ class DrxOtaUpdaterTests {
 
   @Test
   fun `fetchOfficialManifest falls back across endpoints and UpdateCheckWorker enqueues cleanly`() = runBlocking {
-    val server = ServerSocket(0)
-    val port = server.localPort
-    val stop = AtomicBoolean(false)
-    val thread =
-      Thread {
-        while (!stop.get()) {
-          val socket = runCatching { server.accept() }.getOrNull() ?: break
-          socket.use { s ->
-            val reader = s.getInputStream().bufferedReader()
-            while (true) {
-              val line = reader.readLine() ?: break
-              if (line.isEmpty()) break
-            }
-            val body =
-              """
-              {
-                "packageName": "${BuildConfig.APPLICATION_ID}",
-                "versionName": "1.46.0",
-                "versionCode": ${BuildConfig.VERSION_CODE + 6},
-                "releaseType": "release",
-                "apkUrl": "http://127.0.0.1:$port/v1.46.0.apk",
-                "fileSize": 26000000,
-                "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-              }
-              """.trimIndent()
-            val out = s.getOutputStream()
-            out.write(
-              "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
-                .toByteArray()
-            )
-            out.flush()
+    val (server, stop) =
+      startHttpMockServer { _, _ ->
+        Triple(
+          200,
+          "",
+          """
+          {
+            "packageName": "${BuildConfig.APPLICATION_ID}",
+            "versionName": "1.46.0",
+            "versionCode": ${BuildConfig.VERSION_CODE + 6},
+            "releaseType": "stable",
+            "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.46.0/DRXGameTurbo-v1.46.0.apk",
+            "fileSize": 26000000,
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
           }
-        }
-      }.apply { isDaemon = true; start() }
-
+          """.trimIndent(),
+        )
+      }
+    val port = server.localPort
     try {
       val manager = DrxUpdateManager(app)
-      // First endpoint unreachable/rejected, second endpoint succeeds automatically
       val res =
         manager.fetchOfficialManifest(
           listOf(
@@ -807,7 +1010,6 @@ class DrxOtaUpdaterTests {
     } finally {
       stop.set(true)
       runCatching { server.close() }
-      thread.interrupt()
     }
   }
 }

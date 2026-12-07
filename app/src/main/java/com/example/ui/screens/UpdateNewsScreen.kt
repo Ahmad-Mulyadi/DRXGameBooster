@@ -396,8 +396,10 @@ fun UpdateNewsScreen(
             }
 
             Spacer(Modifier.height(10.dp))
+            val cardInstalledVc = remember { updateViewModel.updateManager.getInstalledVersionCode() }
+            val cardInstalledVn = remember { updateViewModel.updateManager.getInstalledVersionName() }
             UpdateNewsMetaRow(if (isIndo) "Versi Terbaru" else "Latest Version", "v$displayVersionName (#$displayVersionCode)")
-            UpdateNewsMetaRow(if (isIndo) "Terpasang" else "Installed", "v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})")
+            UpdateNewsMetaRow(if (isIndo) "Terpasang" else "Installed", "v$cardInstalledVn (#$cardInstalledVc)")
             UpdateNewsMetaRow(if (isIndo) "Tanggal Rilis" else "Release Date", displayReleaseDate)
             UpdateNewsMetaRow(if (isIndo) "Kanal & Ukuran" else "Channel & Size", "${displayChannel.uppercase()} • $displaySize")
 
@@ -411,7 +413,8 @@ fun UpdateNewsScreen(
               )
               if (uiState.isUpdateAvailable &&
                 target != null &&
-                target.versionCode > BuildConfig.VERSION_CODE &&
+                target.versionCode > cardInstalledVc &&
+                (target.downloadUrl.isNotBlank() || uiState.stagedApkFile != null) &&
                 uiState.pipelineState != DrxUpdatePipelineState.REJECTED_WARNING
               ) {
                 val actionLabel =

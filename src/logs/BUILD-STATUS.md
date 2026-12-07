@@ -2,13 +2,13 @@
 
 - **Application ID:** `com.derrex.gameturbo`
 - **Version:** `1.50.0` (`versionCode=14`)
-- **Last Updated:** `2026-12-07 00:43:48 UTC`
+- **Last Updated:** `2026-12-07 01:26:27 UTC`
 
 ## 1. Independent Stage Results
 
 | Stage | Status | Updated (UTC) | Details |
 |---|---|---|---|
-| Debug APK (`assembleDebug`) | **PASSED** | `2026-12-07 00:43:48 UTC` | DRX-GAME-TURBO-PRO-DEBUG.apk verified (34468617 bytes, chmod 0644) |
+| Debug APK (`assembleDebug`) | **PASSED** | `2026-12-07 01:26:27 UTC` | DRX-GAME-TURBO-PRO-DEBUG.apk verified (36802912 bytes, chmod 0644) |
 | Validate APK (`aapt2` + `apksigner` + ZIP) | **PASSED** | `2026-12-04 01:27:02 UTC` | Debug APK valid (31319225 bytes, chmod 0644); WARNING: src/apk/DRX-GAME-TURBO-PRO.apk failed release signature/version validation |
 | Release APK (`assembleRelease`) | **FAILED** | `2026-11-29 09:09:38 UTC` | Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:assembleRelease failed cleanly without modifying Debug APK |
 | Release AAB (`bundleRelease`) | **FAILED** | `2026-11-29 09:10:10 UTC` | Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:bundleRelease failed cleanly without affecting APK artifacts |
@@ -20,12 +20,12 @@
 
 | Artifact | Path | Status | Size | SHA-256 |
 |---|---|---|---|---|
-| Debug APK | `src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk` | Present (`0o644`) | `34468617` bytes | `65ebff14011c11f3...` |
-| Platform Debug Mirror | `.build-outputs/app-debug.apk` | Present (`0o644`) | `34468617` bytes | `65ebff14011c11f3...` |
+| Debug APK | `src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk` | Present (`0o644`) | `36802912` bytes | `0c054401e70de136...` |
+| Platform Debug Mirror | `.build-outputs/app-debug.apk` | Present (`0o644`) | `36802912` bytes | `0c054401e70de136...` |
 | Release APK | `src/apk/DRX-GAME-TURBO-PRO.apk` | Present (`0o644`) | `25408820` bytes | `a4271c4d37db3872...` |
 | Release AAB | `src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab` | Missing | - | - |
-| Checksums | `src/logs/SHA256SUMS.txt` | Present (`0o644`) | `279` bytes | `6d2a9ffe649f8248...` |
-| Build Log | `src/logs/build-log.txt` | Present (`0o644`) | `230061` bytes | `9df09284d983a82d...` |
+| Checksums | `src/logs/SHA256SUMS.txt` | Present (`0o644`) | `279` bytes | `5ded5f637e85f822...` |
+| Build Log | `src/logs/build-log.txt` | Present (`0o644`) | `234884` bytes | `f12316921e1d8f75...` |
 
 ## 3. AI Studio Download & Export Notes
 

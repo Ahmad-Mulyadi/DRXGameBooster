@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">DRX GAME TURBO PRO</string>
+    <string name="app_name">DRXGameBooster</string>
     <string name="floating_service_channel_name">DRX Floating Sidebar</string>
     <string name="floating_service_channel_desc">Controls the active floating gaming sidebar overlay.</string>
     <string name="timer_channel_name">DRX Gaming Timer</string>
@@ -10,6 +10,6 @@
     <string name="event_reminder_channel_name">DRX Game Event Reminders</string>
     <string name="event_reminder_channel_desc">Scheduled reminders for game events, tournaments, and rewards.</string>
     <string name="update_channel_name">DRX App Updates</string>
-    <string name="update_channel_desc">Alerts when a verified new DRX GAME TURBO PRO version is available.</string>
+    <string name="update_channel_desc">Alerts when a verified new DRXGameBooster version is available.</string>
     <string name="screen_rec_countdown_fmt">DRX REC • %1$d</string>
 </resources>

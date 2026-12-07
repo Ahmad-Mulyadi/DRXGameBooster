@@ -119,13 +119,11 @@ fun DrxAetherBackground(
       }
     }
 
-    val enableNeonParticles =
-      !drxColors.themePreset.isLightPaperStyle &&
-        (!drxColors.themePreset.isSketchOutline || drxColors.themePreset == com.example.data.model.DrxThemePreset.ANIME_NEON)
-    if (showParticles && drxColors.isDark && enableNeonParticles) {
+    if (showParticles) {
       DrxAetherParticleLayer(
         animationsEnabled = animationsEnabled,
         isHighLoad = isHighLoad,
+        maxParticles = if (drxColors.isDark) 14 else 10,
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -135,11 +133,11 @@ fun DrxAetherBackground(
 }
 
 /**
- * Lightweight DRX Aether Particle Engine:
+ * Lightweight Theme-Aware DRX Aether Particle Engine:
  * - Zero per-frame object allocations (pre-allocated FloatArray coordinates)
- * - Strictly capped particle count (14 normal, 7 high-load, 0 low-RAM/reduced motion)
+ * - Strictly capped particle count (14 normal, 6 high-load, 0 low-RAM/reduced motion)
  * - Automatically pauses on background/ON_STOP via LocalLifecycleOwner
- * - Low alpha (0.06..0.22) so text readability is never disturbed
+ * - Adapts colors, alpha, and subtle spark geometry to the active DrxThemePreset
  */
 @Composable
 fun DrxAetherParticleLayer(
@@ -158,7 +156,7 @@ fun DrxAetherParticleLayer(
 
   if (!motionActive || isLowRam) return
 
-  val activeCount = if (isHighLoad) (maxParticles / 2).coerceAtLeast(4) else maxParticles.coerceIn(4, 18)
+  val activeCount = if (isHighLoad) (maxParticles / 2).coerceAtLeast(4).coerceAtMost(6) else maxParticles.coerceIn(4, 16)
   val lifecycleOwner = LocalLifecycleOwner.current
   var isStarted by remember(lifecycleOwner) {
     mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
@@ -179,11 +177,11 @@ fun DrxAetherParticleLayer(
   // Pre-allocated state arrays (no per-frame heap allocation)
   val xNorm = remember(activeCount) { FloatArray(activeCount) { ((it * 37 + 13) % 100) / 100f } }
   val yNorm = remember(activeCount) { FloatArray(activeCount) { ((it * 53 + 29) % 100) / 100f } }
-  val speedY = remember(activeCount) { FloatArray(activeCount) { 0.004f + ((it % 5) * 0.0018f) } }
+  val speedY = remember(activeCount) { FloatArray(activeCount) { 0.0042f + ((it % 5) * 0.0017f) } }
   val driftPhase = remember(activeCount) { FloatArray(activeCount) { it * 0.85f } }
-  val radiusScale = remember(activeCount) { FloatArray(activeCount) { 1.1f + ((it % 4) * 0.35f) } }
-  val baseAlpha = remember(activeCount) { FloatArray(activeCount) { 0.07f + ((it % 5) * 0.032f) } }
-  val isCyanTone = remember(activeCount) { BooleanArray(activeCount) { it % 3 != 0 } }
+  val radiusScale = remember(activeCount) { FloatArray(activeCount) { 1.05f + ((it % 4) * 0.35f) } }
+  val baseAlpha = remember(activeCount) { FloatArray(activeCount) { 0.065f + ((it % 5) * 0.03f) } }
+  val toneBucket = remember(activeCount) { IntArray(activeCount) { it % 3 } }
 
   var frameTimeMs by remember { mutableLongStateOf(0L) }
 
@@ -206,6 +204,18 @@ fun DrxAetherParticleLayer(
   }
 
   val drxColors = LocalDrxColors.current
+  val primaryTint = drxColors.electricBlue
+  val secondaryTint = drxColors.neonCyan
+  val tertiaryTint =
+    when (drxColors.themePreset) {
+      com.example.data.model.DrxThemePreset.MANGA_DARK -> drxColors.neonCyan
+      com.example.data.model.DrxThemePreset.ANIME_SKETCH,
+      com.example.data.model.DrxThemePreset.HAND_DRAWN_CARTOON -> drxColors.electricBlue
+      else -> drxColors.optimalGreen
+    }
+  val maxAlphaBound = if (drxColors.isDark) 0.24f else 0.14f
+  val minAlphaBound = if (drxColors.isDark) 0.045f else 0.03f
+
   Canvas(modifier = modifier) {
     val tSec = frameTimeMs / 1000f
     val dp1 = 1.dp.toPx()
@@ -215,12 +225,17 @@ fun DrxAetherParticleLayer(
       val py = yNorm[i] * size.height
       val r = radiusScale[i] * dp1
       val pulse = 0.72f + 0.28f * sin(tSec * 1.1f + driftPhase[i])
-      val tint = if (isCyanTone[i]) drxColors.neonCyan else drxColors.iceBlue
-      val a = (baseAlpha[i] * pulse).coerceIn(0.04f, 0.24f)
+      val tint =
+        when (toneBucket[i]) {
+          0 -> secondaryTint
+          1 -> primaryTint
+          else -> tertiaryTint
+        }
+      val a = (baseAlpha[i] * pulse).coerceIn(minAlphaBound, maxAlphaBound)
 
       // Subtle soft halo + crisp micro-core
       drawCircle(
-        color = tint.copy(alpha = a * 0.35f),
+        color = tint.copy(alpha = a * 0.34f),
         radius = r * 2.6f,
         center = Offset(px, py),
       )

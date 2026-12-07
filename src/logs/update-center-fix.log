@@ -1,0 +1,54 @@
+====================================================================
+DRXGameBooster — DRX UPDATE CENTER FIX LOG
+Timestamp (UTC): 2026-12-07 01:26:33 UTC
+Package / Application ID: com.derrex.gameturbo
+App Label: DRXGameBooster
+Version: 1.50.0 (versionCode=14)
+====================================================================
+
+[TAHAP 1 - AUDIT SISTEM UPDATE CENTER & KONFIGURASI NAMA]
+- Mengaudit DrxOtaConfig.kt, DrxUpdateManager.kt, DrxUpdateViewModel.kt, UpdateCenterScreen.kt, UpdateCheckWorker.kt, dan DrxPreferences.kt.
+- Akar masalah pada UI lama / kasus HTTP 404:
+  1. HTTP 404 terjadi ketika repository Ahmad-Mulyadi/DRXGameBooster belum memiliki GitHub Release stabil terpublikasi (/releases/latest -> 404) atau endpoint/repository tidak ditemukan.
+  2. Status HTTP 404 & INVALID_MANIFEST sebelumnya dapat ter-fallback ke CONNECTION_ERROR ("Connection error") atau tertutup cache manifest lama, serta statusBadgeLabel jatuh ke fallback "TERHUBUNG" saat CONNECTION_ERROR.
+  3. UpdatePolicyEngine.parseManifestJson() sebelumnya memfallback versionCode = BuildConfig.VERSION_CODE jika field versionCode hilang, sehingga manifest rusak berisiko dianggap UP_TO_DATE; serta belum mendukung alias field "version", "releaseName", dan "minimumSupportedVersion" (< 21) tanpa minAndroidApi.
+  4. Retry HTTP sebelumnya hanya 2 percobaan, serta belum memetakan eksplisit HTTP 400 dan HTTP 401.
+  5. Skip policy sebelumnya ikut tersentuh ketika status offline/error fallback dievaluasi oleh applyManifestList().
+- Nama aplikasi disinkronkan menjadi "DRXGameBooster" di strings.xml, metadata.json, dan settings.gradle.kts dengan mempertahankan applicationId = "com.derrex.gameturbo" serta seluruh fitur & data pengguna.
+
+[TAHAP 2 & 3 - PERBAIKAN ENDPOINT, PARSER, JARINGAN, RETRY, & UI STATUS]
+- DrxOtaConfig.kt:
+  * Menambahkan OtaServerConnectionStatus & OtaFetchErrorKind untuk HTTP_400, HTTP_401, dan INVALID_MANIFEST.
+  * Mempertahankan endpoint utama GitHub Releases API (https://api.github.com/repos/Ahmad-Mulyadi/DRXGameBooster/releases/latest) dengan fallback /releases?per_page=10, manifest release asset, dan raw manifest fallback.
+- DrxUpdateManager.kt:
+  * Menambahkan dukungan field manifest: version / versionName, releaseName / title, versionCode / version_code, minimumSupportedVersion, releaseNotes, apkUrl, sha256, mandatory.
+  * Menolak manifest tanpa versionCode (> 0) agar memicu INVALID_MANIFEST dan tidak pernah dianggap UP_TO_DATE.
+  * Memetakan HTTP 400, 401, 403, 404, 429, 500..599 secara eksplisit dan membedakan UnknownHostException / ConnectException sebagai OFFLINE ("Koneksi internet gagal.").
+  * Menambahkan retry hingga 3x dengan jeda bertahap (450ms, 1000ms) untuk gangguan sementara (5xx/timeout/jaringan).
+  * Memperbaiki downloadOrStageApk dengan 3x retry bertahap, dukungan HTTP 206 Partial Content resume (Range header), validasi ukuran & integritas arsip APK sebelum dipindahkan ke target final.
+- DrxUpdateViewModel.kt & UpdateCenterScreen.kt:
+  * Mengatasi cache TTL agar state gagal/offline/404 selalu dicek ulang saat layar Update Center dibuka/resume atau Coba Lagi ditekan.
+  * Mencegah HTTP 404, 400, 401, 403, 429, dan INVALID_MANIFEST tertutup oleh cache manifest lama.
+  * Memperjelas status UI ("Memeriksa pembaruan...", "Aplikasi sudah terbaru.", "Pembaruan tersedia.", "Server belum tersedia.", "Repository tidak ditemukan.", "Manifest tidak valid.", "Koneksi internet gagal.", "Download gagal.", "Verifikasi APK gagal.") dan menghapus fallback badge "TERHUBUNG" saat error.
+  * Melindungi penghitung Smart Update Skip Policy agar tidak pernah di-increment maupun di-reset saat offline, HTTP 404, gagal unduh, atau gagal verifikasi APK.
+
+[TAHAP 4 & 5 - HASIL PENGUJIAN OTOMATIS]
+- Pengujian unit & Robolectric (`gradle :app:testDebugUnitTest --console=plain`): PASSED (0 failures).
+- Skenario teruji:
+  1. HTTP 200 dengan rilis tersedia (termasuk schema "version", "releaseName", "minimumSupportedVersion").
+  2. HTTP 404 saat repository publik belum memiliki rilis (NO_RELEASE_YET, tidak dianggap UP_TO_DATE).
+  3. HTTP 404 repository tidak ditemukan / private & HTTP 400 / HTTP 401 / HTTP 403 / HTTP 429.
+  4. Mode offline / koneksi internet gagal + perlindungan cache & skip policy.
+  5. JSON manifest tidak valid / HTML response / missing versionCode -> INVALID_MANIFEST.
+  6. Aset APK belum tersedia -> APK_ASSET_MISSING.
+  7. SHA-256 tidak cocok & downgrade / signature / package mismatch diblokir.
+  8. Versi aplikasi sama dengan versi server -> UP_TO_DATE.
+  9. Versi server lebih tinggi -> UPDATE_AVAILABLE + retry 503 (3x) + resume HTTP 206 download.
+  10. Smart Update Skip Policy (1 & 2 opsional, 3 wajib, error tidak menambah/mereset skip, versi target baru mereset counter).
+
+[TAHAP 6 - BUILD & ARTEFAK APK]
+- `compile_applet`: Build succeeded.
+- `bash scripts/drx_auto_build.sh debug-apk`: PASSED.
+- Debug APK: src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk (36802912 bytes)
+- SHA-256 Debug APK: 0c054401e70de136a621f1f5d955bf7ddf092cd7120e59eb36ffa3479a096b3c
+- OTA Release Mirror: src/ota-release/DRXGameTurbo-v1.50.0-debug.apk + src/ota-release/update-manifest.json

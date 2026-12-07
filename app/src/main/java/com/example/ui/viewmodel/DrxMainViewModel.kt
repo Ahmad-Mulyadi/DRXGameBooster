@@ -159,6 +159,13 @@ data class TelemetryHistory(
   val fpsSamples: List<Float> = emptyList(),
 )
 
+data class DrxStartupStageState(
+  val progress: Float = 0.10f,
+  val stageTitleId: String = "Memuat konfigurasi & tema...",
+  val stageTitleEn: String = "Loading configuration & theme...",
+  val isLocalReady: Boolean = false,
+)
+
 class DrxMainViewModel(application: Application) : AndroidViewModel(application) {
 
   private val appContext = application.applicationContext
@@ -342,6 +349,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   private val _maintenanceDismissedThisSession = MutableStateFlow(false)
   val maintenanceDismissedThisSession: StateFlow<Boolean> = _maintenanceDismissedThisSession.asStateFlow()
 
+  private val _startupStageState = MutableStateFlow(DrxStartupStageState())
+  val startupStageState: StateFlow<DrxStartupStageState> = _startupStageState.asStateFlow()
+
   private var focusTimerJob: Job? = null
   private var launchPrepJob: Job? = null
   private var launchCommitJob: Job? = null
@@ -506,17 +516,55 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     observePersistedMonitoringState()
     startTelemetryLoop()
     observeRecorderTimelineEvents()
-    scanInstalledGames(autoSeed = true)
-    refreshUsageStats()
-    refreshFloatingShortcuts()
     syncAnnouncementSchedule(forceReschedule = false)
     syncPersistentFloatingOverlayOnStartup()
     DrxRemoteSyncWorker.enqueuePeriodic(appContext)
     syncRemoteControl(forcePopupCheck = true)
-    refreshGamingAssistant(null)
-    refreshSecurityAudit()
-    refreshBackgroundActivityDetector()
-    refreshGameModeCompatibility(null)
+    runStartupInitialization()
+  }
+
+  private fun runStartupInitialization() {
+    viewModelScope.launch(Dispatchers.IO) {
+      _startupStageState.value =
+        DrxStartupStageState(
+          progress = 0.22f,
+          stageTitleId = "Memuat preferensi & tema DRX...",
+          stageTitleEn = "Loading DRX preferences & theme...",
+          isLocalReady = false,
+        )
+      runCatching { prefs.prefsFlow.first() }
+
+      _startupStageState.value =
+        DrxStartupStageState(
+          progress = 0.48f,
+          stageTitleId = "Memindai game terpasang & database Room...",
+          stageTitleEn = "Scanning installed games & Room database...",
+          isLocalReady = false,
+        )
+      runCatching { scanInstalledGamesInternal(autoSeed = true) }
+
+      _startupStageState.value =
+        DrxStartupStageState(
+          progress = 0.74f,
+          stageTitleId = "Menyiapkan telemetri & diagnostik sistem...",
+          stageTitleEn = "Preparing telemetry & system diagnostics...",
+          isLocalReady = false,
+        )
+      runCatching { refreshSystemStates() }
+      runCatching { refreshFloatingShortcuts() }
+      runCatching { refreshGamingAssistant(null) }
+      runCatching { refreshSecurityAudit() }
+      runCatching { refreshBackgroundActivityDetector() }
+      runCatching { refreshGameModeCompatibility(null) }
+
+      _startupStageState.value =
+        DrxStartupStageState(
+          progress = 0.88f,
+          stageTitleId = "Memeriksa status pembaruan OTA...",
+          stageTitleEn = "Checking OTA update status...",
+          isLocalReady = true,
+        )
+    }
   }
 
   private fun observePersistedMonitoringState() {
@@ -922,79 +970,83 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   fun scanInstalledGames(autoSeed: Boolean = false) {
     viewModelScope.launch(Dispatchers.IO) {
-      _isScanningGames.value = true
-      try {
-        val apps = tweaksManager.scanInstalledLauncherApps()
-        _installedApps.value = apps
-        val existingAll = repository.getAllGamesSnapshot()
-        val existingByPkg = existingAll.associateBy { it.packageName }
-        val installedPkgSet = apps.mapTo(HashSet()) { it.packageName }
-        val nowMs = System.currentTimeMillis()
+      scanInstalledGamesInternal(autoSeed = autoSeed)
+    }
+  }
 
-        for (app in apps) {
-          val existing = existingByPkg[app.packageName]
-          if (existing != null) {
-            val (verName, verCode) = tweaksManager.getPackageVersionMeta(app.packageName)
-            if (existing.isArchived || !existing.isInstalled) {
-              repository.restoreReinstalledGame(
-                packageName = app.packageName,
-                appName = app.appName,
-                versionName = verName,
-                versionCode = verCode,
-              )
-            } else if (existing.lastKnownVersionCode != verCode || existing.firstDetectedAtMs == 0L) {
-              repository.updateGameVersionMeta(
-                packageName = app.packageName,
-                versionName = verName,
-                versionCode = verCode,
-                firstDetectedAtMs = existing.addedAt.takeIf { it > 0L } ?: nowMs,
-              )
-            }
+  private suspend fun scanInstalledGamesInternal(autoSeed: Boolean = false) {
+    _isScanningGames.value = true
+    try {
+      val apps = tweaksManager.scanInstalledLauncherApps()
+      _installedApps.value = apps
+      val existingAll = repository.getAllGamesSnapshot()
+      val existingByPkg = existingAll.associateBy { it.packageName }
+      val installedPkgSet = apps.mapTo(HashSet()) { it.packageName }
+      val nowMs = System.currentTimeMillis()
+
+      for (app in apps) {
+        val existing = existingByPkg[app.packageName]
+        if (existing != null) {
+          val (verName, verCode) = tweaksManager.getPackageVersionMeta(app.packageName)
+          if (existing.isArchived || !existing.isInstalled) {
+            repository.restoreReinstalledGame(
+              packageName = app.packageName,
+              appName = app.appName,
+              versionName = verName,
+              versionCode = verCode,
+            )
+          } else if (existing.lastKnownVersionCode != verCode || existing.firstDetectedAtMs == 0L) {
+            repository.updateGameVersionMeta(
+              packageName = app.packageName,
+              versionName = verName,
+              versionCode = verCode,
+              firstDetectedAtMs = existing.addedAt.takeIf { it > 0L } ?: nowMs,
+            )
           }
         }
-
-        if (apps.isNotEmpty()) {
-          existingAll
-            .filter {
-              !it.isArchived &&
-                it.isInstalled &&
-                !installedPkgSet.contains(it.packageName) &&
-                !tweaksManager.isPackageInstalled(it.packageName)
-            }
-            .forEach { missing ->
-              repository.markGameUninstalled(missing.packageName, nowMs)
-            }
-        }
-
-        if (autoSeed || games.value.isEmpty()) {
-          val detectedGames =
-            apps
-              .filter { it.isLikelyGame && !existingByPkg.containsKey(it.packageName) }
-              .map {
-                val (verName, verCode) = tweaksManager.getPackageVersionMeta(it.packageName)
-                GameEntity(
-                  packageName = it.packageName,
-                  appName = it.appName,
-                  category = it.suggestedCategory.id,
-                  isInstalled = true,
-                  isArchived = false,
-                  firstDetectedAtMs = nowMs,
-                  lastKnownVersionName = verName,
-                  lastKnownVersionCode = verCode,
-                )
-              }
-          if (detectedGames.isNotEmpty()) {
-            repository.seedGamesIfAbsent(detectedGames)
-          }
-        }
-        val pkgs = (games.value.map { it.packageName } + apps.filter { it.isLikelyGame }.map { it.packageName }).toSet()
-        if (pkgs.isNotEmpty()) {
-          _systemGameUsageMap.value = gameStatsCollector.queryBatchSystemUsage(pkgs)
-        }
-      } catch (_: Throwable) {
-      } finally {
-        _isScanningGames.value = false
       }
+
+      if (apps.isNotEmpty()) {
+        existingAll
+          .filter {
+            !it.isArchived &&
+              it.isInstalled &&
+              !installedPkgSet.contains(it.packageName) &&
+              !tweaksManager.isPackageInstalled(it.packageName)
+          }
+          .forEach { missing ->
+            repository.markGameUninstalled(missing.packageName, nowMs)
+          }
+      }
+
+      if (autoSeed || games.value.isEmpty()) {
+        val detectedGames =
+          apps
+            .filter { it.isLikelyGame && !existingByPkg.containsKey(it.packageName) }
+            .map {
+              val (verName, verCode) = tweaksManager.getPackageVersionMeta(it.packageName)
+              GameEntity(
+                packageName = it.packageName,
+                appName = it.appName,
+                category = it.suggestedCategory.id,
+                isInstalled = true,
+                isArchived = false,
+                firstDetectedAtMs = nowMs,
+                lastKnownVersionName = verName,
+                lastKnownVersionCode = verCode,
+              )
+            }
+        if (detectedGames.isNotEmpty()) {
+          repository.seedGamesIfAbsent(detectedGames)
+        }
+      }
+      val pkgs = (games.value.map { it.packageName } + apps.filter { it.isLikelyGame }.map { it.packageName }).toSet()
+      if (pkgs.isNotEmpty()) {
+        _systemGameUsageMap.value = gameStatsCollector.queryBatchSystemUsage(pkgs)
+      }
+    } catch (_: Throwable) {
+    } finally {
+      _isScanningGames.value = false
     }
   }
 

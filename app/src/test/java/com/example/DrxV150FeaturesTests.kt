@@ -395,12 +395,12 @@ class DrxV150FeaturesTests {
   }
 
   @Test
-  fun `theme studio and info live show new art presets and v1_50_0 update signal`() {
+  fun `theme studio and info live show new art presets and latest update signal`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
     val mainVm = obtainMainVm(app)
     val updateVm = obtainUpdateVm(app)
 
-    assertEquals("1.50.0", DrxUpdateCatalog.latestVersion)
+    assertEquals("1.51.3", DrxUpdateCatalog.latestVersion)
     val feed =
       InfoLiveFeedBuilder.buildFeed(
         isIndo = false,
@@ -414,6 +414,7 @@ class DrxV150FeaturesTests {
         statesByKey = emptyMap(),
         readUpdateVersions = emptySet(),
       )
+    assertTrue(feed.any { it.key == "changelog_1.51.3" })
     assertTrue(feed.any { it.key == "changelog_1.50.0" })
 
     composeTestRule.setContent {

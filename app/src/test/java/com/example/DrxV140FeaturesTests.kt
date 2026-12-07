@@ -375,14 +375,16 @@ class DrxV140FeaturesTests {
   }
 
   @Test
-  fun `cinematic intro shows v1_40_5 progress indicator and version pill`() {
+  fun `cinematic intro shows functional progress indicator and version pill without skip button`() {
     composeTestRule.setContent {
       CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
         DrxGameTurboTheme(darkTheme = true) {
           DrxCinematicIntroOverlay(
             animationsEnabled = false,
             isLowRamDevice = true,
-            onSkip = {},
+            loadingProgress = 0.72f,
+            loadingStageLabel = "Menyiapkan telemetri...",
+            isReadyToEnter = false,
             onFinished = {},
           )
         }
@@ -391,8 +393,10 @@ class DrxV140FeaturesTests {
 
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("intro_progress_indicator").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("intro_loading_stage_text").assertIsDisplayed()
     composeTestRule.onNodeWithTag("intro_version_pill").assertIsDisplayed()
     composeTestRule.onNodeWithText("v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("skip_intro_animation_button").assertDoesNotExist()
   }
 
   @Test

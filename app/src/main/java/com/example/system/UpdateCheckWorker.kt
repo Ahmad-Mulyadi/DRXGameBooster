@@ -90,7 +90,7 @@ class UpdateCheckWorker(
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-      val summary = releaseNotes.trim().ifBlank { "DRX GAME TURBO PRO v$versionName (Build #$versionCode) is ready." }
+      val summary = releaseNotes.trim().ifBlank { "DRXGameBooster v$versionName (Build #$versionCode) is ready." }
       val notif =
         NotificationCompat.Builder(context, CHANNEL_ID)
           .setSmallIcon(R.drawable.ic_drx_notification)

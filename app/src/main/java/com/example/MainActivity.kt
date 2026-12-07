@@ -173,7 +173,9 @@ import com.example.ui.viewmodel.DrxToolsViewModel
 import com.example.ui.viewmodel.DrxUpdateViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 object MainRoutes {
   const val HOME = "home"
@@ -321,6 +323,7 @@ fun DrxRootShell(
   val activePopupAnnouncement by mainViewModel.activePopupAnnouncement.collectAsStateWithLifecycle()
   val maintenanceDismissedThisSession by mainViewModel.maintenanceDismissedThisSession.collectAsStateWithLifecycle()
   val controlSyncState by mainViewModel.controlSyncState.collectAsStateWithLifecycle()
+  val startupStageState by mainViewModel.startupStageState.collectAsStateWithLifecycle()
 
   val customWallpaperBitmap by
     produceState<ImageBitmap?>(initialValue = null, key1 = prefs.customWallpaperPath) {
@@ -383,9 +386,17 @@ fun DrxRootShell(
   }
 
   var showIntro by remember { mutableStateOf(true) }
+  var otaSettled by remember { mutableStateOf(false) }
   LaunchedEffect(Unit) {
     UpdateCheckWorker.enqueuePeriodicCheck(context)
     mainViewModel.syncRemoteControl(forcePopupCheck = true)
+    withTimeoutOrNull(1400L) {
+      updateViewModel.uiState.first {
+        it.pipelineState != DrxUpdatePipelineState.IDLE &&
+          it.pipelineState != DrxUpdatePipelineState.CHECKING
+      }
+    }
+    otaSettled = true
   }
 
   LaunchedEffect(prefs.preferredDisplayModeId, activity) {
@@ -1051,7 +1062,25 @@ fun DrxRootShell(
     }
     }
 
-    // DRX Cinematic Logo Intro Overlay (6 scenes, skippable, respects Reduced Motion & Low-RAM)
+    // Functional DRX Startup Loader Overlay (non-skippable; reflects real startup stages)
+    val isOtaSettledNow =
+      otaSettled ||
+        (updateUiState.pipelineState != DrxUpdatePipelineState.IDLE &&
+          updateUiState.pipelineState != DrxUpdatePipelineState.CHECKING)
+    val isStartupReady = startupStageState.isLocalReady && isOtaSettledNow
+    val effectiveStartupProgress =
+      when {
+        isStartupReady -> 1f
+        startupStageState.isLocalReady -> 0.90f
+        else -> startupStageState.progress
+      }
+    val effectiveStartupStageLabel =
+      if (isStartupReady) {
+        if (prefs.language == LanguageMode.INDONESIAN) "Siap! Membuka DRX..." else "Ready! Entering DRX..."
+      } else {
+        if (prefs.language == LanguageMode.INDONESIAN) startupStageState.stageTitleId else startupStageState.stageTitleEn
+      }
+
     AnimatedVisibility(
       visible = showIntro,
       enter = fadeIn(tween(120)),
@@ -1060,7 +1089,9 @@ fun DrxRootShell(
       DrxCinematicIntroOverlay(
         animationsEnabled = prefs.animationsEnabled,
         isLowRamDevice = isLowRamDevice,
-        onSkip = { showIntro = false },
+        loadingProgress = effectiveStartupProgress,
+        loadingStageLabel = effectiveStartupStageLabel,
+        isReadyToEnter = isStartupReady,
         onFinished = { showIntro = false },
       )
     }
@@ -1086,20 +1117,42 @@ fun DrxRootShell(
     }
 
     // Smart Update Offer Policy Modal (Offers 1 & 2 optional; Offer 3 mandatory blocking)
-    // Never lock the app when server is unreachable / device is offline without a staged APK.
+    // Never lock the app when installed version >= target, server errors (HTTP 404), offline, or APK asset missing.
+    val installedVc =
+      remember(updateUiState.selectedManifest, updateUiState.pipelineState) {
+        updateViewModel.updateManager.getInstalledVersionCode()
+      }
     val updateTarget = updateUiState.selectedManifest
-    val isMandatoryOffer = updateUiState.policyState == UpdateOfferPolicyState.MANDATORY_REQUIRED
+    val hasHealthyUpdatePipeline =
+      updateUiState.pipelineState == DrxUpdatePipelineState.AVAILABLE ||
+        updateUiState.pipelineState == DrxUpdatePipelineState.READY_TO_INSTALL ||
+        updateUiState.pipelineState == DrxUpdatePipelineState.DOWNLOADING ||
+        updateUiState.pipelineState == DrxUpdatePipelineState.VERIFYING ||
+        updateUiState.pipelineState == DrxUpdatePipelineState.INSTALLING
+    val hasUsableApkPayload =
+      (updateTarget?.downloadUrl?.isNotBlank() == true) ||
+        (updateUiState.stagedApkFile?.exists() == true)
+    val hasBlockingFetchError =
+      updateUiState.errorKind != com.example.system.OtaFetchErrorKind.NONE ||
+        updateUiState.isOffline
+    val isMandatoryOffer =
+      !hasBlockingFetchError &&
+        hasUsableApkPayload &&
+        updateUiState.policyState == UpdateOfferPolicyState.MANDATORY_REQUIRED
     val isOptionalOffer =
-      updateUiState.policyState == UpdateOfferPolicyState.OPTIONAL_OFFER_1 ||
-        updateUiState.policyState == UpdateOfferPolicyState.OPTIONAL_OFFER_2
+      !hasBlockingFetchError &&
+        hasUsableApkPayload &&
+        (updateUiState.policyState == UpdateOfferPolicyState.OPTIONAL_OFFER_1 ||
+          updateUiState.policyState == UpdateOfferPolicyState.OPTIONAL_OFFER_2)
     val isOnUpdateCenter = currentDest?.route == ToolRoutes.UPDATE_CENTER
-    val isOfflineUnlocked = updateUiState.isOffline && updateUiState.stagedApkFile == null
     val shouldShowUpdateModal =
       !showIntro &&
-        !isOfflineUnlocked &&
+        hasHealthyUpdatePipeline &&
+        hasUsableApkPayload &&
+        !hasBlockingFetchError &&
         updateUiState.isUpdateAvailable &&
         updateTarget != null &&
-        updateTarget.versionCode > BuildConfig.VERSION_CODE &&
+        updateTarget.versionCode > installedVc &&
         (isMandatoryOffer || (isOptionalOffer && !updateUiState.dialogDismissedThisSession && !isOnUpdateCenter))
 
     if (shouldShowUpdateModal) {

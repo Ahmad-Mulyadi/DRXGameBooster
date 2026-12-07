@@ -341,6 +341,10 @@ class DrxUiRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("DRX Update Log").assertIsDisplayed()
     composeTestRule.onNodeWithTag("whats_new_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_entry_1.51.3").assertIsDisplayed()
+    composeTestRule.onNodeWithText("v1.51.3").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_log_lazy_column")
+      .performScrollToNode(hasTestTag("update_entry_1.50.0"))
     composeTestRule.onNodeWithTag("update_entry_1.50.0").assertIsDisplayed()
     composeTestRule.onNodeWithText("v1.50.0").assertIsDisplayed()
     composeTestRule.onNodeWithTag("update_log_lazy_column")
@@ -589,8 +593,9 @@ class DrxUiRobolectricTest {
   }
 
   @Test
-  fun `cinematic intro overlay displays DRX branding tagline and skip action`() {
-    var skipped = false
+  fun `functional startup loader displays DRX branding progress stage and has no skip button`() {
+    var finished = false
+    var readyState by mutableStateOf(false)
     composeTestRule.mainClock.autoAdvance = false
     try {
       composeTestRule.setContent {
@@ -599,21 +604,29 @@ class DrxUiRobolectricTest {
             DrxCinematicIntroOverlay(
               animationsEnabled = true,
               isLowRamDevice = false,
-              onSkip = { skipped = true },
-              onFinished = {},
+              loadingProgress = if (readyState) 1f else 0.48f,
+              loadingStageLabel = if (readyState) "Ready! Entering DRX..." else "Scanning installed games...",
+              isReadyToEnter = readyState,
+              onFinished = { finished = true },
             )
           }
         }
       }
 
-      composeTestRule.mainClock.advanceTimeBy(1600L)
+      composeTestRule.mainClock.advanceTimeBy(300L)
       composeTestRule.waitForIdle()
       composeTestRule.onNodeWithTag("drx_cinematic_intro_overlay").assertIsDisplayed()
       composeTestRule.onNodeWithText("DRX GAME TURBO PRO").assertIsDisplayed()
       composeTestRule.onNodeWithText("POWER YOUR GAME. OWN YOUR EXPERIENCE.").assertIsDisplayed()
-      composeTestRule.onNodeWithTag("skip_intro_animation_button").assertIsDisplayed().performClick()
-      composeTestRule.mainClock.advanceTimeBy(50L)
-      assertTrue(skipped)
+      composeTestRule.onNodeWithTag("intro_progress_indicator").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("intro_loading_stage_text").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("skip_intro_animation_button").assertDoesNotExist()
+      assertTrue(!finished)
+
+      readyState = true
+      composeTestRule.mainClock.advanceTimeBy(600L)
+      composeTestRule.waitForIdle()
+      assertTrue(finished)
     } finally {
       composeTestRule.mainClock.autoAdvance = true
     }

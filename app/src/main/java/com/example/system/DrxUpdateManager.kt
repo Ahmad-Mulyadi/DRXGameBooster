@@ -19,10 +19,12 @@ import com.example.data.model.UpdateManifest
 import com.example.data.model.UpdateOfferPolicyState
 import java.io.File
 import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipInputStream
@@ -272,22 +274,24 @@ object UpdatePolicyEngine {
       for (i in 0 until arr.length()) {
         val obj = arr.optJSONObject(i) ?: continue
         // Do not accidentally treat GitHub Releases list payload as manifest array
-        if (obj.has("tag_name") && obj.has("assets") && !obj.has("versionCode")) continue
-        items += parseSingleObject(obj)
+        if (obj.has("tag_name") && obj.has("assets") && !obj.has("versionCode") && !obj.has("version_code")) continue
+        parseSingleObjectOrNull(obj)?.let { items += it }
       }
     } else {
       val root = JSONObject(trimmed)
-      if (root.has("tag_name") && root.has("assets") && !root.has("versionCode")) {
+      if (root.has("tag_name") && root.has("assets") && !root.has("versionCode") && !root.has("version_code")) {
         return emptyList()
       }
       val arr = root.optJSONArray("artifacts") ?: root.optJSONArray("manifests")
       if (arr != null && arr.length() > 0) {
         for (i in 0 until arr.length()) {
-          arr.optJSONObject(i)?.let { items += parseSingleObject(it) }
+          arr.optJSONObject(i)?.let { obj ->
+            parseSingleObjectOrNull(obj)?.let { items += it }
+          }
         }
       }
-      if (root.has("versionCode") || root.has("versionName")) {
-        items += parseSingleObject(root)
+      if (root.has("versionCode") || root.has("version_code") || root.has("versionName") || root.has("version")) {
+        parseSingleObjectOrNull(root)?.let { items += it }
       }
     }
     return items.distinctBy { "${it.versionCode}_${it.apkType}_${it.localFileName}" }
@@ -536,7 +540,17 @@ object UpdatePolicyEngine {
     }.toString()
   }
 
-  private fun parseSingleObject(obj: JSONObject): UpdateManifest {
+  private fun parseSingleObjectOrNull(obj: JSONObject): UpdateManifest? {
+    val parsedVersionCode =
+      obj.optInt("versionCode", 0).let { if (it > 0) it else obj.optInt("version_code", 0) }
+    if (parsedVersionCode <= 0) return null
+
+    val parsedVersionName =
+      obj.optString("versionName", "")
+        .trim()
+        .ifBlank { obj.optString("version", "").trim() }
+        .ifBlank { BuildConfig.VERSION_NAME }
+
     val fileName =
       obj.optString("apkAsset", "")
         .ifBlank { obj.optString("apkFileName", "") }
@@ -550,19 +564,20 @@ object UpdatePolicyEngine {
     val hasExplicitMinApi =
       (obj.has("minAndroidApi") && obj.optInt("minAndroidApi", 0) > 0) ||
         (obj.has("minSdkVersion") && obj.optInt("minSdkVersion", 0) > 0)
+    val rawMinSupported = obj.optInt("minimumSupportedVersion", 0)
     val minSdk =
       when {
         obj.has("minAndroidApi") && obj.optInt("minAndroidApi", 0) > 0 -> obj.optInt("minAndroidApi", 24)
         obj.has("minSdkVersion") && obj.optInt("minSdkVersion", 0) > 0 -> obj.optInt("minSdkVersion", 24)
-        obj.has("minimumSupportedVersion") && obj.optInt("minimumSupportedVersion", 0) >= 21 ->
-          obj.optInt("minimumSupportedVersion", 24)
+        obj.has("minimumSupportedVersion") && rawMinSupported >= 21 -> rawMinSupported
         else -> 24
       }
     val minSupportedAppVersion =
       when {
         obj.has("minSupportedVersionCode") -> obj.optInt("minSupportedVersionCode", 1).coerceAtLeast(1)
         obj.has("minSupportedAppVersionCode") -> obj.optInt("minSupportedAppVersionCode", 1).coerceAtLeast(1)
-        hasExplicitMinApi && obj.has("minimumSupportedVersion") -> obj.optInt("minimumSupportedVersion", 1).coerceAtLeast(1)
+        obj.has("minimumSupportedVersion") && (hasExplicitMinApi || rawMinSupported in 1..20) ->
+          rawMinSupported.coerceAtLeast(1)
         else -> 1
       }
     val releaseType =
@@ -574,7 +589,7 @@ object UpdatePolicyEngine {
     val signingCert =
       obj.optString("signingCertificateFingerprint", "").ifBlank { obj.optString("signingCertSha256", "") }
     val dlUrl =
-      obj.optString("apkUrl", "").ifBlank { obj.optString("downloadUrl", "") }
+      obj.optString("apkUrl", "").ifBlank { obj.optString("downloadUrl", "") }.trim()
     val notesList = parseStringOrArray(obj, "releaseNotes")
     val changelogList = parseStringOrArray(obj, "changelog")
     val releaseNotesJoined =
@@ -592,21 +607,27 @@ object UpdatePolicyEngine {
       forceUpdate ||
         if (obj.has("isMandatorySuggested")) obj.optBoolean("isMandatorySuggested", false)
         else obj.optBoolean("mandatory", false)
-    val title = obj.optString("title", "").trim()
-    val appName = obj.optString("appName", "DRX GAME TURBO PRO").trim().ifBlank { "DRX GAME TURBO PRO" }
+    val title =
+      obj.optString("title", "")
+        .trim()
+        .ifBlank { obj.optString("releaseName", "").trim() }
+    val appName =
+      obj.optString("appName", "")
+        .trim()
+        .ifBlank { title.ifBlank { "DRXGameBooster" } }
     val isPrerelease = obj.optBoolean("isPrerelease", false) || obj.optBoolean("prerelease", false)
     val isDraft = obj.optBoolean("isDraft", false) || obj.optBoolean("draft", false)
 
     return UpdateManifest(
-      versionName = obj.optString("versionName", BuildConfig.VERSION_NAME),
-      versionCode = obj.optInt("versionCode", BuildConfig.VERSION_CODE),
+      versionName = parsedVersionName,
+      versionCode = parsedVersionCode,
       releaseDate = obj.optString("releaseDate", BuildConfig.BUILD_DATE),
       releaseNotes = releaseNotesJoined,
       apkType = releaseType,
       downloadUrl = dlUrl,
       localFileName = fileName,
       fileSizeBytes = sizeVal,
-      sha256 = obj.optString("sha256", ""),
+      sha256 = obj.optString("sha256", "").trim(),
       isMandatorySuggested = mandatory,
       minSdkVersion = minSdk,
       appId = appId,
@@ -806,10 +827,13 @@ class DrxUpdateManager(private val context: Context) {
       fun updateLastError(candidate: Throwable?) {
         if (candidate == null) return
         val existingKind = (lastError as? OtaFetchException)?.kind
-        val newKind = (candidate as? OtaFetchException)?.kind
+        val otaCandidate = candidate as? OtaFetchException
+        val newKind = otaCandidate?.kind
         val existingIsNoRelease =
           existingKind == OtaFetchErrorKind.NO_RELEASE_YET || existingKind == OtaFetchErrorKind.NO_STABLE_RELEASE
         if (existingIsNoRelease &&
+          newKind != OtaFetchErrorKind.HTTP_400 &&
+          newKind != OtaFetchErrorKind.HTTP_401 &&
           newKind != OtaFetchErrorKind.HTTP_403 &&
           newKind != OtaFetchErrorKind.HTTP_429 &&
           newKind != OtaFetchErrorKind.HTTP_5XX &&
@@ -819,7 +843,7 @@ class DrxUpdateManager(private val context: Context) {
           return
         }
         if (existingIsNoRelease && newKind == OtaFetchErrorKind.APK_ASSET_MISSING &&
-          (candidate as? OtaFetchException)?.endpoint?.contains("raw.githubusercontent.com", ignoreCase = true) == true
+          otaCandidate.endpoint.contains("raw.githubusercontent.com", ignoreCase = true)
         ) {
           return
         }
@@ -831,7 +855,13 @@ class DrxUpdateManager(private val context: Context) {
         if (rawRes.isFailure) {
           val err = rawRes.exceptionOrNull()
           val otaErr = err as? OtaFetchException
-          if (otaErr != null && (otaErr.kind == OtaFetchErrorKind.HTTP_403 || otaErr.kind == OtaFetchErrorKind.HTTP_429)) {
+          if (otaErr != null && otaErr.kind in setOf(
+              OtaFetchErrorKind.HTTP_400,
+              OtaFetchErrorKind.HTTP_401,
+              OtaFetchErrorKind.HTTP_403,
+              OtaFetchErrorKind.HTTP_429,
+            )
+          ) {
             return@withContext Result.failure(otaErr)
           }
 
@@ -977,6 +1007,7 @@ class DrxUpdateManager(private val context: Context) {
     connectTimeoutMs: Int = 10_000,
     readTimeoutMs: Int = 15_000,
     maxRedirects: Int = 5,
+    rangeStartBytes: Long = 0L,
   ): HttpURLConnection {
     var currentUrl = urlString.trim()
     for (hop in 0..maxRedirects) {
@@ -995,7 +1026,10 @@ class DrxUpdateManager(private val context: Context) {
           requestMethod = "GET"
           instanceFollowRedirects = false
           setRequestProperty("Accept", acceptHeader)
-          setRequestProperty("User-Agent", "DRX-GAME-TURBO-PRO/${BuildConfig.VERSION_NAME}")
+          setRequestProperty("User-Agent", "DRXGameBooster/${BuildConfig.VERSION_NAME}")
+          if (rangeStartBytes > 0L) {
+            setRequestProperty("Range", "bytes=$rangeStartBytes-")
+          }
         }
       val code = conn.responseCode
       if (code in setOf(301, 302, 303, 307, 308)) {
@@ -1029,13 +1063,29 @@ class DrxUpdateManager(private val context: Context) {
     rateLimitRemaining: String?,
   ): OtaFetchException {
     return when (code) {
+      400 ->
+        OtaFetchException(
+          kind = OtaFetchErrorKind.HTTP_400,
+          httpStatusCode = 400,
+          endpoint = endpoint,
+          technicalDetail = "HTTP 400 Bad Request at $endpoint",
+          message = "HTTP 400: Permintaan ke server update tidak valid.",
+        )
+      401 ->
+        OtaFetchException(
+          kind = OtaFetchErrorKind.HTTP_401,
+          httpStatusCode = 401,
+          endpoint = endpoint,
+          technicalDetail = "HTTP 401 Unauthorized at $endpoint",
+          message = "HTTP 401: Akses server update memerlukan otorisasi (repository mungkin private).",
+        )
       404 ->
         OtaFetchException(
           kind = OtaFetchErrorKind.HTTP_404,
           httpStatusCode = 404,
           endpoint = endpoint,
           technicalDetail = "HTTP 404 Not Found at $endpoint",
-          message = "HTTP 404: Repository, rilis, atau berkas update tidak ditemukan.",
+          message = "Repository atau endpoint update tidak ditemukan (HTTP 404).",
         )
       403 -> {
         val isRate = rateLimitRemaining == "0" || endpoint.contains("api.github.com", ignoreCase = true)
@@ -1066,7 +1116,7 @@ class DrxUpdateManager(private val context: Context) {
           httpStatusCode = code,
           endpoint = endpoint,
           technicalDetail = "HTTP $code Server Error at $endpoint",
-          message = "Server GitHub mengalami gangguan sementara (HTTP $code).",
+          message = "Server belum tersedia atau sedang gangguan sementara (HTTP $code).",
         )
       else ->
         OtaFetchException(
@@ -1110,7 +1160,7 @@ class DrxUpdateManager(private val context: Context) {
           endpoint = trimmed,
           message = "Gagal terhubung ke server update DRX.",
         )
-      for (attempt in 1..2) {
+      for (attempt in 1..3) {
         currentCoroutineContext().ensureActive()
         var conn: HttpURLConnection? = null
         try {
@@ -1125,7 +1175,7 @@ class DrxUpdateManager(private val context: Context) {
                   httpStatusCode = code,
                   endpoint = trimmed,
                   technicalDetail = "Response from $host was not valid JSON.",
-                  message = "Respons dari server bukan format JSON yang valid.",
+                  message = "Manifest tidak valid: respons server bukan format JSON.",
                 )
               )
             }
@@ -1146,7 +1196,7 @@ class DrxUpdateManager(private val context: Context) {
             OtaFetchException(
               kind = OtaFetchErrorKind.TIMEOUT,
               endpoint = trimmed,
-              technicalDetail = "SocketTimeoutException on $trimmed: ${to.message}",
+              technicalDetail = "SocketTimeoutException on $trimmed (attempt $attempt/3): ${to.message}",
               message = "Koneksi timeout: server terlalu lama merespons.",
             )
         } catch (ioTimeout: InterruptedIOException) {
@@ -1154,22 +1204,38 @@ class DrxUpdateManager(private val context: Context) {
             OtaFetchException(
               kind = OtaFetchErrorKind.TIMEOUT,
               endpoint = trimmed,
-              technicalDetail = "InterruptedIOException on $trimmed: ${ioTimeout.message}",
+              technicalDetail = "InterruptedIOException on $trimmed (attempt $attempt/3): ${ioTimeout.message}",
               message = "Koneksi timeout saat menghubungi server update.",
+            )
+        } catch (dnsErr: UnknownHostException) {
+          lastFailure =
+            OtaFetchException(
+              kind = OtaFetchErrorKind.OFFLINE,
+              endpoint = trimmed,
+              technicalDetail = "UnknownHostException on $trimmed (attempt $attempt/3): ${dnsErr.message}",
+              message = "Koneksi internet gagal: tidak dapat menyelesaikan alamat server update.",
+            )
+        } catch (connErr: ConnectException) {
+          lastFailure =
+            OtaFetchException(
+              kind = OtaFetchErrorKind.OFFLINE,
+              endpoint = trimmed,
+              technicalDetail = "ConnectException on $trimmed (attempt $attempt/3): ${connErr.message}",
+              message = "Koneksi internet gagal saat menghubungi server update.",
             )
         } catch (t: Throwable) {
           lastFailure =
             OtaFetchException(
               kind = OtaFetchErrorKind.UNKNOWN,
               endpoint = trimmed,
-              technicalDetail = "${t::class.java.simpleName} on $trimmed: ${t.message}",
+              technicalDetail = "${t::class.java.simpleName} on $trimmed (attempt $attempt/3): ${t.message}",
               message = t.message ?: "Gagal menghubungi server update DRX.",
             )
         } finally {
           conn?.disconnect()
         }
-        if (attempt < 2) {
-          delay(350L)
+        if (attempt < 3) {
+          delay(if (attempt == 1) 450L else 1000L)
         }
       }
       Result.failure(lastFailure)
@@ -1242,69 +1308,125 @@ class DrxUpdateManager(private val context: Context) {
           )
         }
 
-        var conn: HttpURLConnection? = null
-        try {
-          if (tempFile.exists()) tempFile.delete()
-          conn =
-            openFollowRedirects(
-              urlString = remoteUrl,
-              acceptHeader = "application/vnd.android.package-archive, application/octet-stream, */*",
-              extraTrustedHosts = extraHosts,
-              connectTimeoutMs = 12_000,
-              readTimeoutMs = 25_000,
-            )
-          val code = conn.responseCode
-          if (code !in 200..299) {
-            return@withContext Result.failure(mapHttpError(code, remoteUrl, conn.getHeaderField("X-RateLimit-Remaining")))
-          }
-          val totalBytes = conn.contentLengthLong.takeIf { it > 0L } ?: manifest.fileSizeBytes
-          var downloaded = 0L
-          conn.inputStream.buffered().use { input ->
-            tempFile.outputStream().buffered().use { output ->
-              val buf = ByteArray(16 * 1024)
-              while (true) {
-                currentCoroutineContext().ensureActive()
-                val read = input.read(buf)
-                if (read <= 0) break
-                output.write(buf, 0, read)
-                downloaded += read
-                val progress = if (totalBytes > 0L) (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else -1f
-                onProgress(progress, downloaded, totalBytes)
-              }
-              output.flush()
-            }
-          }
-          if (downloaded <= 1024L || (totalBytes > 0L && downloaded < totalBytes)) {
-            tempFile.delete()
-            return@withContext Result.failure(
-              IllegalStateException("Unduhan APK terputus atau tidak lengkap ($downloaded / $totalBytes bytes).")
-            )
-          }
-          if (targetFile.exists()) targetFile.delete()
-          if (!tempFile.renameTo(targetFile)) {
-            tempFile.copyTo(targetFile, overwrite = true)
-            tempFile.delete()
-          }
-          return@withContext Result.success(targetFile)
-        } catch (ce: CancellationException) {
-          if (tempFile.exists()) tempFile.delete()
-          throw ce
-        } catch (to: SocketTimeoutException) {
-          if (tempFile.exists()) tempFile.delete()
-          return@withContext Result.failure(
-            OtaFetchException(
-              kind = OtaFetchErrorKind.TIMEOUT,
-              endpoint = remoteUrl,
-              technicalDetail = "SocketTimeoutException while downloading APK: ${to.message}",
-              message = "Unduhan timeout: koneksi terlalu lama saat mengunduh APK.",
-            )
+        var lastDlFailure: Throwable =
+          OtaFetchException(
+            kind = OtaFetchErrorKind.UNKNOWN,
+            endpoint = remoteUrl,
+            message = "Download gagal.",
           )
-        } catch (t: Throwable) {
-          if (tempFile.exists()) tempFile.delete()
-          return@withContext Result.failure(t)
-        } finally {
-          conn?.disconnect()
+        for (attempt in 1..3) {
+          currentCoroutineContext().ensureActive()
+          var conn: HttpURLConnection? = null
+          try {
+            val existingPartialBytes =
+              if (attempt > 1 && tempFile.exists() && tempFile.length() > 0L) tempFile.length() else 0L
+            if (attempt == 1 && tempFile.exists()) tempFile.delete()
+            conn =
+              openFollowRedirects(
+                urlString = remoteUrl,
+                acceptHeader = "application/vnd.android.package-archive, application/octet-stream, */*",
+                extraTrustedHosts = extraHosts,
+                connectTimeoutMs = 12_000,
+                readTimeoutMs = 25_000,
+                rangeStartBytes = existingPartialBytes,
+              )
+            val code = conn.responseCode
+            if (code !in 200..299) {
+              val httpErr = mapHttpError(code, remoteUrl, conn.getHeaderField("X-RateLimit-Remaining"))
+              lastDlFailure = httpErr
+              if (code !in 500..599) {
+                if (tempFile.exists()) tempFile.delete()
+                return@withContext Result.failure(httpErr)
+              }
+              if (attempt < 3) {
+                delay(if (attempt == 1) 600L else 1400L)
+                continue
+              }
+              if (tempFile.exists()) tempFile.delete()
+              return@withContext Result.failure(httpErr)
+            }
+
+            val isPartialResume = code == HttpURLConnection.HTTP_PARTIAL && existingPartialBytes > 0L
+            if (!isPartialResume && tempFile.exists()) {
+              tempFile.delete()
+            }
+            val baseOffset = if (isPartialResume) existingPartialBytes else 0L
+            val serverRemaining = conn.contentLengthLong
+            val totalBytes =
+              when {
+                isPartialResume && serverRemaining > 0L -> baseOffset + serverRemaining
+                serverRemaining > 0L -> serverRemaining
+                else -> manifest.fileSizeBytes
+              }
+            var downloaded = baseOffset
+            conn.inputStream.buffered().use { input ->
+              java.io.FileOutputStream(tempFile, isPartialResume).buffered().use { output ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                  currentCoroutineContext().ensureActive()
+                  val read = input.read(buf)
+                  if (read <= 0) break
+                  output.write(buf, 0, read)
+                  downloaded += read
+                  val progress = if (totalBytes > 0L) (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else -1f
+                  onProgress(progress, downloaded, totalBytes)
+                }
+                output.flush()
+              }
+            }
+            if (downloaded <= 1024L || (totalBytes > 0L && downloaded < totalBytes)) {
+              lastDlFailure =
+                IllegalStateException("Download gagal: unduhan APK terputus ($downloaded / $totalBytes bytes).")
+              if (attempt < 3) {
+                delay(if (attempt == 1) 600L else 1400L)
+                continue
+              }
+              if (tempFile.exists()) tempFile.delete()
+              return@withContext Result.failure(lastDlFailure)
+            }
+            if (!validateZipArchive(tempFile)) {
+              if (tempFile.exists()) tempFile.delete()
+              return@withContext Result.failure(
+                IllegalStateException("Verifikasi APK gagal: berkas APK rusak atau tidak lengkap.")
+              )
+            }
+            if (targetFile.exists()) targetFile.delete()
+            if (!tempFile.renameTo(targetFile)) {
+              tempFile.copyTo(targetFile, overwrite = true)
+              tempFile.delete()
+            }
+            return@withContext Result.success(targetFile)
+          } catch (ce: CancellationException) {
+            if (tempFile.exists()) tempFile.delete()
+            throw ce
+          } catch (ota: OtaFetchException) {
+            if (tempFile.exists()) tempFile.delete()
+            return@withContext Result.failure(ota)
+          } catch (to: SocketTimeoutException) {
+            lastDlFailure =
+              OtaFetchException(
+                kind = OtaFetchErrorKind.TIMEOUT,
+                endpoint = remoteUrl,
+                technicalDetail = "SocketTimeoutException while downloading APK (attempt $attempt/3): ${to.message}",
+                message = "Download gagal: koneksi timeout saat mengunduh APK.",
+              )
+          } catch (t: Throwable) {
+            lastDlFailure =
+              OtaFetchException(
+                kind = OtaFetchErrorKind.UNKNOWN,
+                endpoint = remoteUrl,
+                technicalDetail = "${t::class.java.simpleName} while downloading APK (attempt $attempt/3): ${t.message}",
+                message = "Download gagal: ${t.message ?: "koneksi terputus."}",
+              )
+          } finally {
+            conn?.disconnect()
+          }
+          if (attempt < 3) {
+            delay(if (attempt == 1) 600L else 1400L)
+          }
         }
+        if (tempFile.exists()) tempFile.delete()
+        return@withContext Result.failure(lastDlFailure)
       }
 
       val existingLocal = findExistingLocalUpdateApk(manifest)

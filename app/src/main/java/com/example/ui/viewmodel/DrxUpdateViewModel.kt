@@ -153,8 +153,16 @@ class DrxUpdateViewModel @JvmOverloads constructor(
     }
     if (!forceRefresh) {
       val nowSync = System.currentTimeMillis()
-      val stateLastChecked = _uiState.value.lastCheckedAtMs
-      if (_uiState.value.pipelineState != DrxUpdatePipelineState.IDLE &&
+      val stateNow = _uiState.value
+      val stateLastChecked = stateNow.lastCheckedAtMs
+      val isHealthyNonErrorState =
+        stateNow.pipelineState != DrxUpdatePipelineState.IDLE &&
+          stateNow.pipelineState != DrxUpdatePipelineState.FAILED &&
+          stateNow.pipelineState != DrxUpdatePipelineState.OFFLINE &&
+          (stateNow.errorKind == OtaFetchErrorKind.NONE ||
+            stateNow.errorKind == OtaFetchErrorKind.NO_RELEASE_YET ||
+            stateNow.errorKind == OtaFetchErrorKind.NO_STABLE_RELEASE)
+      if (isHealthyNonErrorState &&
         stateLastChecked > 0L &&
         (nowSync - stateLastChecked) in 0 until AUTO_CHECK_CACHE_TTL_MS
       ) {
@@ -168,10 +176,18 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       val currentPrefs = prefs.prefsFlow.first()
       val now = System.currentTimeMillis()
 
-      val latestCheckMs = maxOf(currentPrefs.lastUpdateCheckAtMs, _uiState.value.lastCheckedAtMs)
+      val stateNow = _uiState.value
+      val isHealthyNonErrorState =
+        stateNow.pipelineState != DrxUpdatePipelineState.IDLE &&
+          stateNow.pipelineState != DrxUpdatePipelineState.FAILED &&
+          stateNow.pipelineState != DrxUpdatePipelineState.OFFLINE &&
+          (stateNow.errorKind == OtaFetchErrorKind.NONE ||
+            stateNow.errorKind == OtaFetchErrorKind.NO_RELEASE_YET ||
+            stateNow.errorKind == OtaFetchErrorKind.NO_STABLE_RELEASE)
+      val latestCheckMs = maxOf(currentPrefs.lastUpdateCheckAtMs, stateNow.lastCheckedAtMs)
       val cacheFresh =
         !forceRefresh &&
-          _uiState.value.pipelineState != DrxUpdatePipelineState.IDLE &&
+          isHealthyNonErrorState &&
           latestCheckMs > 0L &&
           (now - latestCheckMs) in 0 until AUTO_CHECK_CACHE_TTL_MS
       if (cacheFresh) return@launch
@@ -195,10 +211,13 @@ class DrxUpdateViewModel @JvmOverloads constructor(
 
   private fun mapErrorToServerStatus(err: OtaFetchException?): OtaServerConnectionStatus =
     when (err?.kind) {
-      OtaFetchErrorKind.HTTP_404 -> OtaServerConnectionStatus.HTTP_404
+      OtaFetchErrorKind.HTTP_400 -> OtaServerConnectionStatus.HTTP_400
+      OtaFetchErrorKind.HTTP_401 -> OtaServerConnectionStatus.HTTP_401
       OtaFetchErrorKind.HTTP_403 -> OtaServerConnectionStatus.HTTP_403
+      OtaFetchErrorKind.HTTP_404 -> OtaServerConnectionStatus.HTTP_404
       OtaFetchErrorKind.HTTP_429 -> OtaServerConnectionStatus.HTTP_429
       OtaFetchErrorKind.HTTP_5XX -> OtaServerConnectionStatus.SERVER_ERROR
+      OtaFetchErrorKind.INVALID_MANIFEST -> OtaServerConnectionStatus.INVALID_MANIFEST
       OtaFetchErrorKind.TIMEOUT -> OtaServerConnectionStatus.TIMEOUT
       OtaFetchErrorKind.OFFLINE -> OtaServerConnectionStatus.OFFLINE
       OtaFetchErrorKind.NO_RELEASE_YET,
@@ -226,6 +245,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         officialRepoLabel = primaryDisplay,
         resolvedEndpointUrl = endpoints.firstOrNull().orEmpty(),
         isSourceConfigured = true,
+        statusMessage = "Memeriksa pembaruan...",
       )
 
     val online = updateManager.isNetworkAvailable()
@@ -261,9 +281,9 @@ class DrxUpdateViewModel @JvmOverloads constructor(
             isSourceConfigured = true,
             isOffline = true,
             lastCheckedAtMs = currentPrefs.lastUpdateCheckAtMs.takeIf { it > 0L } ?: now,
-            errorMessage = "Tidak ada koneksi internet. Periksa Wi-Fi/data seluler lalu ketuk Coba Lagi.",
+            errorMessage = "Koneksi internet gagal. Periksa Wi-Fi/data seluler lalu ketuk Coba Lagi.",
             technicalErrorDetails = "Offline mode: no internet capability reported by system network manager.",
-            statusMessage = "Offline — perangkat tidak terhubung ke internet.",
+            statusMessage = "Koneksi internet gagal.",
           )
       }
       return
@@ -317,20 +337,24 @@ class DrxUpdateViewModel @JvmOverloads constructor(
           return@fold
         }
 
+        val allowTransientCacheFallback =
+          kind == OtaFetchErrorKind.OFFLINE ||
+            kind == OtaFetchErrorKind.TIMEOUT ||
+            kind == OtaFetchErrorKind.HTTP_5XX
         val cachedRaw = currentPrefs.cachedUpdateManifestJson
         val cachedList =
-          if (cachedRaw.isNotBlank()) {
+          if (allowTransientCacheFallback && cachedRaw.isNotBlank()) {
             runCatching { UpdatePolicyEngine.parseManifestJson(cachedRaw) }.getOrNull().orEmpty()
           } else emptyList()
 
-        if (cachedList.isNotEmpty() && kind != OtaFetchErrorKind.APK_ASSET_MISSING) {
+        if (cachedList.isNotEmpty()) {
           applyManifestList(
             manifests = cachedList,
             sourceLabel = primaryDisplay,
             resolvedEndpoint = otaErr?.endpoint?.ifBlank { endpoints.firstOrNull().orEmpty() }
               ?: endpoints.firstOrNull().orEmpty(),
             hasRemoteSourceConfigured = true,
-            isOnline = true,
+            isOnline = kind != OtaFetchErrorKind.OFFLINE,
             usingCached = true,
             checkedAtMs = currentPrefs.lastUpdateCheckAtMs.takeIf { it > 0L } ?: now,
             overrideError = err.message ?: "Server update DRX tidak dapat dijangkau; menampilkan cache terakhir.",
@@ -340,12 +364,14 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         } else {
           _uiState.value =
             _uiState.value.copy(
-              pipelineState = DrxUpdatePipelineState.FAILED,
+              pipelineState =
+                if (kind == OtaFetchErrorKind.OFFLINE) DrxUpdatePipelineState.OFFLINE
+                else DrxUpdatePipelineState.FAILED,
               serverStatus = mappedStatus,
               errorKind = kind,
               isUpdateAvailable = false,
               isSourceConfigured = true,
-              isOffline = !updateManager.isNetworkAvailable(),
+              isOffline = kind == OtaFetchErrorKind.OFFLINE || !updateManager.isNetworkAvailable(),
               resolvedEndpointUrl = otaErr?.endpoint?.ifBlank { endpoints.firstOrNull().orEmpty() }
                 ?: endpoints.firstOrNull().orEmpty(),
               lastCheckedAtMs = now,
@@ -377,10 +403,11 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         _uiState.value =
           _uiState.value.copy(
             pipelineState = DrxUpdatePipelineState.FAILED,
-            serverStatus = OtaServerConnectionStatus.CONNECTION_ERROR,
+            serverStatus = OtaServerConnectionStatus.INVALID_MANIFEST,
             errorKind = OtaFetchErrorKind.INVALID_MANIFEST,
             isUpdateAvailable = false,
-            errorMessage = "Manifest JSON format invalid or empty.",
+            errorMessage = "Manifest tidak valid atau format JSON kosong.",
+            statusMessage = "Manifest tidak valid.",
           )
       } else {
         prefs.saveCachedUpdateManifest(rawJson, now)
@@ -446,8 +473,14 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         isOnline = isOnline,
       )
 
-    val targetForSkip = if (eval.isInstallableUpdate && best != null) best.versionCode else 0
-    prefs.syncOfferedUpdateVersion(targetForSkip, currentVc)
+    // Never reset or mutate skip policy when offline or when a remote error occurred
+    if (isOnline && overrideError == null && !usingCached &&
+      eval.status != ManifestEvaluationStatus.OFFLINE &&
+      eval.status != ManifestEvaluationStatus.SOURCE_NOT_CONFIGURED
+    ) {
+      val targetForSkip = if (eval.isInstallableUpdate && best != null) best.versionCode else 0
+      prefs.syncOfferedUpdateVersion(targetForSkip, currentVc)
+    }
     val latestPrefs = prefs.prefsFlow.first()
 
     val policy =
@@ -467,32 +500,41 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       }
 
     val nextState =
-      when (eval.status) {
-        ManifestEvaluationStatus.UP_TO_DATE -> DrxUpdatePipelineState.UP_TO_DATE
-        ManifestEvaluationStatus.SOURCE_NOT_CONFIGURED -> DrxUpdatePipelineState.FAILED
-        ManifestEvaluationStatus.OFFLINE -> DrxUpdatePipelineState.OFFLINE
-        ManifestEvaluationStatus.REJECTED_SAME_OR_LOWER_VERSION,
-        ManifestEvaluationStatus.REJECTED_APP_ID_MISMATCH,
-        ManifestEvaluationStatus.REJECTED_SIGNATURE_MISMATCH,
-        ManifestEvaluationStatus.REJECTED_DEVELOPER_WARNING,
-        ManifestEvaluationStatus.REJECTED_MIN_SDK -> DrxUpdatePipelineState.REJECTED_WARNING
-        ManifestEvaluationStatus.UPDATE_AVAILABLE -> {
-          if (hasValidStaged) {
-            DrxUpdatePipelineState.READY_TO_INSTALL
-          } else {
-            DrxUpdatePipelineState.AVAILABLE
+      when {
+        overrideErrorKind == OtaFetchErrorKind.OFFLINE || eval.status == ManifestEvaluationStatus.OFFLINE ->
+          DrxUpdatePipelineState.OFFLINE
+        overrideError != null -> DrxUpdatePipelineState.FAILED
+        else ->
+          when (eval.status) {
+            ManifestEvaluationStatus.UP_TO_DATE -> DrxUpdatePipelineState.UP_TO_DATE
+            ManifestEvaluationStatus.SOURCE_NOT_CONFIGURED -> DrxUpdatePipelineState.FAILED
+            ManifestEvaluationStatus.OFFLINE -> DrxUpdatePipelineState.OFFLINE
+            ManifestEvaluationStatus.REJECTED_SAME_OR_LOWER_VERSION,
+            ManifestEvaluationStatus.REJECTED_APP_ID_MISMATCH,
+            ManifestEvaluationStatus.REJECTED_SIGNATURE_MISMATCH,
+            ManifestEvaluationStatus.REJECTED_DEVELOPER_WARNING,
+            ManifestEvaluationStatus.REJECTED_MIN_SDK -> DrxUpdatePipelineState.REJECTED_WARNING
+            ManifestEvaluationStatus.UPDATE_AVAILABLE -> {
+              if (hasValidStaged) {
+                DrxUpdatePipelineState.READY_TO_INSTALL
+              } else {
+                DrxUpdatePipelineState.AVAILABLE
+              }
+            }
           }
-        }
       }
 
     val nextServerStatus =
       when {
         overrideErrorKind == OtaFetchErrorKind.OFFLINE || nextState == DrxUpdatePipelineState.OFFLINE ->
           OtaServerConnectionStatus.OFFLINE
-        overrideErrorKind == OtaFetchErrorKind.HTTP_404 -> OtaServerConnectionStatus.HTTP_404
+        overrideErrorKind == OtaFetchErrorKind.HTTP_400 -> OtaServerConnectionStatus.HTTP_400
+        overrideErrorKind == OtaFetchErrorKind.HTTP_401 -> OtaServerConnectionStatus.HTTP_401
         overrideErrorKind == OtaFetchErrorKind.HTTP_403 -> OtaServerConnectionStatus.HTTP_403
+        overrideErrorKind == OtaFetchErrorKind.HTTP_404 -> OtaServerConnectionStatus.HTTP_404
         overrideErrorKind == OtaFetchErrorKind.HTTP_429 -> OtaServerConnectionStatus.HTTP_429
         overrideErrorKind == OtaFetchErrorKind.HTTP_5XX -> OtaServerConnectionStatus.SERVER_ERROR
+        overrideErrorKind == OtaFetchErrorKind.INVALID_MANIFEST -> OtaServerConnectionStatus.INVALID_MANIFEST
         overrideErrorKind == OtaFetchErrorKind.TIMEOUT -> OtaServerConnectionStatus.TIMEOUT
         overrideError != null || nextState == DrxUpdatePipelineState.FAILED ->
           OtaServerConnectionStatus.CONNECTION_ERROR
@@ -724,6 +766,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
           runCatching { file.delete() }
           // Failed verification never counts as user skip!
           val isPolicyReject = verif.sameOrLowerVersionCode || verif.signatureMatchesInstalled == false || !verif.appIdMatches
+          val failReason = "Verifikasi APK gagal: ${verif.errorReason}".trim()
           _uiState.value =
             _uiState.value.copy(
               pipelineState =
@@ -732,23 +775,31 @@ class DrxUpdateViewModel @JvmOverloads constructor(
               stagedApkFile = null,
               verificationResult = verif,
               isUpdateAvailable = !isPolicyReject,
-              developerWarningMessage = if (isPolicyReject) verif.errorReason else null,
-              errorMessage = verif.errorReason,
-              statusMessage = verif.errorReason,
+              developerWarningMessage = if (isPolicyReject) failReason else null,
+              errorMessage = failReason,
+              statusMessage = failReason,
             )
         }
       },
       onFailure = { err ->
         val otaErr = err as? OtaFetchException
         // Download failure NEVER counts as user skip
+        val dlErrMessage =
+          err.message?.takeIf { it.isNotBlank() }?.let {
+            if (it.startsWith("Download gagal", ignoreCase = true) ||
+              it.startsWith("Verifikasi APK gagal", ignoreCase = true) ||
+              it.startsWith("HTTP ", ignoreCase = true) ||
+              it.startsWith("Keamanan OTA", ignoreCase = true)
+            ) it else "Download gagal: $it"
+          } ?: "Download gagal."
         _uiState.value =
           _uiState.value.copy(
             pipelineState = DrxUpdatePipelineState.FAILED,
             serverStatus = mapErrorToServerStatus(otaErr),
             errorKind = otaErr?.kind ?: OtaFetchErrorKind.UNKNOWN,
-            errorMessage = err.message ?: "Unduhan gagal.",
+            errorMessage = dlErrMessage,
             technicalErrorDetails = otaErr?.technicalDetail ?: err.message,
-            statusMessage = err.message ?: "Unduhan gagal.",
+            statusMessage = dlErrMessage,
           )
       },
     )

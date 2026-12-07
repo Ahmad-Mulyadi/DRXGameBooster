@@ -3,17 +3,17 @@
   "packageName": "com.derrex.gameturbo",
   "applicationId": "com.derrex.gameturbo",
   "appId": "com.derrex.gameturbo",
-  "versionName": "1.50.0",
-  "versionCode": 14,
+  "versionName": "1.51.3",
+  "versionCode": 15,
   "releaseType": "major",
   "apkType": "release",
-  "releaseDate": "2026-12-06",
-  "title": "DRX GAME TURBO PRO v1.50.0",
-  "apkAsset": "DRXGameTurbo-v1.50.0.apk",
-  "apkFileName": "DRXGameTurbo-v1.50.0.apk",
-  "localFileName": "DRXGameTurbo-v1.50.0.apk",
-  "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.50.0/DRXGameTurbo-v1.50.0.apk",
-  "downloadUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.50.0/DRXGameTurbo-v1.50.0.apk",
+  "releaseDate": "2026-12-07",
+  "title": "DRX GAME TURBO PRO v1.51.3 — Update System Fix & Functional Loader",
+  "apkAsset": "DRXGameTurbo-v1.51.3.apk",
+  "apkFileName": "DRXGameTurbo-v1.51.3.apk",
+  "localFileName": "DRXGameTurbo-v1.51.3.apk",
+  "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.51.3/DRXGameTurbo-v1.51.3.apk",
+  "downloadUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.51.3/DRXGameTurbo-v1.51.3.apk",
   "fileSize": 0,
   "fileSizeBytes": 0,
   "sha256": "",
@@ -28,8 +28,11 @@
   "forceUpdate": false,
   "isMandatorySuggested": false,
   "changelog": [
-    "DRX FPS Performance Engine: pemindaian telemetri nyata, Before/After optimization & ADPF",
-    "Monitor FPS Jujur & Transparan, Game Safety Guard & Kompatibilitas Android Game Mode",
-    "DRX Theme Studio: Anime Sketch, Hand-Drawn Cartoon, Manga Dark, Anime Neon & sinkronisasi HUD"
-  ]
+    "Perbaikan logika update wajib & versionCode agar versi terbaru tidak terkunci",
+    "Pemisahan Release APK resmi vs Debug APK testing pada Update Center",
+    "Perbaikan tampilan What's New agar bullet rapi dan tidak turun per huruf",
+    "Ilustrasi hero khusus v1.51.3 dan loader startup fungsional dengan progres nyata",
+    "Partikel latar ringan adaptif mengikuti tema tanpa mengubah tata letak"
+  ],
+  "releaseNotes": "Perbaikan logika update wajib & versionCode agar versi terbaru tidak terkunci\nPemisahan Release APK resmi vs Debug APK testing pada Update Center\nPerbaikan tampilan What's New agar bullet rapi dan tidak turun per huruf\nIlustrasi hero khusus v1.51.3 dan loader startup fungsional dengan progres nyata\nPartikel latar ringan adaptif mengikuti tema tanpa mengubah tata letak"
 }

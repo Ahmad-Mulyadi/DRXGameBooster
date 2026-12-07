@@ -112,8 +112,11 @@ fun UpdateCenterScreen(
       OtaServerConnectionStatus.OFFLINE,
       OtaServerConnectionStatus.TIMEOUT,
       OtaServerConnectionStatus.HTTP_429 -> drxColors.warningAmber
-      OtaServerConnectionStatus.HTTP_404,
+      OtaServerConnectionStatus.HTTP_400,
+      OtaServerConnectionStatus.HTTP_401,
       OtaServerConnectionStatus.HTTP_403,
+      OtaServerConnectionStatus.HTTP_404,
+      OtaServerConnectionStatus.INVALID_MANIFEST,
       OtaServerConnectionStatus.APK_MISSING,
       OtaServerConnectionStatus.SERVER_ERROR,
       OtaServerConnectionStatus.CONNECTION_ERROR -> drxColors.alertCrimson
@@ -141,30 +144,39 @@ fun UpdateCenterScreen(
         if (isIndo) "BELUM ADA RILIS" else "NO RELEASES"
       uiState.serverStatus == OtaServerConnectionStatus.APK_MISSING ->
         if (isIndo) "APK BELUM ADA" else "APK MISSING"
-      uiState.serverStatus == OtaServerConnectionStatus.HTTP_404 -> "HTTP 404"
+      uiState.serverStatus == OtaServerConnectionStatus.INVALID_MANIFEST ->
+        if (isIndo) "MANIFEST TIDAK VALID" else "INVALID MANIFEST"
+      uiState.serverStatus == OtaServerConnectionStatus.HTTP_400 -> "HTTP 400"
+      uiState.serverStatus == OtaServerConnectionStatus.HTTP_401 -> "HTTP 401"
       uiState.serverStatus == OtaServerConnectionStatus.HTTP_403 -> "HTTP 403"
+      uiState.serverStatus == OtaServerConnectionStatus.HTTP_404 -> "HTTP 404"
       uiState.serverStatus == OtaServerConnectionStatus.HTTP_429 -> "HTTP 429"
       uiState.serverStatus == OtaServerConnectionStatus.SERVER_ERROR -> "SERVER 5XX"
       uiState.serverStatus == OtaServerConnectionStatus.TIMEOUT -> "TIMEOUT"
       uiState.serverStatus == OtaServerConnectionStatus.OFFLINE -> "OFFLINE"
+      uiState.serverStatus == OtaServerConnectionStatus.CONNECTION_ERROR ->
+        if (isIndo) "KONEKSI GAGAL" else "NETWORK ERROR"
       else -> if (isIndo) "TERHUBUNG" else "CONNECTED"
     }
 
   val serverStatusLabel =
     when (uiState.serverStatus) {
       OtaServerConnectionStatus.CONNECTED -> "Connected"
-      OtaServerConnectionStatus.CHECKING -> if (isIndo) "Memeriksa rilis..." else "Checking for updates"
-      OtaServerConnectionStatus.UPDATE_AVAILABLE -> "Update available"
-      OtaServerConnectionStatus.UP_TO_DATE -> "Up to date"
+      OtaServerConnectionStatus.CHECKING -> if (isIndo) "Memeriksa pembaruan..." else "Checking for updates"
+      OtaServerConnectionStatus.UPDATE_AVAILABLE -> if (isIndo) "Pembaruan tersedia." else "Update available"
+      OtaServerConnectionStatus.UP_TO_DATE -> if (isIndo) "Aplikasi sudah terbaru." else "Up to date"
       OtaServerConnectionStatus.NO_RELEASE_YET -> if (isIndo) "Belum ada rilis" else "No releases yet"
       OtaServerConnectionStatus.APK_MISSING -> if (isIndo) "Aset APK belum ada" else "APK asset missing"
-      OtaServerConnectionStatus.HTTP_404 -> "HTTP 404"
+      OtaServerConnectionStatus.INVALID_MANIFEST -> if (isIndo) "Manifest tidak valid." else "Invalid manifest"
+      OtaServerConnectionStatus.HTTP_400 -> "HTTP 400"
+      OtaServerConnectionStatus.HTTP_401 -> "HTTP 401"
       OtaServerConnectionStatus.HTTP_403 -> "HTTP 403"
+      OtaServerConnectionStatus.HTTP_404 -> if (isIndo) "Repository tidak ditemukan." else "HTTP 404"
       OtaServerConnectionStatus.HTTP_429 -> "HTTP 429"
-      OtaServerConnectionStatus.SERVER_ERROR -> "Server error (5xx)"
+      OtaServerConnectionStatus.SERVER_ERROR -> if (isIndo) "Server belum tersedia." else "Server error (5xx)"
       OtaServerConnectionStatus.TIMEOUT -> "Timeout"
-      OtaServerConnectionStatus.OFFLINE -> "Offline"
-      OtaServerConnectionStatus.CONNECTION_ERROR -> if (isIndo) "Gangguan jaringan" else "Network error"
+      OtaServerConnectionStatus.OFFLINE -> if (isIndo) "Koneksi internet gagal." else "Offline"
+      OtaServerConnectionStatus.CONNECTION_ERROR -> if (isIndo) "Koneksi internet gagal." else "Network error"
     }
 
   val serverStatusColor = statusColor
@@ -265,9 +277,12 @@ fun UpdateCenterScreen(
                 uiState.serverStatus in
                   setOf(
                     OtaServerConnectionStatus.OFFLINE,
-                    OtaServerConnectionStatus.HTTP_404,
+                    OtaServerConnectionStatus.HTTP_400,
+                    OtaServerConnectionStatus.HTTP_401,
                     OtaServerConnectionStatus.HTTP_403,
+                    OtaServerConnectionStatus.HTTP_404,
                     OtaServerConnectionStatus.HTTP_429,
+                    OtaServerConnectionStatus.INVALID_MANIFEST,
                     OtaServerConnectionStatus.SERVER_ERROR,
                     OtaServerConnectionStatus.TIMEOUT,
                     OtaServerConnectionStatus.APK_MISSING,
@@ -382,9 +397,12 @@ fun UpdateCenterScreen(
               uiState.pipelineState == DrxUpdatePipelineState.FAILED ||
               uiState.serverStatus in
               setOf(
-                OtaServerConnectionStatus.HTTP_404,
+                OtaServerConnectionStatus.HTTP_400,
+                OtaServerConnectionStatus.HTTP_401,
                 OtaServerConnectionStatus.HTTP_403,
+                OtaServerConnectionStatus.HTTP_404,
                 OtaServerConnectionStatus.HTTP_429,
+                OtaServerConnectionStatus.INVALID_MANIFEST,
                 OtaServerConnectionStatus.SERVER_ERROR,
                 OtaServerConnectionStatus.TIMEOUT,
                 OtaServerConnectionStatus.OFFLINE,
@@ -485,9 +503,9 @@ fun UpdateCenterScreen(
           Text(
             text =
               if (isIndo) {
-                "Izinkan DRX GAME TURBO PRO memasang paket pembaruan melalui setelan 'Install unknown apps' Android sebelum memasang APK terverifikasi."
+                "Izinkan DRXGameBooster memasang paket pembaruan melalui setelan 'Install unknown apps' Android sebelum memasang APK terverifikasi."
               } else {
-                "Allow DRX GAME TURBO PRO in Android 'Install unknown apps' settings before installing a verified OTA update APK."
+                "Allow DRXGameBooster in Android 'Install unknown apps' settings before installing a verified OTA update APK."
               },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

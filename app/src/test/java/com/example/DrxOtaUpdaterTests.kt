@@ -1012,4 +1012,168 @@ class DrxOtaUpdaterTests {
       runCatching { server.close() }
     }
   }
+
+  @Test
+  fun `update center supports version and releaseName schema, rejects invalid manifest, retries 5xx 3x, resumes 206, and preserves skip policy across offline and 404`() = runBlocking {
+    // 1) Manifest JSON with "version", "releaseName", "minimumSupportedVersion": 12
+    val customSchemaJson =
+      """
+      {
+        "version": "1.60.0",
+        "versionCode": ${BuildConfig.VERSION_CODE + 10},
+        "releaseName": "DRXGameBooster",
+        "releaseNotes": "OTA Hotfix & Performance",
+        "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.60.0/app-release.apk",
+        "sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        "minimumSupportedVersion": 12,
+        "mandatory": false
+      }
+      """.trimIndent()
+    val parsedCustom = UpdatePolicyEngine.parseManifestJson(customSchemaJson)
+    assertEquals(1, parsedCustom.size)
+    assertEquals("1.60.0", parsedCustom.first().versionName)
+    assertEquals("DRXGameBooster", parsedCustom.first().title)
+    assertEquals(12, parsedCustom.first().minSupportedAppVersionCode)
+
+    // 2) Malformed manifest missing versionCode is rejected cleanly (never faked as UP_TO_DATE)
+    val invalidSchema = UpdatePolicyEngine.parseManifestJson("""{"version":"1.60.0","foo":"bar"}""")
+    assertTrue(invalidSchema.isEmpty())
+
+    // 3) Retry up to 3 attempts on HTTP 503 -> succeeds on 3rd attempt
+    val attempts503 = AtomicInteger(0)
+    val payload = buildValidArchiveBytes(32_768)
+    val validSha = sha256Hex(payload)
+    val half = payload.size / 2
+    val dlAttempts = AtomicInteger(0)
+
+    val server = ServerSocket(0)
+    val port = server.localPort
+    val stop = AtomicBoolean(false)
+    Thread {
+      while (!stop.get()) {
+        val socket = runCatching { server.accept() }.getOrNull() ?: break
+        Thread {
+          socket.use { s ->
+            val reader = s.getInputStream().bufferedReader()
+            var reqLine = ""
+            val headers = mutableListOf<String>()
+            while (true) {
+              val line = reader.readLine() ?: break
+              if (reqLine.isEmpty()) reqLine = line
+              else if (line.isNotEmpty()) headers += line
+              if (line.isEmpty()) break
+            }
+            val out = s.getOutputStream()
+            when {
+              reqLine.contains("/retry-manifest.json") -> {
+                val n = attempts503.incrementAndGet()
+                if (n < 3) {
+                  val body = """{"message":"Service Unavailable"}"""
+                  out.write("HTTP/1.1 503 Service Unavailable\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
+                } else {
+                  out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${customSchemaJson.toByteArray().size}\r\nConnection: close\r\n\r\n$customSchemaJson".toByteArray())
+                }
+                out.flush()
+              }
+              reqLine.contains("/invalid-html.json") -> {
+                val html = "<html><body>404 Page</body></html>"
+                out.write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${html.length}\r\nConnection: close\r\n\r\n$html".toByteArray())
+                out.flush()
+              }
+              reqLine.contains("/unauthorized.json") -> {
+                val body = """{"message":"Requires authentication"}"""
+                out.write("HTTP/1.1 401 Unauthorized\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
+                out.flush()
+              }
+              reqLine.contains("/resume.apk") -> {
+                val rangeHeader = headers.firstOrNull { it.startsWith("Range:", ignoreCase = true) }
+                val n = dlAttempts.incrementAndGet()
+                if (n == 1 && rangeHeader == null) {
+                  // Send first half + close early while declaring full Content-Length
+                  out.write("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.android.package-archive\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                  out.write(payload, 0, half)
+                  out.flush()
+                } else if (rangeHeader != null) {
+                  val startByte = rangeHeader.substringAfter("bytes=").substringBefore("-").trim().toIntOrNull() ?: half
+                  val remaining = payload.size - startByte
+                  out.write("HTTP/1.1 206 Partial Content\r\nContent-Type: application/vnd.android.package-archive\r\nContent-Range: bytes $startByte-${payload.size - 1}/${payload.size}\r\nContent-Length: $remaining\r\nConnection: close\r\n\r\n".toByteArray())
+                  out.write(payload, startByte, remaining)
+                  out.flush()
+                } else {
+                  out.write("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.android.package-archive\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                  out.write(payload)
+                  out.flush()
+                }
+              }
+              else -> {
+                out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".toByteArray())
+                out.flush()
+              }
+            }
+          }
+        }.start()
+      }
+    }.apply { isDaemon = true; start() }
+
+    try {
+      val manager = DrxUpdateManager(app)
+      val retryRes = manager.fetchOfficialManifest(listOf("http://127.0.0.1:$port/retry-manifest.json"))
+      assertTrue("Expected 3rd attempt retry to succeed", retryRes.isSuccess)
+      assertEquals(3, attempts503.get())
+
+      val invalidRes = manager.fetchOfficialManifest(listOf("http://127.0.0.1:$port/invalid-html.json"))
+      assertTrue(invalidRes.isFailure)
+      assertEquals(OtaFetchErrorKind.INVALID_MANIFEST, (invalidRes.exceptionOrNull() as? OtaFetchException)?.kind)
+
+      val authRes = manager.fetchOfficialManifest(listOf("http://127.0.0.1:$port/unauthorized.json"))
+      assertTrue(authRes.isFailure)
+      assertEquals(OtaFetchErrorKind.HTTP_401, (authRes.exceptionOrNull() as? OtaFetchException)?.kind)
+
+      // 4) Resumable APK download via HTTP 206 Partial Content & SHA-256 verification
+      val resumeManifest =
+        UpdateManifest(
+          versionName = "1.60.0",
+          versionCode = BuildConfig.VERSION_CODE + 10,
+          releaseDate = "2026-12-07",
+          releaseNotes = "Resume test",
+          apkType = "stable",
+          downloadUrl = "http://127.0.0.1:$port/resume.apk",
+          localFileName = "DRXGameBooster-v1.60.0-resume.apk",
+          fileSizeBytes = payload.size.toLong(),
+          sha256 = validSha,
+        )
+      val dlRes = manager.downloadOrStageApk(resumeManifest) { _, _, _ -> }
+      assertTrue("Expected resumable download to succeed", dlRes.isSuccess)
+      assertEquals(2, dlAttempts.get())
+      assertEquals(validSha, manager.computeSha256Full(dlRes.getOrThrow()))
+
+      // 5) Skip policy preserved across offline/404 and resets only for a NEW target versionCode
+      val p = DrxPreferences(app)
+      p.syncOfferedUpdateVersion(BuildConfig.VERSION_CODE + 10, BuildConfig.VERSION_CODE)
+      p.recordUpdateSkip(BuildConfig.VERSION_CODE + 10)
+      assertEquals(1, p.prefsFlow.first().updateSkipCount)
+
+      // Simulate offline fallback check with cached manifest — skipCount MUST NOT reset to 0
+      p.saveCachedUpdateManifest(customSchemaJson, System.currentTimeMillis())
+      setInternetOnline(false)
+      val vmOffline = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:$port/retry-manifest.json"))
+      waitUntilCondition { vmOffline.uiState.value.pipelineState == DrxUpdatePipelineState.OFFLINE }
+      assertEquals(1, p.prefsFlow.first().updateSkipCount)
+
+      // Simulate HTTP 404 when back online — must report HTTP_404 (not UP_TO_DATE) and preserve skipCount == 1
+      setInternetOnline(true)
+      val vm404 = DrxUpdateViewModel(app, officialEndpointsOverride = listOf("http://127.0.0.1:$port/missing.json"))
+      waitUntilCondition { vm404.uiState.value.serverStatus == OtaServerConnectionStatus.HTTP_404 }
+      assertEquals(DrxUpdatePipelineState.FAILED, vm404.uiState.value.pipelineState)
+      assertEquals(1, p.prefsFlow.first().updateSkipCount)
+
+      // Newer target versionCode resets skip counter cleanly
+      p.syncOfferedUpdateVersion(BuildConfig.VERSION_CODE + 11, BuildConfig.VERSION_CODE)
+      assertEquals(0, p.prefsFlow.first().updateSkipCount)
+      assertEquals(BuildConfig.VERSION_CODE + 11, p.prefsFlow.first().lastOfferedUpdateVersionCode)
+    } finally {
+      stop.set(true)
+      runCatching { server.close() }
+    }
+  }
 }

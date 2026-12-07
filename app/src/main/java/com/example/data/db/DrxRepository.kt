@@ -23,6 +23,7 @@ class DrxRepository(private val database: DrxDatabase) {
   private val permissionAuditDao = database.permissionAuditDao()
   private val remoteAnnouncementDao = database.remoteAnnouncementDao()
   private val infoLiveStateDao = database.infoLiveStateDao()
+  private val performanceScanDao = database.performanceScanDao()
 
   val allGames: Flow<List<GameEntity>> = gameDao.observeAllGames()
   val installedGames: Flow<List<GameEntity>> = gameDao.observeInstalledGames()
@@ -46,6 +47,7 @@ class DrxRepository(private val database: DrxDatabase) {
   val permissionAuditLogs: Flow<List<PermissionAuditEntity>> = permissionAuditDao.observeAll()
   val remoteAnnouncements: Flow<List<RemoteAnnouncementEntity>> = remoteAnnouncementDao.observeAll()
   val infoLiveStates: Flow<List<InfoLiveItemStateEntity>> = infoLiveStateDao.observeAll()
+  val performanceScans: Flow<List<PerformanceScanEntity>> = performanceScanDao.observeAll()
 
   suspend fun getNotesSnapshot(): List<GamingNoteEntity> = allNotes.first()
 
@@ -67,6 +69,66 @@ class DrxRepository(private val database: DrxDatabase) {
   suspend fun updateGameProfile(packageName: String, profile: GamingProfile) {
     val existing = gameDao.getGame(packageName) ?: return
     gameDao.updateGame(existing.copy(profileName = profile.id))
+  }
+
+  suspend fun updateGameCustomPerformanceProfile(
+    packageName: String,
+    profileName: String,
+    targetFpsOverride: Int,
+    autoFpsBoostEnabled: Boolean,
+    customBoostTier: String,
+    customBrightnessPercent: Int,
+    customDndEnabled: Boolean,
+    customImmersiveMode: Boolean,
+    customPreferHighRefresh: Boolean,
+  ) {
+    gameDao.updateCustomPerformanceProfile(
+      pkg = packageName,
+      profileName = profileName,
+      targetFpsOverride = targetFpsOverride,
+      autoFpsBoostEnabled = autoFpsBoostEnabled,
+      customBoostTier = customBoostTier,
+      customBrightnessPercent = customBrightnessPercent,
+      customDndEnabled = customDndEnabled,
+      customImmersiveMode = customImmersiveMode,
+      customPreferHighRefresh = customPreferHighRefresh,
+    )
+  }
+
+  suspend fun updateGameFullCustomProfile(
+    packageName: String,
+    profileName: String,
+    targetFpsOverride: Int,
+    autoFpsBoostEnabled: Boolean,
+    customBoostTier: String,
+    customBrightnessPercent: Int,
+    customDndEnabled: Boolean,
+    customImmersiveMode: Boolean,
+    customPreferHighRefresh: Boolean,
+    customHudStyle: String,
+    customVisibleStatsCsv: String,
+    customHudAlpha: Float,
+    customMonitoringIntensity: String,
+    customNotificationsEnabled: Boolean,
+    customShortcutPackagesCsv: String,
+  ) {
+    gameDao.updateFullCustomProfile(
+      pkg = packageName,
+      profileName = profileName,
+      targetFpsOverride = targetFpsOverride,
+      autoFpsBoostEnabled = autoFpsBoostEnabled,
+      customBoostTier = customBoostTier,
+      customBrightnessPercent = customBrightnessPercent,
+      customDndEnabled = customDndEnabled,
+      customImmersiveMode = customImmersiveMode,
+      customPreferHighRefresh = customPreferHighRefresh,
+      customHudStyle = customHudStyle,
+      customVisibleStatsCsv = customVisibleStatsCsv,
+      customHudAlpha = customHudAlpha,
+      customMonitoringIntensity = customMonitoringIntensity,
+      customNotificationsEnabled = customNotificationsEnabled,
+      customShortcutPackagesCsv = customShortcutPackagesCsv,
+    )
   }
 
   suspend fun updateGameCategory(packageName: String, categoryId: String) {
@@ -141,6 +203,7 @@ class DrxRepository(private val database: DrxDatabase) {
     sessionTimelineEventDao.clearAll()
     gameStorageHistoryDao.clearAll()
     permissionAuditDao.clearAll()
+    performanceScanDao.clearAll()
   }
 
   suspend fun insertAnnouncement(item: AnnouncementHistoryEntity) {
@@ -390,6 +453,17 @@ class DrxRepository(private val database: DrxDatabase) {
     infoLiveStateDao.upsertAll(updated)
   }
 
+  suspend fun insertPerformanceScan(item: PerformanceScanEntity): Long =
+    performanceScanDao.insert(item)
+
+  suspend fun deletePerformanceScan(id: Long) {
+    performanceScanDao.deleteById(id)
+  }
+
+  suspend fun clearPerformanceScans() {
+    performanceScanDao.clearAll()
+  }
+
   suspend fun clearAllData() {
     gameDao.clearAll()
     sessionDao.clearAll()
@@ -409,5 +483,6 @@ class DrxRepository(private val database: DrxDatabase) {
     permissionAuditDao.clearAll()
     remoteAnnouncementDao.clearAll()
     infoLiveStateDao.clearAll()
+    performanceScanDao.clearAll()
   }
 }

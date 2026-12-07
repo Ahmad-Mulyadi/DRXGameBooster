@@ -37,15 +37,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -125,6 +125,7 @@ import com.example.ui.screens.LagDetectiveScreen
 import com.example.ui.screens.MediaGalleryScreen
 import com.example.ui.screens.NetworkToolsScreen
 import com.example.ui.screens.NotificationInsightsScreen
+import com.example.ui.screens.PerformanceEngineScreen
 import com.example.ui.screens.PreGameCheckModal
 import com.example.ui.screens.PreGameCheckScreen
 import com.example.ui.screens.ProfileHubScreen
@@ -360,12 +361,15 @@ fun DrxRootShell(
             "assistant", "gaming_assistant", "tool_gaming_assistant" -> ToolRoutes.GAMING_ASSISTANT
             "security", "security_privacy", "privacy", "tool_security_privacy" -> ToolRoutes.SECURITY_PRIVACY
             "lag", "lag_detective", "tool_lag_detective" -> ToolRoutes.LAG_DETECTIVE
+            "performance_engine", "perf_engine", "tool_performance_engine" -> ToolRoutes.PERFORMANCE_ENGINE
             "network", "tool_network" -> ToolRoutes.NETWORK
             "booster", "tool_booster" -> ToolRoutes.BOOSTER
             "storage", "storage_inspector", "tool_storage_inspector" -> ToolRoutes.STORAGE_INSPECTOR
             "session", "session_intelligence", "tool_session_intelligence" -> ToolRoutes.SESSION_INTELLIGENCE
             "customization", "tool_customization" -> MainRoutes.CUSTOMIZATION
             "settings" -> MainRoutes.SETTINGS
+            "voice", "voice_studio", "tool_voice" -> ToolRoutes.VOICE
+            "profile" -> MainRoutes.PROFILE
             "home" -> MainRoutes.HOME
             "games" -> MainRoutes.GAMES
             "tools" -> MainRoutes.TOOLS
@@ -403,9 +407,20 @@ fun DrxRootShell(
       NavTab(MainRoutes.HOME, strings.navHome, Icons.Filled.Home, Icons.Outlined.Home),
       NavTab(MainRoutes.GAMES, strings.navGames, Icons.Filled.SportsEsports, Icons.Outlined.SportsEsports),
       NavTab(MainRoutes.TOOLS, strings.navTools, Icons.Filled.Build, Icons.Outlined.Build),
-      NavTab(ToolRoutes.ACTIVITY_CENTER, strings.navActivity, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
-      NavTab(MainRoutes.PROFILE, strings.navProfile, Icons.Filled.Person, Icons.Outlined.Person),
+      NavTab(ToolRoutes.VOICE, strings.navVoiceStudio, Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq),
+      NavTab(MainRoutes.SETTINGS, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings),
     )
+
+  val bottomTabRoutes =
+    remember {
+      setOf(
+        MainRoutes.HOME,
+        MainRoutes.GAMES,
+        MainRoutes.TOOLS,
+        ToolRoutes.VOICE,
+        MainRoutes.SETTINGS,
+      )
+    }
 
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentDest = backStackEntry?.destination
@@ -437,15 +452,7 @@ fun DrxRootShell(
     telemetry.thermalStatusCode >= 2 ||
       telemetry.batteryInfo.temperatureC >= 41.0f ||
       telemetry.memoryInfo.usedPercent >= 85f
-  val isMainTab =
-    currentDest?.route in
-      setOf(
-        MainRoutes.HOME,
-        MainRoutes.GAMES,
-        MainRoutes.TOOLS,
-        ToolRoutes.ACTIVITY_CENTER,
-        MainRoutes.PROFILE,
-      )
+  val isMainTab = currentDest?.route in bottomTabRoutes
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val isWideScreen = maxWidth >= 600.dp
@@ -613,12 +620,15 @@ fun DrxRootShell(
                 viewModel = mainViewModel,
                 onOpenAllProfiles = { navController.navigate(ToolRoutes.PROFILES) },
                 onOpenAllStats = { navController.navigate(ToolRoutes.STATS) },
-                onOpenSettings = { navController.navigate(MainRoutes.SETTINGS) },
+                onOpenSettings = { navigateTab(MainRoutes.SETTINGS) },
                 onOpenAbout = { navController.navigate(MainRoutes.ABOUT) },
                 onOpenCustomization = { navController.navigate(MainRoutes.CUSTOMIZATION) },
+                onBack = { navController.popBackStack() },
               )
             }
             composable(MainRoutes.SETTINGS) {
+              val prevRoute = navController.previousBackStackEntry?.destination?.route
+              val canPopSettings = prevRoute != null && prevRoute !in bottomTabRoutes
               SettingsScreen(
                 prefs = prefs,
                 permissionStates = permissionStates,
@@ -637,7 +647,8 @@ fun DrxRootShell(
                 onOpenStorageInspector = { navController.navigate(ToolRoutes.STORAGE_INSPECTOR) },
                 onOpenMediaGallery = { navController.navigate(ToolRoutes.MEDIA_GALLERY) },
                 onOpenSecurityPrivacy = { navController.navigate(ToolRoutes.SECURITY_PRIVACY) },
-                onBack = { navController.popBackStack() },
+                onOpenProfileHub = { navController.navigate(MainRoutes.PROFILE) },
+                onBack = if (canPopSettings) { { navController.popBackStack() } } else null,
               )
             }
             composable(MainRoutes.CUSTOMIZATION) {
@@ -715,6 +726,12 @@ fun DrxRootShell(
               )
             }
 
+            composable(ToolRoutes.PERFORMANCE_ENGINE) {
+              PerformanceEngineScreen(
+                viewModel = mainViewModel,
+                onBack = { navController.popBackStack() },
+              )
+            }
             composable(ToolRoutes.BOOSTER) {
               BoosterScreen(
                 telemetry = telemetry,
@@ -752,11 +769,13 @@ fun DrxRootShell(
               )
             }
             composable(ToolRoutes.VOICE) {
+              val prevRoute = navController.previousBackStackEntry?.destination?.route
+              val canPopVoice = prevRoute != null && prevRoute !in bottomTabRoutes
               VoiceStudioScreen(
                 prefs = prefs,
                 mainViewModel = mainViewModel,
                 toolsViewModel = toolsViewModel,
-                onBack = { navController.popBackStack() },
+                onBack = if (canPopVoice) { { navController.popBackStack() } } else null,
               )
             }
             composable(ToolRoutes.MONITOR) {
@@ -869,14 +888,6 @@ fun DrxRootShell(
             }
             composable(ToolRoutes.ACTIVITY_CENTER) {
               val prevRoute = navController.previousBackStackEntry?.destination?.route
-              val bottomTabRoutes =
-                setOf(
-                  MainRoutes.HOME,
-                  MainRoutes.GAMES,
-                  MainRoutes.TOOLS,
-                  ToolRoutes.ACTIVITY_CENTER,
-                  MainRoutes.PROFILE,
-                )
               val canPopActivity = prevRoute != null && prevRoute !in bottomTabRoutes
               GameActivityCenterScreen(
                 notificationsViewModel = notificationsViewModel,

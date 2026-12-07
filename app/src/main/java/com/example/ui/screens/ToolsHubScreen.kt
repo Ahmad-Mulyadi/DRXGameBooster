@@ -80,6 +80,7 @@ import com.example.ui.theme.DrxStaggeredEntrance
 import com.example.ui.theme.LocalDrxColors
 
 object ToolRoutes {
+  const val PERFORMANCE_ENGINE = "tool_performance_engine"
   const val BOOSTER = "tool_booster"
   const val SIDEBAR = "tool_sidebar"
   const val NETWORK = "tool_network"
@@ -158,6 +159,14 @@ fun ToolsHubScreen(
         categoryTitle = strings.catPerfTools,
         items =
           listOf(
+            ToolEntry(
+              ToolRoutes.PERFORMANCE_ENGINE,
+              strings.perfEngineTitle,
+              strings.perfEngineSub,
+              Icons.Default.Bolt,
+              "v1.50",
+              true,
+            ),
             ToolEntry(
               ToolRoutes.BOOSTER,
               strings.toolBoosterTitle,
@@ -365,10 +374,11 @@ fun ToolsHubScreen(
             ),
             ToolEntry(
               ToolRoutes.CUSTOMIZATION,
-              strings.customizationCenterTitle,
-              strings.customizationCenterSub,
+              strings.themeStudioTitle,
+              strings.themeStudioSub,
               Icons.Default.Palette,
-              "READY",
+              "v1.50",
+              true,
             ),
             ToolEntry(
               ToolRoutes.GAME_NOTIFICATIONS,

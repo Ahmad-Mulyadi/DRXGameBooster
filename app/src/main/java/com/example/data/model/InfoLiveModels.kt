@@ -225,7 +225,9 @@ object InfoLiveFeedBuilder {
             bullets = bullets,
             timestampLabel = entry.releaseDate,
             sortTimeMs = nowMs - ((index + 1) * 86_400_000L),
-            bannerDrawableRes = R.drawable.img_drx_update_hero,
+            bannerDrawableRes =
+              if (entry.versionNumber == "1.50.0") R.drawable.img_drx_v150_update_hero
+              else R.drawable.img_drx_update_hero,
             actionLabel = if (isLatest) (if (isIndo) "Buka Update Center" else "Open Update Center") else "",
             actionRouteOrUrl = if (isLatest) "tool_update_center" else "",
             isRead = (st?.isRead == true) || readUpdateVersions.contains(entry.versionNumber),
@@ -362,6 +364,27 @@ object InfoLiveFeedBuilder {
           },
         ),
         Triple(
+          "news_drx_v150_engine_themes",
+          InfoLiveFilter.DRX_NEWS,
+          if (isIndo) {
+            listOf(
+              "DRX v1.50.0: FPS Performance Engine & Anime Theme Studio",
+              "Nikmati DRX FPS Performance Engine dengan pemindaian nyata, optimasi Before/After transparan, serta tema baru Anime Sketch, Hand-Drawn Cartoon, dan Manga Dark.",
+              "MAJOR v1.50.0",
+              "tool_performance_engine",
+              "Buka Performance Engine",
+            )
+          } else {
+            listOf(
+              "DRX v1.50.0: FPS Performance Engine & Anime Theme Studio",
+              "Explore the honest DRX FPS Performance Engine with real Before/After diagnostics plus Anime Sketch, Hand-Drawn Cartoon, and Manga Dark art themes.",
+              "MAJOR v1.50.0",
+              "tool_performance_engine",
+              "Open Performance Engine",
+            )
+          },
+        ),
+        Triple(
           "news_drx_v140_hub",
           InfoLiveFilter.DRX_NEWS,
           if (isIndo) {
@@ -390,8 +413,9 @@ object InfoLiveFeedBuilder {
         val drawableRes =
           when (key) {
             "tip_smart_hud_battery" -> R.drawable.img_drx_hud_banner
-            "tip_thermal_throttling" -> R.drawable.img_drx_news_gaming
-            else -> R.drawable.img_drx_update_hero
+            "tip_thermal_throttling" -> R.drawable.img_drx_perf_engine_art
+            "news_drx_v150_engine_themes" -> R.drawable.img_drx_anime_mascot
+            else -> R.drawable.img_drx_v150_update_hero
           }
         out.add(
           InfoLiveItem(

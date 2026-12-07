@@ -21,6 +21,19 @@ data class GameEntity(
   val lastKnownVersionName: String = "",
   val lastKnownVersionCode: Long = 0L,
   val previousNotes: String = "",
+  val targetFpsOverride: Int = 0,
+  val autoFpsBoostEnabled: Boolean = true,
+  val customBoostTier: String = "balanced",
+  val customBrightnessPercent: Int = -1,
+  val customDndEnabled: Boolean = false,
+  val customImmersiveMode: Boolean = true,
+  val customPreferHighRefresh: Boolean = true,
+  val customHudStyle: String = "follow_theme",
+  val customVisibleStatsCsv: String = "FPS,CPU,RAM,BATTERY,TEMP,NETWORK",
+  val customHudAlpha: Float = -1f,
+  val customMonitoringIntensity: String = "balanced",
+  val customNotificationsEnabled: Boolean = true,
+  val customShortcutPackagesCsv: String = "",
 )
 
 @Entity(tableName = "game_sessions")
@@ -289,3 +302,22 @@ data class InfoLiveItemStateEntity(
   val isDeleted: Boolean = false,
   val updatedAtMs: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "performance_scans")
+data class PerformanceScanEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val timestampMs: Long = System.currentTimeMillis(),
+  val kind: String, // SCAN or OPTIMIZE
+  val modeId: String,
+  val readinessScore: Int,
+  val ramBeforeFreeMb: Long,
+  val ramAfterFreeMb: Long,
+  val drxCacheBeforeKb: Long,
+  val drxCacheAfterKb: Long,
+  val batteryTempC: Float,
+  val refreshRateHz: Float,
+  val adpfEngaged: Boolean,
+  val actionsSummary: String,
+  val honestOutcomeSummary: String,
+)
+

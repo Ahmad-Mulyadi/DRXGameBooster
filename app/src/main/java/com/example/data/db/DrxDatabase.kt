@@ -27,8 +27,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     PermissionAuditEntity::class,
     RemoteAnnouncementEntity::class,
     InfoLiveItemStateEntity::class,
+    PerformanceScanEntity::class,
   ],
-  version = 9,
+  version = 11,
   exportSchema = false,
 )
 abstract class DrxDatabase : RoomDatabase() {
@@ -67,6 +68,8 @@ abstract class DrxDatabase : RoomDatabase() {
   abstract fun remoteAnnouncementDao(): RemoteAnnouncementDao
 
   abstract fun infoLiveStateDao(): InfoLiveStateDao
+
+  abstract fun performanceScanDao(): PerformanceScanDao
 
   companion object {
     @Volatile private var INSTANCE: DrxDatabase? = null
@@ -391,6 +394,51 @@ abstract class DrxDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_9_10 =
+      object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `targetFpsOverride` INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `autoFpsBoostEnabled` INTEGER NOT NULL DEFAULT 1")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customBoostTier` TEXT NOT NULL DEFAULT 'balanced'")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customBrightnessPercent` INTEGER NOT NULL DEFAULT -1")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customDndEnabled` INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customImmersiveMode` INTEGER NOT NULL DEFAULT 1")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customPreferHighRefresh` INTEGER NOT NULL DEFAULT 1")
+        }
+      }
+
+    val MIGRATION_10_11 =
+      object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customHudStyle` TEXT NOT NULL DEFAULT 'follow_theme'")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customVisibleStatsCsv` TEXT NOT NULL DEFAULT 'FPS,CPU,RAM,BATTERY,TEMP,NETWORK'")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customHudAlpha` REAL NOT NULL DEFAULT -1.0")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customMonitoringIntensity` TEXT NOT NULL DEFAULT 'balanced'")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customNotificationsEnabled` INTEGER NOT NULL DEFAULT 1")
+          db.execSQL("ALTER TABLE `games` ADD COLUMN `customShortcutPackagesCsv` TEXT NOT NULL DEFAULT ''")
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `performance_scans` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `timestampMs` INTEGER NOT NULL,
+              `kind` TEXT NOT NULL,
+              `modeId` TEXT NOT NULL,
+              `readinessScore` INTEGER NOT NULL,
+              `ramBeforeFreeMb` INTEGER NOT NULL,
+              `ramAfterFreeMb` INTEGER NOT NULL,
+              `drxCacheBeforeKb` INTEGER NOT NULL,
+              `drxCacheAfterKb` INTEGER NOT NULL,
+              `batteryTempC` REAL NOT NULL,
+              `refreshRateHz` REAL NOT NULL,
+              `adpfEngaged` INTEGER NOT NULL,
+              `actionsSummary` TEXT NOT NULL,
+              `honestOutcomeSummary` TEXT NOT NULL
+            )
+            """.trimIndent()
+          )
+        }
+      }
+
     fun getInstance(context: Context): DrxDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -409,6 +457,8 @@ abstract class DrxDatabase : RoomDatabase() {
                 MIGRATION_6_7,
                 MIGRATION_7_8,
                 MIGRATION_8_9,
+                MIGRATION_9_10,
+                MIGRATION_10_11,
               )
               .build()
               .also { INSTANCE = it }

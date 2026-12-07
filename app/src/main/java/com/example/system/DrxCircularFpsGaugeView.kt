@@ -61,6 +61,12 @@ class DrxCircularFpsGaugeView(context: Context) : View(context) {
   private var cachedCenterX: Float = 0f
   private var cachedCenterY: Float = 0f
 
+  private var valueNormalColor: Int = "#F4F7FC".toColorInt()
+  private var valueNaColor: Int = "#DCE4EF".toColorInt()
+  private var labelNormalColor: Int = "#22D3EE".toColorInt()
+  private var sweepStartColor: Int = "#1677FF".toColorInt()
+  private var sweepEndColor: Int = "#22D3EE".toColorInt()
+
   private var displayText: String = "N/A"
   private var subLabel: String = "UI FPS"
   private var targetProgressFraction: Float = 0f
@@ -70,6 +76,38 @@ class DrxCircularFpsGaugeView(context: Context) : View(context) {
   private var pulseAnimator: ValueAnimator? = null
   private var progressAnimator: ValueAnimator? = null
   private var animationsAllowed: Boolean = true
+
+  fun applyThemeColors(
+    innerBg: Int,
+    track: Int,
+    rim: Int,
+    valueColor: Int,
+    naValueColor: Int,
+    labelColor: Int,
+    sweepStart: Int,
+    sweepEnd: Int,
+  ) {
+    innerFillPaint.color = innerBg
+    trackPaint.color = track
+    ringRimPaint.color = rim
+    valueNormalColor = valueColor
+    valueNaColor = naValueColor
+    labelNormalColor = labelColor
+    sweepStartColor = sweepStart
+    sweepEndColor = sweepEnd
+    if (width > 0 && height > 0) {
+      cachedSweepGradient =
+        SweepGradient(
+          cachedCenterX,
+          cachedCenterY,
+          intArrayOf(sweepStartColor, sweepEndColor, sweepStartColor),
+          null,
+        )
+    } else {
+      cachedSweepGradient = null
+    }
+    invalidate()
+  }
 
   fun updateTelemetry(
     fpsValue: Float?,
@@ -177,7 +215,7 @@ class DrxCircularFpsGaugeView(context: Context) : View(context) {
         SweepGradient(
           cachedCenterX,
           cachedCenterY,
-          intArrayOf("#1677FF".toColorInt(), "#22D3EE".toColorInt(), "#1677FF".toColorInt()),
+          intArrayOf(sweepStartColor, sweepEndColor, sweepStartColor),
           null,
         )
     } else {
@@ -244,11 +282,11 @@ class DrxCircularFpsGaugeView(context: Context) : View(context) {
     valuePaint.color =
       when {
         isPausedState -> "#FFB020".toColorInt()
-        displayText == "N/A" -> "#DCE4EF".toColorInt()
-        else -> "#F4F7FC".toColorInt()
+        displayText == "N/A" -> valueNaColor
+        else -> valueNormalColor
       }
     labelPaint.textSize = sp(9.5f)
-    labelPaint.color = if (isPausedState) "#8492A6".toColorInt() else "#22D3EE".toColorInt()
+    labelPaint.color = if (isPausedState) "#8492A6".toColorInt() else labelNormalColor
 
     canvas.drawText(displayText, cx, cy + dp(4f), valuePaint)
     canvas.drawText(subLabel, cx, cy + dp(18f), labelPaint)

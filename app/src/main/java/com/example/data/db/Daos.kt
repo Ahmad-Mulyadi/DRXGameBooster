@@ -45,6 +45,70 @@ interface GameDao {
   @Query("UPDATE games SET previousNotes = :notes WHERE packageName = :pkg")
   suspend fun updateNotes(pkg: String, notes: String)
 
+  @Query(
+    """
+    UPDATE games SET
+      profileName = :profileName,
+      targetFpsOverride = :targetFpsOverride,
+      autoFpsBoostEnabled = :autoFpsBoostEnabled,
+      customBoostTier = :customBoostTier,
+      customBrightnessPercent = :customBrightnessPercent,
+      customDndEnabled = :customDndEnabled,
+      customImmersiveMode = :customImmersiveMode,
+      customPreferHighRefresh = :customPreferHighRefresh
+    WHERE packageName = :pkg
+    """
+  )
+  suspend fun updateCustomPerformanceProfile(
+    pkg: String,
+    profileName: String,
+    targetFpsOverride: Int,
+    autoFpsBoostEnabled: Boolean,
+    customBoostTier: String,
+    customBrightnessPercent: Int,
+    customDndEnabled: Boolean,
+    customImmersiveMode: Boolean,
+    customPreferHighRefresh: Boolean,
+  )
+
+  @Query(
+    """
+    UPDATE games SET
+      profileName = :profileName,
+      targetFpsOverride = :targetFpsOverride,
+      autoFpsBoostEnabled = :autoFpsBoostEnabled,
+      customBoostTier = :customBoostTier,
+      customBrightnessPercent = :customBrightnessPercent,
+      customDndEnabled = :customDndEnabled,
+      customImmersiveMode = :customImmersiveMode,
+      customPreferHighRefresh = :customPreferHighRefresh,
+      customHudStyle = :customHudStyle,
+      customVisibleStatsCsv = :customVisibleStatsCsv,
+      customHudAlpha = :customHudAlpha,
+      customMonitoringIntensity = :customMonitoringIntensity,
+      customNotificationsEnabled = :customNotificationsEnabled,
+      customShortcutPackagesCsv = :customShortcutPackagesCsv
+    WHERE packageName = :pkg
+    """
+  )
+  suspend fun updateFullCustomProfile(
+    pkg: String,
+    profileName: String,
+    targetFpsOverride: Int,
+    autoFpsBoostEnabled: Boolean,
+    customBoostTier: String,
+    customBrightnessPercent: Int,
+    customDndEnabled: Boolean,
+    customImmersiveMode: Boolean,
+    customPreferHighRefresh: Boolean,
+    customHudStyle: String,
+    customVisibleStatsCsv: String,
+    customHudAlpha: Float,
+    customMonitoringIntensity: String,
+    customNotificationsEnabled: Boolean,
+    customShortcutPackagesCsv: String,
+  )
+
   @Query("DELETE FROM games WHERE packageName = :pkg")
   suspend fun deleteGame(pkg: String)
 
@@ -357,3 +421,19 @@ interface InfoLiveStateDao {
   @Query("DELETE FROM info_live_state")
   suspend fun clearAll()
 }
+
+@Dao
+interface PerformanceScanDao {
+  @Query("SELECT * FROM performance_scans ORDER BY timestampMs DESC LIMIT 100")
+  fun observeAll(): Flow<List<PerformanceScanEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(item: PerformanceScanEntity): Long
+
+  @Query("DELETE FROM performance_scans WHERE id = :id")
+  suspend fun deleteById(id: Long)
+
+  @Query("DELETE FROM performance_scans")
+  suspend fun clearAll()
+}
+

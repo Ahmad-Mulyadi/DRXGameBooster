@@ -105,6 +105,7 @@ fun BoosterScreen(
   val dndEnabled by viewModel.dndEnabled.collectAsStateWithLifecycle()
   val autoRotateEnabled by viewModel.autoRotateEnabled.collectAsStateWithLifecycle()
   val isBoosting by viewModel.isBoosting.collectAsStateWithLifecycle()
+  val autoFpsState by viewModel.autoFpsBoostState.collectAsStateWithLifecycle()
 
   var brightnessPct by remember(telemetry.displayInfo.brightnessPercent) {
     mutableIntStateOf(telemetry.displayInfo.brightnessPercent)
@@ -166,6 +167,80 @@ fun BoosterScreen(
           animationsEnabled = prefs.animationsEnabled,
           onClick = { viewModel.performSmartBoost(activity) },
           modifier = Modifier.testTag("booster_optimize_button"),
+        )
+      }
+    }
+
+    // Auto FPS Booster (Anti-Cheat Safe)
+    item {
+      DrxGlassCard(
+        accentColor = if (autoFpsState.isActive) drxColors.optimalGreen else drxColors.electricBlue,
+        highlighted = autoFpsState.isActive,
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(strings.autoFpsBoosterTitle, style = MaterialTheme.typography.titleMedium)
+              DrxStatusPill(
+                text = strings.autoFpsAntiCheatBadge,
+                color = drxColors.optimalGreen,
+              )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = strings.autoFpsBoosterSubtitle,
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Spacer(Modifier.width(8.dp))
+          DrxCustomSwitch(
+            checked = prefs.autoFpsBoosterEnabled,
+            onCheckedChange = { viewModel.setAutoFpsBoosterEnabled(it) },
+            modifier = Modifier.testTag("auto_fps_booster_switch"),
+          )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          DrxStatusPill(
+            text =
+              if (autoFpsState.isActive) "${strings.autoFpsActiveLabel} • ${autoFpsState.effectiveTargetFps} FPS"
+              else strings.autoFpsStandbyLabel,
+            color = if (autoFpsState.isActive) drxColors.optimalGreen else drxColors.neonCyan,
+          )
+          if (autoFpsState.isActive && autoFpsState.activeGameName.isNotBlank()) {
+            Text(
+              text = autoFpsState.activeGameName,
+              style = MaterialTheme.typography.labelMedium,
+              color = drxColors.iceBlue,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+        if (autoFpsState.activeActions.isNotEmpty()) {
+          Spacer(Modifier.height(8.dp))
+          autoFpsState.activeActions.forEach { actionLine ->
+            Text(
+              text = "• $actionLine",
+              style = DrxTypographyTokens.caption,
+              color = drxColors.iceBlue,
+            )
+          }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+          text = strings.autoFpsAntiCheatNote,
+          style = DrxTypographyTokens.caption,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     }

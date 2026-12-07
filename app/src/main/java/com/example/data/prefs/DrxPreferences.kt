@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AnimationIntensity
 import com.example.data.model.DrxThemePreset
 import com.example.data.model.FloatingPanelStyle
+import com.example.data.model.FpsStabilityMode
 import com.example.data.model.GamingProfile
 import com.example.data.model.HudDisplayMode
 import com.example.data.model.HudIconStyle
@@ -190,6 +191,10 @@ data class DrxUserPrefs(
   val lastRemoteSyncAtMs: Long = 0L,
   val lastPopupShownAtMs: Long = 0L,
   val lastPopupAnnouncementId: String = "",
+  val autoFpsBoosterEnabled: Boolean = true,
+  // v1.50.0 Performance Engine & Theme HUD Sync
+  val hudFollowAppTheme: Boolean = true,
+  val fpsStabilityMode: FpsStabilityMode = FpsStabilityMode.BALANCED,
 ) {
   fun resolveProfileConfig(profile: GamingProfile = activeProfile): ProfileConfig =
     when (profile) {
@@ -383,6 +388,9 @@ class DrxPreferences(private val context: Context) {
     val LAST_REMOTE_SYNC_AT_MS = longPreferencesKey("last_remote_sync_at_ms")
     val LAST_POPUP_SHOWN_AT_MS = longPreferencesKey("last_popup_shown_at_ms")
     val LAST_POPUP_ANNOUNCEMENT_ID = stringPreferencesKey("last_popup_announcement_id")
+    val AUTO_FPS_BOOSTER_ENABLED = booleanPreferencesKey("auto_fps_booster_enabled")
+    val HUD_FOLLOW_APP_THEME = booleanPreferencesKey("hud_follow_app_theme")
+    val FPS_STABILITY_MODE = stringPreferencesKey("fps_stability_mode")
   }
 
   val prefsFlow: Flow<DrxUserPrefs> =
@@ -543,6 +551,9 @@ class DrxPreferences(private val context: Context) {
         lastRemoteSyncAtMs = p[Keys.LAST_REMOTE_SYNC_AT_MS] ?: 0L,
         lastPopupShownAtMs = p[Keys.LAST_POPUP_SHOWN_AT_MS] ?: 0L,
         lastPopupAnnouncementId = p[Keys.LAST_POPUP_ANNOUNCEMENT_ID] ?: "",
+        autoFpsBoosterEnabled = p[Keys.AUTO_FPS_BOOSTER_ENABLED] ?: true,
+        hudFollowAppTheme = p[Keys.HUD_FOLLOW_APP_THEME] ?: true,
+        fpsStabilityMode = FpsStabilityMode.fromId(p[Keys.FPS_STABILITY_MODE] ?: ""),
       )
     }
 
@@ -1154,6 +1165,18 @@ class DrxPreferences(private val context: Context) {
       p[Keys.LAST_POPUP_ANNOUNCEMENT_ID] = announcementId
       p[Keys.LAST_POPUP_SHOWN_AT_MS] = shownAtMs
     }
+  }
+
+  suspend fun setAutoFpsBoosterEnabled(enabled: Boolean) {
+    context.drxDataStore.edit { it[Keys.AUTO_FPS_BOOSTER_ENABLED] = enabled }
+  }
+
+  suspend fun setHudFollowAppTheme(follow: Boolean) {
+    context.drxDataStore.edit { it[Keys.HUD_FOLLOW_APP_THEME] = follow }
+  }
+
+  suspend fun setFpsStabilityMode(mode: FpsStabilityMode) {
+    context.drxDataStore.edit { it[Keys.FPS_STABILITY_MODE] = mode.id }
   }
 
   suspend fun resetAll() {

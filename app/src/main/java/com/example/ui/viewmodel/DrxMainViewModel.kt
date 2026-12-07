@@ -28,6 +28,7 @@ import com.example.data.db.GameProfileAutomationEntity
 import com.example.data.db.GameSessionEntity
 import com.example.data.db.InfoLiveItemStateEntity
 import com.example.data.db.PermissionAuditEntity
+import com.example.data.db.PerformanceScanEntity
 import com.example.data.db.RemoteAnnouncementEntity
 import com.example.data.db.SessionReportEntity
 import com.example.data.db.SessionTimelineEventEntity
@@ -41,12 +42,16 @@ import com.example.data.model.DrxThemePreset
 import com.example.data.model.DrxUpdateCatalog
 import com.example.data.model.FloatingAppShortcut
 import com.example.data.model.FloatingPanelStyle
+import com.example.data.model.FpsStabilityMode
 import com.example.data.model.GameCategory
 import com.example.data.model.GameHealthBadge
+import com.example.data.model.GameHealthReportV2
 import com.example.data.model.GameHealthScoreSummary
+import com.example.data.model.GameModeCompatibilityInfo
 import com.example.data.model.GameResourceReport
 import com.example.data.model.GamingAssistantDigest
 import com.example.data.model.GamingProfile
+import com.example.data.model.HonestFpsSnapshot
 import com.example.data.model.HudDisplayMode
 import com.example.data.model.HudIconStyle
 import com.example.data.model.GlobalGamingStatistics
@@ -54,6 +59,7 @@ import com.example.data.model.InstalledAppItem
 import com.example.data.model.LanguageMode
 import com.example.data.model.LaunchAnimationQuality
 import com.example.data.model.MediaItemType
+import com.example.data.model.OptimizationBeforeAfterReport
 import com.example.data.model.PermissionStateItem
 import com.example.data.model.PreGameCheckReport
 import com.example.data.model.ProfileConfig
@@ -66,6 +72,8 @@ import com.example.data.model.SessionGuardStatus
 import com.example.data.model.SessionIntelligenceSummary
 import com.example.data.model.SessionRecapSummary
 import com.example.data.model.SessionTimelineEventType
+import com.example.data.model.SmartAlertItem
+import com.example.data.model.SmartPerformanceScanReport
 import com.example.data.model.StatDisplayDensity
 import com.example.data.model.SystemGameUsageSummary
 import com.example.data.model.SystemTelemetry
@@ -78,7 +86,10 @@ import com.example.data.remote.RemoteLatestUpdate
 import com.example.system.AnnouncementNotifier
 import com.example.system.AnnouncementSchedulePlanner
 import com.example.system.AnnouncementScheduler
+import com.example.system.AutoFpsBoostState
+import com.example.system.AutoFpsBoosterCoordinator
 import com.example.system.DrxMediaStorageManager
+import com.example.system.DrxPerformanceEngine
 import com.example.system.DrxRemoteSyncWorker
 import com.example.system.FloatingSidebarService
 import com.example.system.GameResourceReportEngine
@@ -86,6 +97,7 @@ import com.example.system.GameStatsCollector
 import com.example.system.GamingAssistantEngine
 import com.example.system.GamingFocusModeController
 import com.example.system.GamingFocusUiState
+import com.example.system.GamingHealthEngine
 import com.example.system.PreGameCheckEngine
 import com.example.system.ScreenRecorderStateHolder
 import com.example.system.SecurityAuditEngine
@@ -238,6 +250,9 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   val smartFloatingSession: StateFlow<SmartFloatingSessionSnapshot> =
     SmartFloatingSessionManager.state
+
+  val autoFpsBoostState: StateFlow<AutoFpsBoostState> =
+    AutoFpsBoosterCoordinator.state
 
   private val _isDeviceMonitoringActive = MutableStateFlow(true)
   val isDeviceMonitoringActive: StateFlow<Boolean> = _isDeviceMonitoringActive.asStateFlow()
@@ -448,6 +463,44 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       ),
     )
 
+  val performanceScans: StateFlow<List<PerformanceScanEntity>> =
+    repository.performanceScans.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  private val _latestScanReport = MutableStateFlow<SmartPerformanceScanReport?>(null)
+  val latestScanReport: StateFlow<SmartPerformanceScanReport?> = _latestScanReport.asStateFlow()
+
+  private val _latestOptimizationReport = MutableStateFlow<OptimizationBeforeAfterReport?>(null)
+  val latestOptimizationReport: StateFlow<OptimizationBeforeAfterReport?> = _latestOptimizationReport.asStateFlow()
+
+  private val _isOptimizingPerformance = MutableStateFlow(false)
+  val isOptimizingPerformance: StateFlow<Boolean> = _isOptimizingPerformance.asStateFlow()
+
+  private val _gameModeCompatInfo = MutableStateFlow<GameModeCompatibilityInfo?>(null)
+  val gameModeCompatInfo: StateFlow<GameModeCompatibilityInfo?> = _gameModeCompatInfo.asStateFlow()
+
+  val honestFpsSnapshot: StateFlow<HonestFpsSnapshot> =
+    combine(_telemetry, userPrefs) { tel, pref ->
+      DrxPerformanceEngine.evaluateHonestFps(tel, pref.language == LanguageMode.INDONESIAN)
+    }.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = DrxPerformanceEngine.evaluateHonestFps(_telemetry.value, false),
+    )
+
+  val smartAlerts: StateFlow<List<SmartAlertItem>> =
+    combine(_telemetry, userPrefs) { tel, pref ->
+      DrxPerformanceEngine.buildSmartAlerts(
+        telemetry = tel,
+        overlayGranted = tweaksManager.canDrawOverlays(),
+        hasUsageAccess = tweaksManager.hasUsageStatsPermission(),
+        isIndo = pref.language == LanguageMode.INDONESIAN,
+      )
+    }.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
   init {
     telemetryMonitor.startFpsMonitoring()
     observePersistedMonitoringState()
@@ -463,6 +516,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     refreshGamingAssistant(null)
     refreshSecurityAudit()
     refreshBackgroundActivityDetector()
+    refreshGameModeCompatibility(null)
   }
 
   private fun observePersistedMonitoringState() {
@@ -717,7 +771,18 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
             nowMs = nowMs,
           )
 
-          // Foreground game detection for profile automation + Auto Game HUD control
+          if (AutoFpsBoosterCoordinator.state.value.isActive) {
+            AutoFpsBoosterCoordinator.updateLiveMetrics(
+              context = appContext,
+              uiFps = snap.uiFps,
+              displayHz = snap.displayInfo.refreshRateHz,
+              batteryTempC = safeTemp,
+              thermalStatusCode = snap.thermalStatusCode,
+              isIndonesian = isIndo,
+            )
+          }
+
+          // Foreground game detection for profile automation + Auto Game HUD + Auto FPS Booster
           if (tweaksManager.hasUsageStatsPermission()) {
             val fgPkg =
               tweaksManager.detectCurrentForegroundPackage(
@@ -737,20 +802,46 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                 val currentPrefsSnapshot = userPrefs.value
                 val trackedPkgs = games.value.map { it.packageName }.toSet()
                 val isGameInFg = tweaksManager.isGamePackage(fgPkg, trackedPkgs)
-                if (
-                  isGameInFg &&
-                  currentPrefsSnapshot.floatingSidebarEnabled &&
-                  currentPrefsSnapshot.floatingAutoGameControlEnabled &&
-                  tweaksManager.canDrawOverlays()
-                ) {
-                  val session = SmartFloatingSessionManager.current()
-                  if (!FloatingSidebarService.isRunning || session.gamePackage != fgPkg || lastDirectGameHudTriggerPkg != fgPkg) {
-                    lastDirectGameHudTriggerPkg = fgPkg
-                    val matchedName = games.value.firstOrNull { it.packageName == fgPkg }?.appName
-                    notifyGameForeground(fgPkg, matchedName)
+                if (isGameInFg) {
+                  val matchedGame = games.value.firstOrNull { it.packageName == fgPkg }
+                  if (currentPrefsSnapshot.autoFpsBoosterEnabled) {
+                    AutoFpsBoosterCoordinator.activateForGame(
+                      context = appContext,
+                      game = matchedGame,
+                      fallbackPackage = fgPkg,
+                      fallbackName = matchedGame?.appName ?: fgPkg.substringAfterLast('.'),
+                      activationSource = "FOREGROUND_DETECT",
+                      systemTweaks = tweaksManager,
+                      activity = null,
+                      displayHz = snap.displayInfo.refreshRateHz,
+                      uiFps = snap.uiFps,
+                      thermalStatusCode = snap.thermalStatusCode,
+                      batteryTempC = safeTemp,
+                      globalEnabled = true,
+                      isIndonesian = isIndo,
+                    )
                   }
-                } else if (!isGameInFg) {
+                  if (
+                    currentPrefsSnapshot.floatingSidebarEnabled &&
+                    currentPrefsSnapshot.floatingAutoGameControlEnabled &&
+                    tweaksManager.canDrawOverlays()
+                  ) {
+                    val session = SmartFloatingSessionManager.current()
+                    if (!FloatingSidebarService.isRunning || session.gamePackage != fgPkg || lastDirectGameHudTriggerPkg != fgPkg) {
+                      lastDirectGameHudTriggerPkg = fgPkg
+                      notifyGameForeground(fgPkg, matchedGame?.appName)
+                    }
+                  }
+                } else {
                   lastDirectGameHudTriggerPkg = null
+                  if (AutoFpsBoosterCoordinator.state.value.isActive) {
+                    AutoFpsBoosterCoordinator.deactivateAndRestore(
+                      context = appContext,
+                      systemTweaks = tweaksManager,
+                      activity = null,
+                      globalEnabled = currentPrefsSnapshot.autoFpsBoosterEnabled,
+                    )
+                  }
                 }
               }
             }
@@ -983,6 +1074,122 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch(Dispatchers.IO) { repository.updateGameProfile(packageName, profile) }
   }
 
+  fun updateGameCustomPerformanceProfile(
+    packageName: String,
+    profile: GamingProfile,
+    targetFpsOverride: Int,
+    autoFpsBoostEnabled: Boolean,
+    customBoostTier: String,
+    customBrightnessPercent: Int,
+    customDndEnabled: Boolean,
+    customImmersiveMode: Boolean,
+    customPreferHighRefresh: Boolean,
+  ) {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.updateGameCustomPerformanceProfile(
+        packageName = packageName,
+        profileName = profile.id,
+        targetFpsOverride = targetFpsOverride,
+        autoFpsBoostEnabled = autoFpsBoostEnabled,
+        customBoostTier = customBoostTier,
+        customBrightnessPercent = customBrightnessPercent,
+        customDndEnabled = customDndEnabled,
+        customImmersiveMode = customImmersiveMode,
+        customPreferHighRefresh = customPreferHighRefresh,
+      )
+      val currentBoost = AutoFpsBoosterCoordinator.state.value
+      if (currentBoost.isActive && currentBoost.activePackageName == packageName) {
+        val updatedGame = repository.getAllGamesSnapshot().find { it.packageName == packageName }
+        val snap = _telemetry.value
+        val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+        AutoFpsBoosterCoordinator.activateForGame(
+          context = appContext,
+          game = updatedGame,
+          fallbackPackage = packageName,
+          fallbackName = updatedGame?.appName ?: packageName,
+          activationSource = currentBoost.activationSource.ifBlank { "DRX_LAUNCH" },
+          systemTweaks = tweaksManager,
+          activity = null,
+          displayHz = snap.displayInfo.refreshRateHz,
+          uiFps = snap.uiFps,
+          thermalStatusCode = snap.thermalStatusCode,
+          batteryTempC = snap.batteryInfo.temperatureC.sanitizeFinite(30f),
+          globalEnabled = userPrefs.value.autoFpsBoosterEnabled,
+          isIndonesian = isIndo,
+        )
+      }
+    }
+  }
+
+  fun updateFullGameProfile(
+    packageName: String,
+    profile: GamingProfile,
+    targetFpsOverride: Int,
+    autoFpsBoostEnabled: Boolean,
+    customBoostTier: String,
+    customBrightnessPercent: Int,
+    customDndEnabled: Boolean,
+    customImmersiveMode: Boolean,
+    customPreferHighRefresh: Boolean,
+    customHudStyle: String,
+    customVisibleStatsCsv: String,
+    customHudAlpha: Float,
+    customMonitoringIntensity: String,
+    customNotificationsEnabled: Boolean,
+    customShortcutPackagesCsv: String,
+  ) {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.updateGameFullCustomProfile(
+        packageName = packageName,
+        profileName = profile.id,
+        targetFpsOverride = targetFpsOverride,
+        autoFpsBoostEnabled = autoFpsBoostEnabled,
+        customBoostTier = customBoostTier,
+        customBrightnessPercent = customBrightnessPercent,
+        customDndEnabled = customDndEnabled,
+        customImmersiveMode = customImmersiveMode,
+        customPreferHighRefresh = customPreferHighRefresh,
+        customHudStyle = customHudStyle,
+        customVisibleStatsCsv = customVisibleStatsCsv,
+        customHudAlpha = customHudAlpha,
+        customMonitoringIntensity = customMonitoringIntensity,
+        customNotificationsEnabled = customNotificationsEnabled,
+        customShortcutPackagesCsv = customShortcutPackagesCsv,
+      )
+      val currentBoost = AutoFpsBoosterCoordinator.state.value
+      if (currentBoost.isActive && currentBoost.activePackageName == packageName) {
+        val updatedGame = repository.getAllGamesSnapshot().find { it.packageName == packageName }
+        val snap = _telemetry.value
+        val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+        AutoFpsBoosterCoordinator.activateForGame(
+          context = appContext,
+          game = updatedGame,
+          fallbackPackage = packageName,
+          fallbackName = updatedGame?.appName ?: packageName,
+          activationSource = currentBoost.activationSource.ifBlank { "DRX_LAUNCH" },
+          systemTweaks = tweaksManager,
+          activity = null,
+          displayHz = snap.displayInfo.refreshRateHz,
+          uiFps = snap.uiFps,
+          thermalStatusCode = snap.thermalStatusCode,
+          batteryTempC = snap.batteryInfo.temperatureC.sanitizeFinite(30f),
+          globalEnabled = userPrefs.value.autoFpsBoosterEnabled,
+          isIndonesian = isIndo,
+        )
+      }
+    }
+  }
+
+  fun setAutoFpsBoosterEnabled(enabled: Boolean) {
+    AutoFpsBoosterCoordinator.setGlobalEnabled(enabled)
+    viewModelScope.launch {
+      prefs.setAutoFpsBoosterEnabled(enabled)
+      if (!enabled && AutoFpsBoosterCoordinator.state.value.isActive) {
+        AutoFpsBoosterCoordinator.deactivateAndRestore(appContext, tweaksManager, null, false)
+      }
+    }
+  }
+
   fun updateGameCategory(packageName: String, category: GameCategory) {
     viewModelScope.launch(Dispatchers.IO) {
       repository.updateGameCategory(packageName, category.id)
@@ -1056,6 +1263,24 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
     withContext(Dispatchers.IO) { SmartStorageInspectorEngine.clearDrxCache(appContext) }
     tweaksManager.performSmartBoost(telemetryMonitor, config, activity, isIndo)
+    val snap = _telemetry.value
+    if (currentPrefs.autoFpsBoosterEnabled) {
+      AutoFpsBoosterCoordinator.activateForGame(
+        context = appContext,
+        game = game,
+        fallbackPackage = game.packageName,
+        fallbackName = game.appName,
+        activationSource = "DRX_LAUNCH",
+        systemTweaks = tweaksManager,
+        activity = activity,
+        displayHz = snap.displayInfo.refreshRateHz,
+        uiFps = snap.uiFps,
+        thermalStatusCode = snap.thermalStatusCode,
+        batteryTempC = snap.batteryInfo.temperatureC.sanitizeFinite(30f),
+        globalEnabled = true,
+        isIndonesian = isIndo,
+      )
+    }
     prefs.recordBoost(System.currentTimeMillis())
 
     pendingLaunchContext =
@@ -1210,6 +1435,12 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     dismissedSessionGuardTypes.clear()
     sessionGuardBreakSnoozeUntilMs = 0L
     lastEvaluatedGuardSessionId = null
+    AutoFpsBoosterCoordinator.deactivateAndRestore(
+      context = appContext,
+      systemTweaks = tweaksManager,
+      activity = null,
+      globalEnabled = userPrefs.value.autoFpsBoosterEnabled,
+    )
     val endedAt = System.currentTimeMillis()
     val durationMs = (endedAt - active.startedAtMs).coerceAtLeast(1000L)
     val snap = _telemetry.value
@@ -2457,7 +2688,160 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun setThemePreset(preset: DrxThemePreset) {
-    viewModelScope.launch { prefs.setThemePreset(preset) }
+    viewModelScope.launch {
+      prefs.setThemePreset(preset)
+      notifyFloatingStyleChanged()
+    }
+  }
+
+  fun setHudFollowAppTheme(follow: Boolean) {
+    viewModelScope.launch {
+      prefs.setHudFollowAppTheme(follow)
+      notifyFloatingStyleChanged()
+    }
+  }
+
+  fun setFpsStabilityMode(mode: FpsStabilityMode) {
+    viewModelScope.launch {
+      prefs.setFpsStabilityMode(mode)
+    }
+  }
+
+  fun runSmartPerformanceScan() {
+    viewModelScope.launch(Dispatchers.IO) {
+      val pref = prefs.prefsFlow.first()
+      val isIndo = pref.language == LanguageMode.INDONESIAN
+      val snap = telemetryMonitor.readSnapshot()
+      val report =
+        DrxPerformanceEngine.runSmartPerformanceScan(
+          context = appContext,
+          telemetry = snap,
+          overlayActive = FloatingSidebarService.isRunning,
+          isIndo = isIndo,
+        )
+      _latestScanReport.value = report
+      runCatching {
+        repository.insertPerformanceScan(
+          PerformanceScanEntity(
+            timestampMs = report.timestampMs,
+            kind = "SCAN",
+            modeId = pref.fpsStabilityMode.id,
+            readinessScore = report.readinessScore,
+            ramBeforeFreeMb = report.ramFreeMb,
+            ramAfterFreeMb = report.ramFreeMb,
+            drxCacheBeforeKb = (report.drxCacheBytes / 1024L).coerceAtLeast(0L),
+            drxCacheAfterKb = (report.drxCacheBytes / 1024L).coerceAtLeast(0L),
+            batteryTempC = report.batteryTempC,
+            refreshRateHz = report.displayRefreshRateHz,
+            adpfEngaged = false,
+            actionsSummary = report.recommendations.joinToString(" | "),
+            honestOutcomeSummary =
+              if (isIndo) "Pemindaian menyeluruh selesai • Skor ${report.readinessScore}/100"
+              else "Full device scan complete • Score ${report.readinessScore}/100",
+          )
+        )
+      }
+    }
+  }
+
+  fun runOneTapGamingOptimization(
+    activity: Activity?,
+    targetMode: FpsStabilityMode? = null,
+  ) {
+    if (_isOptimizingPerformance.value) return
+    viewModelScope.launch {
+      _isOptimizingPerformance.value = true
+      try {
+        val pref = prefs.prefsFlow.first()
+        val chosenMode = targetMode ?: pref.fpsStabilityMode
+        if (targetMode != null) {
+          prefs.setFpsStabilityMode(targetMode)
+        }
+        val isIndo = pref.language == LanguageMode.INDONESIAN
+        val snap = withContext(Dispatchers.IO) { telemetryMonitor.readSnapshot() }
+        val report =
+          withContext(Dispatchers.IO) {
+            DrxPerformanceEngine.runOneTapGamingOptimization(
+              context = appContext,
+              mode = chosenMode,
+              systemTweaks = tweaksManager,
+              activity = activity,
+              telemetry = snap,
+              isIndo = isIndo,
+            )
+          }
+        _latestOptimizationReport.value = report
+        withContext(Dispatchers.IO) {
+          val refreshedSnap = telemetryMonitor.readSnapshot()
+          _telemetry.value = refreshedSnap
+          _latestScanReport.value =
+            DrxPerformanceEngine.runSmartPerformanceScan(
+              context = appContext,
+              telemetry = refreshedSnap,
+              overlayActive = FloatingSidebarService.isRunning,
+              isIndo = isIndo,
+            )
+          runCatching {
+            repository.insertPerformanceScan(
+              PerformanceScanEntity(
+                timestampMs = report.timestampMs,
+                kind = "OPTIMIZE",
+                modeId = chosenMode.id,
+                readinessScore = _latestScanReport.value?.readinessScore ?: 80,
+                ramBeforeFreeMb = report.ramBeforeFreeMb,
+                ramAfterFreeMb = report.ramAfterFreeMb,
+                drxCacheBeforeKb = report.drxCacheBeforeKb,
+                drxCacheAfterKb = report.drxCacheAfterKb,
+                batteryTempC = refreshedSnap.batteryInfo.temperatureC.sanitizeFinite(30f),
+                refreshRateHz = report.displayRefreshRateHz,
+                adpfEngaged = report.adpfEngaged,
+                actionsSummary = report.actionsApplied.joinToString(" | "),
+                honestOutcomeSummary = report.honestOutcomeSummary,
+              )
+            )
+          }
+        }
+      } finally {
+        _isOptimizingPerformance.value = false
+      }
+    }
+  }
+
+  fun refreshGameModeCompatibility(targetPackageName: String? = null) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val pref = prefs.prefsFlow.first()
+      val isIndo = pref.language == LanguageMode.INDONESIAN
+      val pkg = targetPackageName ?: games.value.firstOrNull()?.packageName
+      _gameModeCompatInfo.value =
+        DrxPerformanceEngine.inspectGameModeCompatibility(
+          context = appContext,
+          targetPackageName = pkg,
+          isIndo = isIndo,
+        )
+    }
+  }
+
+  suspend fun evaluateGameHealthV2For(
+    packageName: String,
+    gameName: String,
+  ): GameHealthReportV2 = withContext(Dispatchers.IO) {
+    val pref = prefs.prefsFlow.first()
+    val isIndo = pref.language == LanguageMode.INDONESIAN
+    val game = repository.getAllGamesSnapshot().find { it.packageName == packageName }
+    val netTests = repository.recentNetworkTests.first()
+    val crashes = repository.crashReports.first()
+    val warnings = repository.stabilityWarnings.first()
+    GamingHealthEngine().evaluateGameHealthV2(
+      game = game,
+      packageName = packageName,
+      gameName = gameName,
+      sessions = allSessions.value,
+      networkTests = netTests,
+      crashReports = crashes,
+      stabilityWarnings = warnings,
+      telemetry = _telemetry.value,
+      isIndo = isIndo,
+    )
   }
 
   fun setCustomAccentArgb(argb: Long) {

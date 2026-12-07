@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Shield
@@ -96,6 +97,7 @@ fun SettingsScreen(
   onOpenStorageInspector: () -> Unit = {},
   onOpenMediaGallery: () -> Unit = {},
   onOpenSecurityPrivacy: () -> Unit = {},
+  onOpenProfileHub: () -> Unit = {},
   onBack: (() -> Unit)? = null,
 ) {
   if (onBack != null) {
@@ -320,6 +322,12 @@ fun SettingsScreen(
             color = drxColors.neonCyan,
           )
           Spacer(Modifier.height(4.dp))
+          SettingToggleRow(
+            label = strings.autoFpsBoosterTitle,
+            checked = prefs.autoFpsBoosterEnabled,
+            onCheckedChange = { viewModel.setAutoFpsBoosterEnabled(it) },
+            modifier = Modifier.testTag("settings_auto_fps_switch"),
+          )
           SettingToggleRow(
             label = if (isIndo) "Pulihkan Profil Saat Keluar Game" else "Auto-Restore Profile on Session Exit",
             checked = prefs.autoRestoreProfileOnExit,
@@ -727,10 +735,19 @@ fun SettingsScreen(
       }
     }
 
-    // 9. ABOUT
+    // 9. ABOUT & PROFILE
     item {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        DrxSectionHeader(title = if (isIndo) "9. Tentang Aplikasi" else "9. About")
+        DrxSectionHeader(title = if (isIndo) "9. Profil & Tentang Aplikasi" else "9. Profile & About")
+        DrxGroupedCard(cornerRadius = 20.dp) {
+          SettingsLinkRow(
+            icon = Icons.Default.Person,
+            title = strings.navProfile,
+            subtitle = "${strings.profileName(prefs.activeProfile)} • Boosts: ${prefs.totalBoostCount}",
+            accent = drxColors.electricBlue,
+            onClick = onOpenProfileHub,
+          )
+        }
         DrxGlassCard(
           accentColor = drxColors.electricBlue,
           cornerRadius = 20.dp,

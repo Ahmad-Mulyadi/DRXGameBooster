@@ -449,7 +449,7 @@ class DrxV140FeaturesTests {
     }
 
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("v1.40.5").assertIsDisplayed()
+    composeTestRule.onNodeWithText("v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
     composeTestRule.onNodeWithTag("about_lazy_column")
       .performScrollToNode(hasTestTag("about_supporter_card"))
     composeTestRule.onNodeWithText(SocialLinks.SUPPORTER_NAME).assertIsDisplayed()

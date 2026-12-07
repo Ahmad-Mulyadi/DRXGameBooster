@@ -2,8 +2,8 @@
   "stages": {
     "debug-apk": {
       "status": "PASSED",
-      "detail": "DRX-GAME-TURBO-PRO-DEBUG.apk verified (30065905 bytes, chmod 0644)",
-      "updatedAtUtc": "2026-12-04 00:34:10 UTC"
+      "detail": "DRX-GAME-TURBO-PRO-DEBUG.apk verified (34468617 bytes, chmod 0644)",
+      "updatedAtUtc": "2026-12-07 00:43:48 UTC"
     },
     "validate-apk": {
       "status": "PASSED",
@@ -36,5 +36,5 @@
       "updatedAtUtc": "2026-11-30 09:57:19 UTC"
     }
   },
-  "updatedAtUtc": "2026-12-04 01:27:02 UTC"
+  "updatedAtUtc": "2026-12-07 00:43:48 UTC"
 }

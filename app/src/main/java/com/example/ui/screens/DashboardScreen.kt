@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Description
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Stop
@@ -58,6 +61,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material3.Icon
@@ -167,6 +171,9 @@ fun DashboardScreen(
   val autoProfileBanner by viewModel.lastAutoAppliedProfileBanner.collectAsStateWithLifecycle()
   val remoteAnnouncements by viewModel.remoteAnnouncements.collectAsStateWithLifecycle()
   val gameHealthScore by viewModel.gameHealthScore.collectAsStateWithLifecycle()
+  val autoFpsState by viewModel.autoFpsBoostState.collectAsStateWithLifecycle()
+  val honestFps by viewModel.honestFpsSnapshot.collectAsStateWithLifecycle()
+  val smartAlerts by viewModel.smartAlerts.collectAsStateWithLifecycle()
   val unreadRemoteCount =
     remember(remoteAnnouncements) {
       remoteAnnouncements.count { it.enabled && !it.isRead && !it.isDismissed }
@@ -371,6 +378,59 @@ fun DashboardScreen(
       }
     }
 
+    // DRX Smart Alerts Strip (Real telemetry warnings & actionable shortcuts)
+    if (smartAlerts.isNotEmpty()) {
+      item {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          smartAlerts.take(2).forEach { alert ->
+            val alertColor =
+              when (alert.severity) {
+                "CRITICAL" -> drxColors.alertCrimson
+                "WARNING" -> drxColors.warningAmber
+                else -> drxColors.neonCyan
+              }
+            DrxGlassCard(
+              accentColor = alertColor,
+              highlighted = alert.severity != "INFO",
+              cornerRadius = 18.dp,
+              contentPadding = PaddingValues(12.dp),
+              onClick = { onNavigateTool(alert.actionRoute) },
+              modifier = Modifier.testTag("home_smart_alert_${alert.id}"),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(
+                  imageVector = if (alert.severity == "INFO") Icons.Default.AutoAwesome else Icons.Default.Warning,
+                  contentDescription = alert.title,
+                  tint = alertColor,
+                  modifier = Modifier.size(18.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = alert.title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = alert.message,
+                    style = DrxTypographyTokens.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                DrxStatusPill(text = alert.actionLabel, color = alertColor)
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Active Session Strip
     if (activeSession != null) {
       item {
@@ -416,6 +476,50 @@ fun DashboardScreen(
               onClick = { viewModel.stopAndSaveActiveSession() },
               modifier = Modifier.testTag("stop_session_button"),
             )
+          }
+        }
+      }
+    }
+
+    if (autoFpsState.isActive) {
+      item {
+        DrxGlassCard(
+          accentColor = drxColors.neonCyan,
+          highlighted = true,
+          cornerRadius = 22.dp,
+          onClick = { onNavigateTool(ToolRoutes.BOOSTER) },
+          modifier = Modifier.testTag("home_auto_fps_active_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DrxStatusPill(
+                  text = "${strings.autoFpsActiveLabel} • ${autoFpsState.effectiveTargetFps} FPS",
+                  color = drxColors.optimalGreen,
+                )
+                DrxStatusPill(text = strings.autoFpsAntiCheatBadge, color = drxColors.neonCyan)
+              }
+              Spacer(Modifier.height(6.dp))
+              Text(
+                text = autoFpsState.activeGameName.ifBlank { strings.autoFpsBoosterTitle },
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (autoFpsState.activeActions.isNotEmpty()) {
+                Text(
+                  text = autoFpsState.activeActions.first(),
+                  style = DrxTypographyTokens.caption,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
           }
         }
       }
@@ -654,6 +758,49 @@ fun DashboardScreen(
             )
 
             Spacer(Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              DrxStatusPill(
+                text = strings.gameSafetyGuardBadge,
+                color = drxColors.optimalGreen,
+                modifier = Modifier.testTag("home_safe_mode_badge"),
+              )
+              Text(
+                text =
+                  if (honestFps.isUiMeasurementActive) {
+                    "UI: ${honestFps.drxUiFps?.safeRoundToInt() ?: uiFpsInt} FPS • ${refreshHzInt}Hz • Game: ${honestFps.externalGameFpsText}"
+                  } else {
+                    "Display ${refreshHzInt}Hz • Game: ${honestFps.externalGameFpsText}"
+                  },
+                style = DrxTypographyTokens.caption,
+                color = drxColors.iceBlue,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp),
+              )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              DrxSecondaryButton(
+                label = strings.perfEngineTitle,
+                icon = Icons.Default.Bolt,
+                onClick = { onNavigateTool(ToolRoutes.PERFORMANCE_ENGINE) },
+                modifier = Modifier.weight(1f).testTag("home_open_perf_engine_btn"),
+              )
+              DrxSecondaryButton(
+                label = strings.themeStudioTitle,
+                icon = Icons.Default.Palette,
+                onClick = onOpenCustomization,
+                modifier = Modifier.weight(1f).testTag("home_open_theme_studio_btn"),
+              )
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
               text = strings.boostHonestSummary,
               style = MaterialTheme.typography.bodySmall,
@@ -1229,6 +1376,32 @@ fun DashboardScreen(
             active = unreadRemoteCount > 0,
             onClick = { onNavigateTool(MainRoutes.ANNOUNCEMENT_CENTER) },
             modifier = Modifier.weight(1f).testTag("home_quick_announcements_tile"),
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          QuickToolTile(
+            label = "FPS Engine",
+            icon = Icons.Default.Bolt,
+            active = prefs.fpsStabilityMode.id == "performance",
+            onClick = { onNavigateTool(ToolRoutes.PERFORMANCE_ENGINE) },
+            modifier = Modifier.weight(1f).testTag("home_quick_perf_engine_tile"),
+          )
+          QuickToolTile(
+            label = "Theme Studio",
+            icon = Icons.Default.Palette,
+            active = prefs.themePreset.isSketchOutline,
+            onClick = onOpenCustomization,
+            modifier = Modifier.weight(1f).testTag("home_quick_theme_studio_tile"),
+          )
+          QuickToolTile(
+            label = if (isIndo) "Safeguard" else "Safe Guard",
+            icon = Icons.Default.Shield,
+            active = true,
+            onClick = { onNavigateTool(ToolRoutes.PERFORMANCE_ENGINE) },
+            modifier = Modifier.weight(1f).testTag("home_quick_safe_guard_tile"),
           )
         }
       }

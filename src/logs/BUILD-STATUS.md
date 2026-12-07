@@ -1,14 +1,14 @@
-# DRX GAME TURBO PRO — BUILD & ARTIFACT STATUS (v1.40.5)
+# DRX GAME TURBO PRO — BUILD & ARTIFACT STATUS (v1.50.0)
 
 - **Application ID:** `com.derrex.gameturbo`
-- **Version:** `1.40.5` (`versionCode=12`)
-- **Last Updated:** `2026-12-04 01:27:02 UTC`
+- **Version:** `1.50.0` (`versionCode=14`)
+- **Last Updated:** `2026-12-07 00:43:48 UTC`
 
 ## 1. Independent Stage Results
 
 | Stage | Status | Updated (UTC) | Details |
 |---|---|---|---|
-| Debug APK (`assembleDebug`) | **PASSED** | `2026-12-04 00:34:10 UTC` | DRX-GAME-TURBO-PRO-DEBUG.apk verified (30065905 bytes, chmod 0644) |
+| Debug APK (`assembleDebug`) | **PASSED** | `2026-12-07 00:43:48 UTC` | DRX-GAME-TURBO-PRO-DEBUG.apk verified (34468617 bytes, chmod 0644) |
 | Validate APK (`aapt2` + `apksigner` + ZIP) | **PASSED** | `2026-12-04 01:27:02 UTC` | Debug APK valid (31319225 bytes, chmod 0644); WARNING: src/apk/DRX-GAME-TURBO-PRO.apk failed release signature/version validation |
 | Release APK (`assembleRelease`) | **FAILED** | `2026-11-29 09:09:38 UTC` | Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:assembleRelease failed cleanly without modifying Debug APK |
 | Release AAB (`bundleRelease`) | **FAILED** | `2026-11-29 09:10:10 UTC` | Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:bundleRelease failed cleanly without affecting APK artifacts |
@@ -20,12 +20,12 @@
 
 | Artifact | Path | Status | Size | SHA-256 |
 |---|---|---|---|---|
-| Debug APK | `src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk` | Present (`0o644`) | `31319225` bytes | `478bd0474b97a297...` |
-| Platform Debug Mirror | `.build-outputs/app-debug.apk` | Present (`0o644`) | `31319225` bytes | `478bd0474b97a297...` |
+| Debug APK | `src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk` | Present (`0o644`) | `34468617` bytes | `65ebff14011c11f3...` |
+| Platform Debug Mirror | `.build-outputs/app-debug.apk` | Present (`0o644`) | `34468617` bytes | `65ebff14011c11f3...` |
 | Release APK | `src/apk/DRX-GAME-TURBO-PRO.apk` | Present (`0o644`) | `25408820` bytes | `a4271c4d37db3872...` |
 | Release AAB | `src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab` | Missing | - | - |
-| Checksums | `src/logs/SHA256SUMS.txt` | Present (`0o644`) | `279` bytes | `c8485ebf3c022b9d...` |
-| Build Log | `src/logs/build-log.txt` | Present (`0o644`) | `223510` bytes | `355a7c17766a05bf...` |
+| Checksums | `src/logs/SHA256SUMS.txt` | Present (`0o644`) | `279` bytes | `6d2a9ffe649f8248...` |
+| Build Log | `src/logs/build-log.txt` | Present (`0o644`) | `230061` bytes | `9df09284d983a82d...` |
 
 ## 3. AI Studio Download & Export Notes
 

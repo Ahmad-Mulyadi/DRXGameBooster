@@ -93,7 +93,11 @@ fun ProfileHubScreen(
   onOpenSettings: () -> Unit,
   onOpenAbout: () -> Unit,
   onOpenCustomization: () -> Unit = {},
+  onBack: (() -> Unit)? = null,
 ) {
+  if (onBack != null) {
+    BackHandler(onBack = onBack)
+  }
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   val activity = LocalActivity.current
@@ -126,6 +130,7 @@ fun ProfileHubScreen(
       DrxScreenHeader(
         title = strings.navProfile,
         subtitle = "${strings.appName} • DerreX",
+        onBack = onBack,
       )
     }
 

@@ -58,8 +58,10 @@ fun DrxAetherBackground(
   content: @Composable () -> Unit,
 ) {
   val drxColors = LocalDrxColors.current
-  val baseColor = if (drxColors.isDark) GraphiteBg else LightCyberBg
-  val secondaryBg = if (drxColors.isDark) drxColors.secondaryBg else LightCyberCard
+  val spec = DrxThemeArtEngine.specFor(drxColors.themePreset)
+  val baseColor = androidx.compose.material3.MaterialTheme.colorScheme.background
+  val secondaryBg = drxColors.secondaryBg
+  val inkColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
 
   Box(modifier = modifier.fillMaxSize().background(baseColor)) {
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -70,12 +72,12 @@ fun DrxAetherBackground(
               if (drxColors.isDark) {
                 listOf(baseColor, secondaryBg, baseColor)
               } else {
-                listOf(baseColor, LightCyberSurface, secondaryBg.copy(alpha = 0.45f))
+                listOf(baseColor, drxColors.cardSurface, secondaryBg.copy(alpha = 0.45f))
               }
           )
       )
 
-      // Top-right soft Electric Blue ambient aura
+      // Top-right soft ambient aura
       drawCircle(
         brush =
           Brush.radialGradient(
@@ -91,13 +93,13 @@ fun DrxAetherBackground(
         center = Offset(size.width * 0.85f, size.height * 0.08f),
       )
 
-      // Mid-left soft Neon Cyan ambient glow
+      // Mid-left soft accent glow
       drawCircle(
         brush =
           Brush.radialGradient(
             colors =
               listOf(
-                drxColors.neonCyan.copy(alpha = if (drxColors.isDark) 0.08f else 0.05f),
+                drxColors.neonCyan.copy(alpha = if (drxColors.isDark) 0.08f else 0.06f),
                 Color.Transparent,
               ),
             center = Offset(size.width * 0.12f, size.height * 0.36f),
@@ -106,9 +108,21 @@ fun DrxAetherBackground(
         radius = size.maxDimension * 0.44f,
         center = Offset(size.width * 0.12f, size.height * 0.36f),
       )
+
+      with(DrxThemeArtEngine) {
+        drawThemeBackgroundPattern(
+          spec = spec,
+          inkColor = inkColor,
+          accentColor = drxColors.electricBlue,
+          isDark = drxColors.isDark,
+        )
+      }
     }
 
-    if (showParticles && drxColors.isDark) {
+    val enableNeonParticles =
+      !drxColors.themePreset.isLightPaperStyle &&
+        (!drxColors.themePreset.isSketchOutline || drxColors.themePreset == com.example.data.model.DrxThemePreset.ANIME_NEON)
+    if (showParticles && drxColors.isDark && enableNeonParticles) {
       DrxAetherParticleLayer(
         animationsEnabled = animationsEnabled,
         isHighLoad = isHighLoad,

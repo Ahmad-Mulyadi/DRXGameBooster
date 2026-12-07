@@ -326,6 +326,17 @@ fun ThermalGuardScreen(
             modifier = Modifier.padding(vertical = 3.dp),
           )
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+          text =
+            if (isIndo) {
+              "Catatan OS: Android tanpa root tidak mengizinkan aplikasi pihak ketiga mengatur kecepatan kipas atau menurunkan clock CPU/GPU secara langsung. DRX memberikan panduan pendinginan aman berbasis suhu baterai & status thermal resmi."
+            } else {
+              "OS Transparency: Non-root Android apps cannot directly control hardware fans or throttle CPU/GPU clocks. DRX provides safe cooling guidance from real battery temperature and OS thermal APIs."
+            },
+          style = DrxTypographyTokens.caption,
+          color = drxColors.iceBlue,
+        )
       }
     }
 

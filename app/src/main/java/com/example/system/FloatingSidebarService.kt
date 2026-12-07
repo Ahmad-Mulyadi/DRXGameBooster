@@ -466,6 +466,7 @@ class FloatingSidebarService : Service() {
     telemetryMonitor.startFpsMonitoring()
     serviceScope.launch {
       applyStoredPreferences()
+      syncAutoFpsBoosterForSession(session, isForegroundInGame = true)
       hudController.showOverlay("session_active:${session.gamePackage}", currentPrefs, ::buildEdgeHandleView)
       miniWindowManager.setAllWindowsVisible(true)
       scheduleAutoHide()
@@ -592,6 +593,7 @@ class FloatingSidebarService : Service() {
         if (!sessionBefore.hasLiveSession) {
           if (effectiveCategory == ForegroundCategory.GAME && !effectivePkg.isNullOrBlank() && screenOn) {
             val started = SmartFloatingSessionManager.startSession(effectivePkg, resolveGameDisplayName(effectivePkg), nowElapsed)
+            syncAutoFpsBoosterForSession(started, isForegroundInGame = true)
             hudController.showOverlay("auto_detected_game:$effectivePkg", currentPrefs, ::buildEdgeHandleView)
             miniWindowManager.setAllWindowsVisible(true)
             updateSessionNotification(started)
@@ -631,9 +633,47 @@ class FloatingSidebarService : Service() {
           return@launch
         }
 
+        if (updated.state == SmartFloatingSessionState.GAME_ACTIVE && screenOn) {
+          syncAutoFpsBoosterForSession(updated, isForegroundInGame = true)
+        } else if (updated.state == SmartFloatingSessionState.TEMPORARILY_BACKGROUND || !screenOn) {
+          if (AutoFpsBoosterCoordinator.state.value.isActive) {
+            AutoFpsBoosterCoordinator.deactivateAndRestore(
+              context = this@FloatingSidebarService,
+              systemTweaks = tweaksManager,
+              activity = null,
+              globalEnabled = currentPrefs.autoFpsBoosterEnabled,
+            )
+          }
+        }
+
         reconcileOverlayWithSessionState(updated)
         updateSessionNotification(updated)
       }
+  }
+
+  private fun syncAutoFpsBoosterForSession(
+    session: SmartFloatingSessionSnapshot,
+    isForegroundInGame: Boolean,
+  ) {
+    val pkg = session.gamePackage ?: return
+    if (!isForegroundInGame || !currentPrefs.autoFpsBoosterEnabled) return
+    val matchedGame = cachedGames.firstOrNull { it.packageName == pkg }
+    val snap = telemetryMonitor.readSnapshot()
+    AutoFpsBoosterCoordinator.activateForGame(
+      context = this,
+      game = matchedGame,
+      fallbackPackage = pkg,
+      fallbackName = session.gameName ?: resolveGameDisplayName(pkg),
+      activationSource = "FLOATING_SESSION",
+      systemTweaks = tweaksManager,
+      activity = null,
+      displayHz = snap.displayInfo.refreshRateHz,
+      uiFps = snap.uiFps,
+      thermalStatusCode = snap.thermalStatusCode,
+      batteryTempC = snap.batteryInfo.temperatureC.sanitizeFinite(30f),
+      globalEnabled = currentPrefs.autoFpsBoosterEnabled,
+      isIndonesian = currentPrefs.language.code == "id",
+    )
   }
 
   private fun triggerImmediateSessionReconcile(reason: String) {
@@ -697,6 +737,12 @@ class FloatingSidebarService : Service() {
 
     hudController.destroyOverlay(reason)
     miniWindowManager.dismissAll()
+    AutoFpsBoosterCoordinator.deactivateAndRestore(
+      context = this,
+      systemTweaks = tweaksManager,
+      activity = null,
+      globalEnabled = currentPrefs.autoFpsBoosterEnabled,
+    )
 
     val nm = getSystemService(NotificationManager::class.java)
     runCatching { nm?.cancel(NOTIF_ID) }
@@ -710,14 +756,17 @@ class FloatingSidebarService : Service() {
       overlayState = hudController.overlayState.name,
     )
 
-    serviceScope.launch {
-      withContext(NonCancellable + Dispatchers.IO) {
-        if (saveSessionRecord && !endingSnap.gamePackage.isNullOrBlank() && endingSnap.sessionStartWallMs > 0L) {
+    SmartFloatingSessionManager.resetToInactive()
+    ServiceCompat.stopForeground(this@FloatingSidebarService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+
+    if (saveSessionRecord && !endingSnap.gamePackage.isNullOrBlank() && endingSnap.sessionStartWallMs > 0L) {
+      serviceScope.launch {
+        withContext(NonCancellable + Dispatchers.IO) {
           persistEndedSessionRecord(endingSnap)
         }
+        stopSelf()
       }
-      SmartFloatingSessionManager.resetToInactive()
-      ServiceCompat.stopForeground(this@FloatingSidebarService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    } else {
       stopSelf()
     }
   }
@@ -935,12 +984,13 @@ class FloatingSidebarService : Service() {
   // Redesigned slim glowing Edge Handle with subtle DRX mark & reliable drag/expand separation
   private fun buildEdgeHandleView(params: WindowManager.LayoutParams): LinearLayout {
     val isRight = currentPrefs.floatingEdgeSide == 1
+    val palette = DrxControlIsland2Builder.resolveHudPalette(currentPrefs)
     val handleBg =
       GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf("#EB0A1426".toColorInt(), "#EB070C16".toColorInt()),
+        intArrayOf(palette.panelStartHex.toColorInt(), palette.panelEndHex.toColorInt()),
       ).apply {
-        setStroke(1, "#8822D3EE".toColorInt())
+        setStroke(palette.panelStrokeDp.coerceIn(1, 2), palette.borderHex.toColorInt())
         val r = dp(18).toFloat()
         cornerRadii =
           if (isRight) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
@@ -963,7 +1013,11 @@ class FloatingSidebarService : Service() {
         background =
           GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf("#E0F2FE".toColorInt(), "#22D3EE".toColorInt(), "#1677FF".toColorInt()),
+            intArrayOf(
+              palette.textPrimaryHex.toColorInt(),
+              palette.accentHex.toColorInt(),
+              palette.primaryHex.toColorInt(),
+            ),
           ).apply { cornerRadius = dp(4).toFloat() }
         layoutParams = LinearLayout.LayoutParams(dp(3), dp(34))
       }
@@ -1396,15 +1450,16 @@ class FloatingSidebarService : Service() {
 
   private fun styleProfileSelection(active: GamingProfile) {
     val b = hudController.panelBindings ?: return
+    val palette = b.palette
     val isSaver = active == GamingProfile.BATTERY_SAVER
     val isBal = active == GamingProfile.BALANCED || active == GamingProfile.CUSTOM
     val isPerf = active == GamingProfile.PERFORMANCE
     fun applyPillStyle(btn: android.widget.TextView, selected: Boolean) {
-      btn.setTextColor(if (selected) Color.WHITE else "#DCE4EF".toColorInt())
+      btn.setTextColor(if (selected) Color.WHITE else palette.textSilverHex.toColorInt())
       btn.background =
         GradientDrawable().apply {
-          setColor((if (selected) "#1677FF" else "#172232").toColorInt())
-          setStroke(1, (if (selected) "#22D3EE" else "#27364A").toColorInt())
+          setColor((if (selected) palette.primaryHex else palette.secondaryBgHex).toColorInt())
+          setStroke(1, (if (selected) palette.accentHex else palette.borderHex).toColorInt())
           cornerRadius = dp(12).toFloat()
         }
     }

@@ -18,6 +18,7 @@ interface AppStrings {
   val navActivity: String
   val navProfile: String
   val navVoice: String
+  val navVoiceStudio: String
   val navSettings: String
   // Intro & Boost Launch
   val introTagline: String
@@ -441,6 +442,45 @@ interface AppStrings {
   val gameNotesHint: String
   val buildLabel: String
   val landscapeCockpitBadge: String
+  // Auto FPS Booster & Custom Per-Game Profile
+  val autoFpsBoosterTitle: String
+  val autoFpsBoosterSubtitle: String
+  val autoFpsAntiCheatBadge: String
+  val autoFpsAntiCheatNote: String
+  val autoFpsActiveLabel: String
+  val autoFpsStandbyLabel: String
+  val autoFpsTargetLabel: String
+  val customGameProfileTitle: String
+  val customBoostTierLabel: String
+  val customBrightnessOverrideLabel: String
+  val customDndLabel: String
+  val customHighRefreshLabel: String
+  val saveGameProfileBtn: String
+  val filterLikelyGamesLabel: String
+  val filterAllAppsLabel: String
+  // v1.50.0 FPS Performance Engine, Game Mode, Safety Guard & Theme Studio
+  val perfEngineTitle: String
+  val perfEngineSub: String
+  val scanPerformanceBtn: String
+  val optimizeGamingBtn: String
+  val beforeAfterReportTitle: String
+  val honestFpsMonitorTitle: String
+  val drxUiFpsLabel: String
+  val displayRefreshHzLabel: String
+  val externalGameFpsLabel: String
+  val externalGameFpsUnavailableNote: String
+  val gameSafetyGuardTitle: String
+  val gameSafetyGuardBadge: String
+  val gameSafetyGuardBody: String
+  val gameModeCompatTitle: String
+  val themeStudioTitle: String
+  val themeStudioSub: String
+  val livePreviewLabel: String
+  val hudFollowAppThemeLabel: String
+  val hudFollowAppThemeDesc: String
+  val smartAlertsTitle: String
+  val gameHealthReportV2Title: String
+  val twoSessionCompareTitle: String
 
   fun profileName(profile: GamingProfile): String =
     when (profile) {
@@ -483,6 +523,7 @@ object IndonesianStrings : AppStrings {
   override val navActivity = "Aktivitas"
   override val navProfile = "Profile"
   override val navVoice = "Voice"
+  override val navVoiceStudio = "Voice Studio"
   override val navSettings = "Setelan"
   override val introTagline = "POWER YOUR GAME. OWN YOUR EXPERIENCE."
   override val boostStageEngine = "DRX PERFORMANCE ENGINE"
@@ -897,6 +938,46 @@ object IndonesianStrings : AppStrings {
   override val gameNotesHint = "Tambahkan catatan taktis atau sensitivitas untuk game ini..."
   override val buildLabel = "Build"
   override val landscapeCockpitBadge = "LANDSCAPE COCKPIT"
+  override val autoFpsBoosterTitle = "Auto FPS Booster"
+  override val autoFpsBoosterSubtitle = "Aktif otomatis saat game dibuka & mengembalikan setelan saat keluar"
+  override val autoFpsAntiCheatBadge = "ANTI-CHEAT SAFE"
+  override val autoFpsAntiCheatNote =
+    "100% Aman Anti-Cheat: Menggunakan API resmi Android (ADPF PerformanceHint, Display.Mode, Brightness, DND & cache internal DRX). Tidak pernah mengubah file game, OBB, atau memori proses."
+  override val autoFpsActiveLabel = "FPS BOOST AKTIF"
+  override val autoFpsStandbyLabel = "SIAGA OTOMATIS"
+  override val autoFpsTargetLabel = "Target FPS"
+  override val customGameProfileTitle = "Profil Performa Kustom Game"
+  override val customBoostTierLabel = "Tier Boost"
+  override val customBrightnessOverrideLabel = "Kecerahan Kustom Game"
+  override val customDndLabel = "DND Otomatis Saat Bermain"
+  override val customHighRefreshLabel = "Prioritaskan Refresh Rate Tinggi"
+  override val saveGameProfileBtn = "Simpan Profil Game"
+  override val filterLikelyGamesLabel = "Deteksi Game"
+  override val filterAllAppsLabel = "Semua Aplikasi"
+  override val perfEngineTitle = "DRX FPS Performance Engine"
+  override val perfEngineSub = "Pemindaian nyata, optimasi Before/After & kompatibilitas Game Mode"
+  override val scanPerformanceBtn = "Scan Performa"
+  override val optimizeGamingBtn = "OPTIMIZE GAMING"
+  override val beforeAfterReportTitle = "Laporan Optimasi Before vs After"
+  override val honestFpsMonitorTitle = "Monitor FPS Jujur & Transparan"
+  override val drxUiFpsLabel = "FPS UI / Overlay DRX"
+  override val displayRefreshHzLabel = "Refresh Rate Layar"
+  override val externalGameFpsLabel = "FPS Game Eksternal"
+  override val externalGameFpsUnavailableNote =
+    "Not Available — Android mengisolasi buffer frame game pihak ketiga demi keamanan OS. Refresh Rate layar bukanlah Game FPS."
+  override val gameSafetyGuardTitle = "DRX Game Safety Guard"
+  override val gameSafetyGuardBadge = "DRX SAFE MODE ACTIVE"
+  override val gameSafetyGuardBody =
+    "100% Aman Anti-Cheat: Tidak menyentuh APK/OBB/database game, tidak membaca token/login, tidak menyuntik memori atau memodifikasi paket jaringan."
+  override val gameModeCompatTitle = "Kompatibilitas Android Game Mode"
+  override val themeStudioTitle = "DRX Theme Studio"
+  override val themeStudioSub = "DRX Classic, Anime Sketch, Hand-Drawn Cartoon, Manga Dark & Preview"
+  override val livePreviewLabel = "Pratinjau Tema Langsung"
+  override val hudFollowAppThemeLabel = "Sinkronkan Tema ke Floating HUD"
+  override val hudFollowAppThemeDesc = "Otomatis menyesuaikan warna & gaya bingkai Floating HUD mengikuti tema aktif"
+  override val smartAlertsTitle = "Peringatan Cerdas DRX"
+  override val gameHealthReportV2Title = "Laporan Kesehatan Game"
+  override val twoSessionCompareTitle = "Perbandingan 2 Sesi Nyata"
 }
 
 object EnglishStrings : AppStrings {
@@ -910,6 +991,7 @@ object EnglishStrings : AppStrings {
   override val navActivity = "Activity"
   override val navProfile = "Profile"
   override val navVoice = "Voice"
+  override val navVoiceStudio = "Voice Studio"
   override val navSettings = "Settings"
   override val introTagline = "POWER YOUR GAME. OWN YOUR EXPERIENCE."
   override val boostStageEngine = "DRX PERFORMANCE ENGINE"
@@ -1324,6 +1406,46 @@ object EnglishStrings : AppStrings {
   override val gameNotesHint = "Add tactical notes or sensitivity setup for this game..."
   override val buildLabel = "Build"
   override val landscapeCockpitBadge = "LANDSCAPE COCKPIT"
+  override val autoFpsBoosterTitle = "Auto FPS Booster"
+  override val autoFpsBoosterSubtitle = "Automatically activates during games & restores settings on exit"
+  override val autoFpsAntiCheatBadge = "ANTI-CHEAT SAFE"
+  override val autoFpsAntiCheatNote =
+    "100% Anti-Cheat Safe: Uses official Android APIs only (ADPF PerformanceHint, Display.Mode, Brightness, DND & DRX cache trim). Never modifies game files, OBB, or external process memory."
+  override val autoFpsActiveLabel = "FPS BOOST ACTIVE"
+  override val autoFpsStandbyLabel = "AUTO STANDBY"
+  override val autoFpsTargetLabel = "Target FPS"
+  override val customGameProfileTitle = "Custom Game Performance Profile"
+  override val customBoostTierLabel = "Boost Tier"
+  override val customBrightnessOverrideLabel = "Per-Game Brightness"
+  override val customDndLabel = "Auto DND During Play"
+  override val customHighRefreshLabel = "Prefer High Refresh Rate"
+  override val saveGameProfileBtn = "Save Game Profile"
+  override val filterLikelyGamesLabel = "Likely Games"
+  override val filterAllAppsLabel = "All Apps"
+  override val perfEngineTitle = "DRX FPS Performance Engine"
+  override val perfEngineSub = "Real telemetry scan, Before/After optimization & Game Mode check"
+  override val scanPerformanceBtn = "Scan Performance"
+  override val optimizeGamingBtn = "OPTIMIZE GAMING"
+  override val beforeAfterReportTitle = "Before vs After Optimization Report"
+  override val honestFpsMonitorTitle = "Honest & Transparent FPS Monitor"
+  override val drxUiFpsLabel = "DRX UI / Overlay FPS"
+  override val displayRefreshHzLabel = "Display Refresh Rate"
+  override val externalGameFpsLabel = "External Game FPS"
+  override val externalGameFpsUnavailableNote =
+    "Not Available — Android isolates third-party game frame buffers by design. Display Refresh Rate (Hz) is never reported as Game FPS."
+  override val gameSafetyGuardTitle = "DRX Game Safety Guard"
+  override val gameSafetyGuardBadge = "DRX SAFE MODE ACTIVE"
+  override val gameSafetyGuardBody =
+    "100% Anti-Cheat Safe: Zero game APK/OBB/database edits, zero login/token access, zero memory injection, and zero network packet tampering."
+  override val gameModeCompatTitle = "Android Game Mode Compatibility"
+  override val themeStudioTitle = "DRX Theme Studio"
+  override val themeStudioSub = "DRX Classic, Anime Sketch, Hand-Drawn Cartoon, Manga Dark & Live Preview"
+  override val livePreviewLabel = "Live Theme Preview"
+  override val hudFollowAppThemeLabel = "Sync Floating HUD to App Theme"
+  override val hudFollowAppThemeDesc = "Automatically adapt Floating HUD colors and border style to match the active app theme"
+  override val smartAlertsTitle = "DRX Smart Alerts"
+  override val gameHealthReportV2Title = "Game Health Report"
+  override val twoSessionCompareTitle = "Actual 2-Session Comparison"
 }
 
 fun stringsFor(mode: LanguageMode): AppStrings =

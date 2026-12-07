@@ -144,6 +144,10 @@ fun DrxCinematicIntroOverlay(
     if (!motionActive) 1f
     else if (t > 0.84f) (1f - (t - 0.84f) / 0.16f).coerceIn(0f, 1f) else 1f
 
+  val drxColors = com.example.ui.theme.LocalDrxColors.current
+  val glowPrimary = drxColors.electricBlue
+  val glowSecondary = drxColors.neonCyan
+
   Box(
     modifier =
       Modifier
@@ -166,15 +170,15 @@ fun DrxCinematicIntroOverlay(
       val cx = size.width / 2f
       val cy = size.height / 2f - 36.dp.toPx()
 
-      // Scene 1: Distant focal ambient electric blue glow
+      // Scene 1: Distant focal ambient theme glow
       val glowRadius = 175.dp.toPx() * (0.75f + 0.25f * logoScale)
       drawCircle(
         brush =
           Brush.radialGradient(
             colors =
               listOf(
-                CinematicElectricBlue.copy(alpha = 0.22f * ambientGlow),
-                CinematicNeonCyan.copy(alpha = 0.08f * ambientGlow),
+                glowPrimary.copy(alpha = 0.24f * ambientGlow),
+                glowSecondary.copy(alpha = 0.09f * ambientGlow),
                 Color.Transparent,
               ),
             center = Offset(cx, cy),

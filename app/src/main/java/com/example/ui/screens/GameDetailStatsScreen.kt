@@ -79,6 +79,8 @@ import com.example.data.db.GameEntity
 import com.example.data.db.GameSessionEntity
 import com.example.data.model.CombinedGameStatistics
 import com.example.data.model.DayActivityBucket
+import com.example.data.model.GameHealthCategory
+import com.example.data.model.GameHealthReportV2
 import com.example.data.model.LanguageMode
 import com.example.data.model.MediaGalleryItem
 import com.example.data.model.MediaItemType
@@ -135,6 +137,7 @@ fun GameDetailStatsScreen(
   var showClearConfirm by remember { mutableStateOf(false) }
   var showUninstallConfirm by remember { mutableStateOf(false) }
   var pendingUninstallPkg by remember { mutableStateOf<String?>(null) }
+  var healthReportV2 by remember(packageName) { mutableStateOf<GameHealthReportV2?>(null) }
 
   val uninstallLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -166,6 +169,8 @@ fun GameDetailStatsScreen(
 
   LaunchedEffect(packageName, sessions.size) {
     viewModel.loadGameDetailStatistics(packageName)
+    val label = games.find { it.packageName == packageName }?.appName ?: packageName
+    healthReportV2 = viewModel.evaluateGameHealthV2For(packageName, label)
   }
 
   val gameSessions =
@@ -519,6 +524,81 @@ fun GameDetailStatsScreen(
         isIndo = isIndo,
         onSaveNotes = { updated -> viewModel.updateGameNotes(packageName, updated) },
       )
+    }
+
+    // 2C. GAME HEALTH REPORT V2 (Measured Evidence Only)
+    healthReportV2?.let { report ->
+      item {
+        val catColor =
+          when (report.category) {
+            GameHealthCategory.STABLE -> drxColors.optimalGreen
+            GameHealthCategory.NEEDS_ATTENTION -> drxColors.warningAmber
+            GameHealthCategory.HIGH_THERMAL_LOAD -> drxColors.alertCrimson
+            GameHealthCategory.NETWORK_ISSUE -> drxColors.warningAmber
+            GameHealthCategory.INSUFFICIENT_DATA -> drxColors.mutedText
+          }
+        DrxGlassCard(
+          accentColor = catColor,
+          highlighted = report.category != GameHealthCategory.INSUFFICIENT_DATA,
+          modifier = Modifier.testTag("game_health_report_v2_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            DrxSectionHeader(title = strings.gameHealthReportV2Title, modifier = Modifier.weight(1f))
+            DrxStatusPill(
+              text = if (isIndo) report.category.labelId else report.category.labelEn,
+              color = catColor,
+              modifier = Modifier.testTag("game_health_v2_category_pill"),
+            )
+          }
+          Spacer(Modifier.height(8.dp))
+          Text(
+            text = report.honestExplanation,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Spacer(Modifier.height(10.dp))
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatMiniTile(
+              label = if (isIndo) "Skor Kesehatan" else "Health Score",
+              value = report.healthScoreOrNull?.let { "$it/100" } ?: strings.notAvailableLabel,
+              modifier = Modifier.weight(1f),
+            )
+            StatMiniTile(
+              label = if (isIndo) "Puncak Suhu" else "Peak Temp",
+              value = if (report.peakTempC > 0f) String.format(Locale.US, "%.1f°C", report.peakTempC) else strings.notAvailableLabel,
+              modifier = Modifier.weight(1f),
+            )
+          }
+          if (report.evidenceItems.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            report.evidenceItems.forEach { ev ->
+              Text(
+                text = "• $ev",
+                style = DrxTypographyTokens.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 2.dp),
+              )
+            }
+          }
+          if (report.recommendations.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            DrxHairlineDivider()
+            Spacer(Modifier.height(6.dp))
+            report.recommendations.forEach { rec ->
+              Text(
+                text = "→ $rec",
+                style = MaterialTheme.typography.bodySmall,
+                color = drxColors.iceBlue,
+                modifier = Modifier.padding(vertical = 2.dp),
+              )
+            }
+          }
+        }
+      }
     }
 
     // 3. PLAYTIME STATISTICS

@@ -24,6 +24,62 @@ object DrxUpdateCatalog {
   val entries: List<AppUpdateEntry> =
     listOf(
       AppUpdateEntry(
+        versionNumber = "1.50.0",
+        releaseDate = "2026-12-06",
+        title = "DRX FPS Performance Engine, Honest Telemetry & Anime/Hand-Drawn Theme Studio",
+        badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.SECURITY),
+        newFeatures =
+          listOf(
+            "Meluncurkan DRX FPS Performance Engine: pemindaian performa nyata (RAM, Heap, Storage, Baterai, Thermal OS, Refresh Rate, Jaringan & Usage Advisory) serta optimasi 1-ketuk OPTIMIZE GAMING dengan laporan Before vs After nyata dan ADPF PerformanceHintManager.",
+            "Menghadirkan Monitor FPS Jujur & Transparan yang memisahkan DRX UI/Overlay FPS, Display Refresh Rate (Hz), dan Frame Stability, sekaligus menampilkan status External Game FPS sebagai Not Available dengan penjelasan batasan isolasi OS Android tanpa angka palsu.",
+            "Menghadirkan Pemeriksaan Kompatibilitas Android Game Mode (android.app.GameManager pada Android 12/13+), DRX Game Safety Guard (DRX SAFE MODE ACTIVE), Peningkatan Thermal Intelligence, Network Diagnostics nyata, Game Health Report v2, dan perbandingan 2 sesi nyata.",
+            "Meluncurkan DRX Theme Studio dengan tema baru Anime Sketch, Hand-Drawn Cartoon, Manga Dark, Anime Neon, Minimal Paper, serta DRX Classic (perubahan nama dari DRX Default) lengkap dengan ilustrasi orisinal DRX, animasi adaptif bertema, Live Preview Studio, dan sinkronisasi tampilan Floating HUD.",
+          ),
+        improvements =
+          listOf(
+            "Memperbarui Floating Control Center dengan palet dan gaya bingkai mengikuti tema aktif, serta mempertahankan Smart Floating Session lifecycle agar tidak hilang di game maupun tertinggal di luar game.",
+            "Menyempurnakan profil kustom per-game di Room Database v11 (gaya HUD, metrik terlihat, transparansi, intensitas monitoring, notifikasi & shortcut) dan pelestarian riwayat saat game dihapus.",
+          ),
+        bugFixes =
+          listOf(
+            "Menjamin akurasi pelaporan metrik tanpa pernah menampilkan Display Refresh Rate (Hz) atau angka acak sebagai Game FPS eksternal.",
+            "Menjaga migrasi Room v10 -> v11 (MIGRATION_10_11) berjalan aman tanpa kehilangan data profil dan riwayat lama.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Optimalisasi Canvas & efek tema ringan yang menghormati Reduce Motion serta Battery Saver mode.",
+          ),
+        additionalNotes =
+          "Versi v1.50.0 (versionCode 14) 100% aman dari anti-cheat, tanpa root, tanpa modifikasi file game, dan mengirim sinyal rilis resmi ke versi terdahulu melalui Update Center.",
+      ),
+      AppUpdateEntry(
+        versionNumber = "1.41.0",
+        releaseDate = "2026-12-05",
+        title = "Room v10 Game Profiles, Material 3 5-Tab Navigation & Anti-Cheat-Safe Auto FPS Booster",
+        badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.SECURITY),
+        newFeatures =
+          listOf(
+            "Menghadirkan Auto FPS Booster otomatis yang 100% aman dari anti-cheat menggunakan API resmi Android (ADPF PerformanceHintManager, refresh rate display mode, pembersihan cache aplikasi sendiri, dan Thermal Guard adaptif) tanpa menyentuh file, OBB, atau memori game lain.",
+            "Menambahkan profil performa kustom per-game di Room Database v10 (target FPS, Boost Tier, kecerahan layar, DND otomatis, mode imersif, serta preferensi high refresh rate) lengkap dengan pemindai PackageManager serta fitur tambah/hapus game manual.",
+            "Memperbarui navigasi utama dengan Material 3 NavigationBar 5 destinasi (Home, Games, Tools, Voice Studio, Settings) dan transisi tab halus yang selaras dengan NavigationRail.",
+          ),
+        improvements =
+          listOf(
+            "Menampilkan status Auto FPS Booster aktif secara real-time di Home Dashboard, Booster, Settings, serta Smart Floating Session.",
+            "Memastikan pemulihan otomatis pengaturan perangkat (kecerahan, DND, dan sesi ADPF) saat keluar dari game.",
+          ),
+        bugFixes =
+          listOf(
+            "Memastikan state sesi Floating HUD kembali ke INACTIVE secara sinkron ketika sesi diakhiri dari notifikasi.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Migrasi Room Database v10 (MIGRATION_9_10) untuk menyimpan profil performa kustom per-game tanpa kehilangan riwayat lama.",
+          ),
+        additionalNotes =
+          "Versi v1.41.0 (versionCode 13) dibangun 100% aman dari deteksi anti-cheat, tanpa root, dan tanpa modifikasi data game.",
+      ),
+      AppUpdateEntry(
         versionNumber = "1.40.5",
         releaseDate = "2026-12-03",
         title = "Info Live Hub, Game Archive Lifecycle, Animated Identity & Landscape Launch Cockpit",

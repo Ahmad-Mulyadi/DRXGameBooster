@@ -1,9 +1,17 @@
 package com.example.system
 
 import android.os.BatteryManager
+import com.example.data.db.CrashReportEntity
+import com.example.data.db.GameEntity
+import com.example.data.db.GameSessionEntity
+import com.example.data.db.NetworkTestEntity
+import com.example.data.db.StabilityWarningEntity
+import com.example.data.model.GameHealthCategory
+import com.example.data.model.GameHealthReportV2
 import com.example.data.model.GamingHealthReport
 import com.example.data.model.HealthCategoryScore
 import com.example.data.model.NetworkDiagnosticResult
+import com.example.data.model.SessionComparisonMetric
 import com.example.data.model.SystemTelemetry
 import java.util.Locale
 
@@ -195,6 +203,156 @@ class GamingHealthEngine {
     )
   }
 
+  fun evaluateGameHealthV2(
+    game: GameEntity?,
+    packageName: String,
+    gameName: String,
+    sessions: List<GameSessionEntity>,
+    networkTests: List<NetworkTestEntity>,
+    crashReports: List<CrashReportEntity>,
+    stabilityWarnings: List<StabilityWarningEntity>,
+    telemetry: SystemTelemetry,
+    isIndo: Boolean,
+  ): GameHealthReportV2 {
+    val gameSessions = sessions.filter { it.gamePackageName == packageName }
+    val totalPlayMs = gameSessions.sumOf { it.durationMs }.coerceAtLeast(game?.totalPlayTimeMs ?: 0L)
+    val peakTemp = gameSessions.maxOfOrNull { it.peakTempC } ?: telemetry.batteryInfo.temperatureC.sanitizeFinite(0f)
+    val avgTemp =
+      if (gameSessions.isNotEmpty()) gameSessions.map { it.peakTempC }.average().toFloat()
+      else telemetry.batteryInfo.temperatureC.sanitizeFinite(0f)
+
+    val drainPerHour: Float? =
+      gameSessions
+        .filter { it.durationMs >= 60_000L && it.batteryStartPercent >= it.batteryEndPercent }
+        .takeIf { it.isNotEmpty() }
+        ?.let { valid ->
+          val totalDrain = valid.sumOf { (it.batteryStartPercent - it.batteryEndPercent).coerceAtLeast(0) }.toFloat()
+          val totalHours = valid.sumOf { it.durationMs }.toFloat() / 3_600_000f
+          if (totalHours > 0.01f) totalDrain / totalHours else null
+        }
+
+    val latestNet = networkTests.maxByOrNull { it.timestamp }
+    val matchingCrashes = crashReports.filter { it.gamePackageName == packageName }
+    val matchingThermalWarnings =
+      stabilityWarnings.filter {
+        it.categoryId.contains("thermal", ignoreCase = true) ||
+          it.severity.equals("CRITICAL", ignoreCase = true)
+      }
+
+    val evidence = mutableListOf<String>()
+    val recs = mutableListOf<String>()
+
+    if (gameSessions.isNotEmpty()) {
+      evidence +=
+        if (isIndo) "${gameSessions.size} sesi tercatat • total ${TimeAndSizeFormatters.formatDurationCompact(totalPlayMs, isIndo)}"
+        else "${gameSessions.size} recorded sessions • total ${TimeAndSizeFormatters.formatDurationCompact(totalPlayMs, isIndo)}"
+      evidence +=
+        String.format(Locale.US, if (isIndo) "Suhu puncak sesi: %.1f°C (rata-rata %.1f°C)" else "Session peak temp: %.1f°C (avg %.1f°C)", peakTemp, avgTemp)
+      drainPerHour?.let { dph ->
+        evidence +=
+          String.format(Locale.US, if (isIndo) "Laju kuras baterai terukur: %.1f%%/jam" else "Measured battery drain: %.1f%%/hr", dph)
+      }
+    }
+    if (latestNet != null) {
+      evidence +=
+        String.format(
+          Locale.US,
+          if (isIndo) "Tes jaringan terakhir: ping %.0fms, loss %.1f%%, skor %d" else "Latest network test: %.0fms ping, %.1f%% loss, score %d",
+          latestNet.pingMs,
+          latestNet.packetLossPercent,
+          latestNet.stabilityScore,
+        )
+    }
+    if (matchingCrashes.isNotEmpty()) {
+      evidence +=
+        if (isIndo) "Tercatat ${matchingCrashes.size} laporan keluar abnormal di Crash Analyzer."
+        else "${matchingCrashes.size} abnormal exit report(s) logged in Crash Analyzer."
+    }
+
+    val hasThermalEvidence = peakTemp >= 42.0f || matchingThermalWarnings.isNotEmpty() || telemetry.thermalStatusCode >= 3
+    val hasNetworkEvidence =
+      !telemetry.networkSnapshot.isConnected ||
+        (latestNet != null && (latestNet.stabilityScore < 55 || latestNet.pingMs >= 160f || latestNet.packetLossPercent >= 5f))
+    val hasAttentionEvidence =
+      matchingCrashes.isNotEmpty() ||
+        telemetry.memoryInfo.usedPercent >= 85f ||
+        (drainPerHour != null && drainPerHour >= 30f) ||
+        peakTemp >= 39.5f
+
+    val category =
+      when {
+        gameSessions.isEmpty() && latestNet == null && matchingCrashes.isEmpty() -> GameHealthCategory.INSUFFICIENT_DATA
+        hasThermalEvidence -> GameHealthCategory.HIGH_THERMAL_LOAD
+        hasNetworkEvidence -> GameHealthCategory.NETWORK_ISSUE
+        hasAttentionEvidence -> GameHealthCategory.NEEDS_ATTENTION
+        else -> GameHealthCategory.STABLE
+      }
+
+    val scoreOrNull =
+      when (category) {
+        GameHealthCategory.INSUFFICIENT_DATA -> null
+        GameHealthCategory.HIGH_THERMAL_LOAD -> (68 - ((peakTemp - 41f).coerceAtLeast(0f) * 5f).safeRoundToInt()).coerceIn(25, 74)
+        GameHealthCategory.NETWORK_ISSUE -> (latestNet?.stabilityScore ?: 48).coerceIn(20, 72)
+        GameHealthCategory.NEEDS_ATTENTION -> (78 - matchingCrashes.size * 8).coerceIn(45, 79)
+        GameHealthCategory.STABLE -> (96 - ((peakTemp - 34f).coerceAtLeast(0f) * 2f).safeRoundToInt()).coerceIn(80, 99)
+      }
+
+    val explanation =
+      when (category) {
+        GameHealthCategory.INSUFFICIENT_DATA ->
+          if (isIndo) "Belum ada data sesi bermain untuk $gameName. Mainkan via DRX agar telemetri suhu, baterai & sesi tercatat."
+          else "No recorded play sessions yet for $gameName. Launch via DRX to build real thermal, battery & session evidence."
+        GameHealthCategory.HIGH_THERMAL_LOAD ->
+          if (isIndo) "Terdeteksi suhu puncak ${String.format(Locale.US, "%.1f°C", peakTemp)}. Beban termal tinggi berisiko memicu OS throttling."
+          else "Observed peak temp of ${String.format(Locale.US, "%.1f°C", peakTemp)}. High thermal load can trigger OS frequency throttling."
+        GameHealthCategory.NETWORK_ISSUE ->
+          if (isIndo) "Kualitas jaringan atau tes ping terakhir menunjukkan latensi/paket hilang yang tinggi."
+          else "Current link or latest diagnostic test indicates elevated latency or packet loss."
+        GameHealthCategory.NEEDS_ATTENTION ->
+          if (isIndo) "Ada indikator yang perlu diperhatikan (tekanan RAM, kuras baterai tinggi, atau riwayat crash terlog)."
+          else "Some telemetry indicators need attention (memory pressure, high battery drain, or logged exit reports)."
+        GameHealthCategory.STABLE ->
+          if (isIndo) "Riwayat sesi $gameName stabil dengan suhu & daya terkendali berdasarkan data terukur."
+          else "Recorded sessions for $gameName show stable thermal and power behavior based on measured telemetry."
+      }
+
+    if (category == GameHealthCategory.HIGH_THERMAL_LOAD) {
+      recs += if (isIndo) "Turunkan grafis/target frame in-game & hindari mengisi daya saat bermain." else "Lower in-game render load or avoid charging while playing."
+    }
+    if (category == GameHealthCategory.NETWORK_ISSUE) {
+      recs += if (isIndo) "Uji ulang koneksi di Network Monitor & gunakan Wi-Fi 5GHz stabil." else "Re-test connectivity in Network Monitor and prefer stable 5GHz Wi-Fi."
+    }
+    if (category == GameHealthCategory.INSUFFICIENT_DATA) {
+      recs += if (isIndo) "Mainkan minimal 1 sesi via DRX Play untuk melihat skor kesehatan nyata." else "Play at least 1 session via DRX to unlock evidence-based health scoring."
+    }
+    if (recs.isEmpty()) {
+      recs += if (isIndo) "Pertahankan profil saat ini dan pantau suhu lewat Floating HUD." else "Keep your current profile and continue monitoring via Floating HUD."
+    }
+
+    return GameHealthReportV2(
+      packageName = packageName,
+      gameName = gameName,
+      category = category,
+      healthScoreOrNull = scoreOrNull,
+      sessionCount = gameSessions.size,
+      totalPlaytimeMs = totalPlayMs,
+      peakTempC = peakTemp,
+      avgTempC = avgTemp,
+      batteryDrainPerHourPct = drainPerHour,
+      lastNetworkScore = latestNet?.stabilityScore,
+      evidenceItems = evidence,
+      honestExplanation = explanation,
+      recommendations = recs,
+    )
+  }
+
+  fun compareTwoSessions(
+    left: GameSessionEntity,
+    right: GameSessionEntity,
+    isIndo: Boolean,
+  ): List<SessionComparisonMetric> =
+    SessionIntelligenceEngine.compareSessions(left = left, right = right, isIndo = isIndo)
+
   private fun scoreStatusLabel(score: Int?, isIndo: Boolean): String =
     when {
       score == null -> "Not Available"
@@ -203,3 +361,4 @@ class GamingHealthEngine {
       else -> if (isIndo) "Perlu Perhatian" else "Attention"
     }
 }
+

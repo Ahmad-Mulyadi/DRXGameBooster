@@ -1,5 +1,29 @@
 package com.example.data.model
 
+import androidx.annotation.DrawableRes
+import com.example.R
+
+object DrxUpdateHeroRegistry {
+
+  @DrawableRes
+  fun drawableForVersion(versionNumber: String): Int {
+    val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
+    return when {
+      clean.startsWith("1.51.3") -> R.drawable.img_update_hero_v151_3
+      clean.startsWith("1.50.0") -> R.drawable.img_drx_v150_update_hero
+      else -> R.drawable.img_drx_update_hero
+    }
+  }
+
+  fun assetPathForVersion(versionNumber: String): String {
+    val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
+    return when {
+      clean.startsWith("1.51.3") -> "update/v1.51.3-update-hero.webp"
+      else -> ""
+    }
+  }
+}
+
 enum class UpdateBadgeType(val label: String) {
   NEW_FEATURE("NEW FEATURE"),
   IMPROVEMENT("IMPROVEMENT"),
@@ -23,6 +47,33 @@ object DrxUpdateCatalog {
 
   val entries: List<AppUpdateEntry> =
     listOf(
+      AppUpdateEntry(
+        versionNumber = "1.51.3",
+        releaseDate = "2026-12-07",
+        title = "Critical Update System Fix, Release Experience & Functional Loader",
+        badges = listOf(UpdateBadgeType.FIXED, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.SECURITY),
+        newFeatures =
+          listOf(
+            "Menghadirkan ilustrasi hero khusus DRX v1.51.3 bergaya dark sci-fi pada Update News, Update Center, dan Update Log serta loader startup fungsional tanpa tombol Skip dengan progres tahap inisialisasi nyata.",
+            "Memisahkan prioritas Release APK resmi dari Debug APK testing di Update Center lengkap dengan label jelas serta penyembunyian tombol unduh otomatis saat aset APK belum dipublikasikan.",
+          ),
+        improvements =
+          listOf(
+            "Menambahkan partikel latar mikro yang halus dan mengikuti tema aktif (Anime Sketch, Cartoon, Manga Dark, Anime Neon, Classic, Minimal) tanpa mengubah tata letak layar maupun mengganggu performa.",
+            "Meningkatkan perbandingan versi OTA menggunakan versionCode langsung dari PackageManager dan sinkronisasi otomatis manifest serta file cache setelah update terpasang.",
+          ),
+        bugFixes =
+          listOf(
+            "Memperbaiki bug update wajib yang terus muncul atau memblokir aplikasi saat versi sudah terbaru maupun saat server mengembalikan HTTP 404, offline, atau aset APK belum tersedia.",
+            "Memperbaiki tampilan What's New yang sebelumnya memotong teks turun satu huruf per baris menjadi daftar poin yang rapi dan terbaca penuh.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Pembersihan otomatis file APK staged kedaluwarsa dan reset hitung skip usang segera setelah aplikasi diperbarui.",
+          ),
+        additionalNotes =
+          "Versi v1.51.3 (versionCode 15) mempertahankan seluruh data pengguna Room & DataStore serta kompatibilitas penuh anti-cheat tanpa root.",
+      ),
       AppUpdateEntry(
         versionNumber = "1.50.0",
         releaseDate = "2026-12-06",

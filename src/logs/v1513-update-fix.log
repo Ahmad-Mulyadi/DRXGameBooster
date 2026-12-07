@@ -1,0 +1,44 @@
+# DRX GAME TURBO PRO v1.51.3 — CRITICAL UPDATE SYSTEM FIX & RELEASE EXPERIENCE LOG
+
+Date: 2026-12-07 UTC
+Version: v1.51.3 (versionCode = 15)
+Application ID: com.derrex.gameturbo
+Namespace: com.example
+
+## 1. Root Causes Diagnosed
+1. **False Mandatory Update / Version Comparison Drift**:
+   - OTA checks compared manifest `versionCode` against static constants and did not reconcile stale DataStore skip counts (`updateSkipCount`, `lastOfferedUpdateVersionCode`, `remoteMinimumSupportedVersion`), cached manifests, or previously staged APKs on upgrade.
+   - HTTP 404, server errors, offline state, or missing APK assets left `selectedManifest` / `MANDATORY_REQUIRED` active in some modal/banner flows, trapping users on a blocking prompt.
+2. **Broken "What's New" Character-by-Character Rendering**:
+   - Iterating directly over `String` (`target.releaseNotes.forEach { note -> ... }`) iterated over individual `Char` elements, rendering one character per line.
+3. **Debug vs Release APK Asset Distinction**:
+   - Debug APKs could fall back silently or mix into local staged resolution without clear testing labels, and download buttons needed strict hiding when `downloadUrl` and staged APK payloads were absent.
+
+## 2. Implemented Fixes
+- **PackageManager-Backed Version Reconciliation & Upgrade Cleanup**:
+  - `DrxUpdateManager`: Added `getInstalledVersionCode()`, `getInstalledVersionName()`, and `cleanupObsoleteLocalUpdates(currentVersionCode)` using Android `PackageManager`.
+  - `DrxPreferences`: Guarded `recordUpdateSkip(targetVersionCode)` against non-positive version codes and added `clearStaleUpdateStateIfMatched(currentVersionCode, clearCachedManifest)`.
+  - `DrxUpdateViewModel` & `UpdateCheckWorker`: Added startup reconciliation (`reconcileInstalledVersionState()`), tracked startup OTA checks cleanly inside `activeCheckJob`, prevented stale cache saves on non-newer releases, and forced `UpdateOfferPolicyState.NONE` whenever `errorKind != NONE`, offline, non-installable, or missing APK payload.
+  - `DrxControlRemoteRepository`: Guarded `latestUpdate` manifest caching so remote sync never caches equal or lower `versionCode` manifests.
+- **Release vs Debug Priority & Safe UI Affordances**:
+  - `UpdatePolicyEngine`: Prioritized `release` / `major` > `stable` > `debug` via `apkTypePriority`.
+  - `UpdateCenterScreen`, `UpdateNewsScreen`, `DashboardScreen`, and `SmartUpdateOfferModal`: Added clear `"DEBUG BUILD • TESTING ONLY"` vs `"OFFICIAL RELEASE • ..."` status pills, hid download actions with explanatory status text when APK URL is blank, and ensured HTTP 404 / offline / failed states always allow closing (`"Tutup Sementara"` / `"Close"`).
+- **"What's New" Bullet Formatting & v1.51.3 Visual Polish**:
+  - Added `UpdatePolicyEngine.parseReleaseNotesLines(raw)` and full-width wrapped bullet `Text` rows (`softWrap = true`, `Modifier.fillMaxWidth()`) across `UpdateNewsScreen`, `UpdateCenterScreen`, `SmartUpdateOfferModal`, and `DashboardScreen`.
+  - Generated 16:9 dark sci-fi hero artwork at `app/src/main/res/drawable/img_update_hero_v151_3.jpg` and bundled compressed WebP copy `app/src/main/assets/update/v1.51.3-update-hero.webp`, mapped via `DrxUpdateHeroRegistry` and prepended to `DrxUpdateCatalog`.
+  - Preserved functional startup loader (`DrxCinematicIntroOverlay`, zero Skip button) and theme-aware micro-particles (`DrxAetherEffects.kt`) without altering existing screen layouts.
+
+## 3. Verification Results
+- **Unit & Robolectric Test Suite (`gradle :app:testDebugUnitTest --console=plain`)**:
+  - **197 tests run, 197 passed, 0 failed** (including `DrxV1513UpdateFixTests`, `DrxNotificationAndUpdateTests`, `DrxRebuildIntegrationTests`, `DrxOtaUpdaterTests`, and all existing suites).
+- **Applet Compilation (`compile_applet`)**:
+  - **PASSED** (`Build succeeded - the applet is compiled`).
+- **APK Build & Verification (`bash scripts/drx_auto_build.sh debug-apk`)**:
+  - **Artifact**: `src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk` & `.build-outputs/app-debug.apk`
+  - **Manifest**: `package: name='com.derrex.gameturbo' versionCode='15' versionName='1.51.3'`
+  - **Size**: `35,393,274` bytes (`-rw-r--r--` / `0644`)
+  - **APK SHA-256**: `9677ba4430f4262d57cf5e3ce2ba5e058bf2c1715b99d0bca6c87c7fbb9c038c`
+  - **Signer**: `CN=Android Debug, O=Android, C=US` (`37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c`)
+
+## 4. Release Signing Prerequisite
+- Release APK (`src/apk/DRX-GAME-TURBO-PRO.apk`) and Release AAB (`src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab`) require provisioning the upload keystore and credentials (`my-upload-key.jks` / `KEYSTORE_PATH`, `STORE_PASSWORD`, and `KEY_PASSWORD`) in the build environment before running `bash scripts/drx_auto_build.sh release-apk` or `all`.

@@ -95,10 +95,26 @@ object UpdatePolicyEngine {
 
   private fun apkTypePriority(apkType: String): Int =
     when {
-      apkType.equals("stable", ignoreCase = true) || apkType.equals("release", ignoreCase = true) -> 2
+      apkType.equals("release", ignoreCase = true) || apkType.equals("major", ignoreCase = true) -> 3
+      apkType.equals("stable", ignoreCase = true) -> 2
       apkType.equals("debug", ignoreCase = true) -> 1
       else -> 0
     }
+
+  fun parseReleaseNotesLines(raw: String): List<String> {
+    if (raw.isBlank()) return emptyList()
+    return raw
+      .split('\n', '\r', ';', '•')
+      .map { segment ->
+        segment
+          .trim()
+          .removePrefix("•")
+          .removePrefix("-")
+          .removePrefix("*")
+          .trim()
+      }
+      .filter { it.isNotBlank() }
+  }
 
   fun compareSemVer(a: String, b: String): Int {
     val partsA = a.removePrefix("v").removePrefix("V").split('.', '-', '_').mapNotNull { it.toIntOrNull() }
@@ -675,6 +691,81 @@ class DrxUpdateManager(private val context: Context) {
     return dir
   }
 
+  fun getInstalledVersionCode(): Int {
+    val pkgVc =
+      runCatching {
+        val pm = context.packageManager
+        val info =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
+          } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(context.packageName, 0)
+          }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt()
+        else {
+          @Suppress("DEPRECATION")
+          info.versionCode
+        }
+      }.getOrDefault(0)
+    return if (pkgVc > 0) pkgVc else BuildConfig.VERSION_CODE
+  }
+
+  fun getInstalledVersionName(): String {
+    val pkgVn =
+      runCatching {
+        val pm = context.packageManager
+        val info =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
+          } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(context.packageName, 0)
+          }
+        info.versionName.orEmpty().trim()
+      }.getOrDefault("")
+    return pkgVn.ifBlank { BuildConfig.VERSION_NAME }
+  }
+
+  suspend fun cleanupObsoleteLocalUpdates(currentVersionCode: Int = getInstalledVersionCode()) =
+    withContext(Dispatchers.IO) {
+      val dirs = listOf(updatesDir(), File(context.cacheDir, "exports"))
+      val pm = context.packageManager
+      dirs.filter { it.exists() && it.isDirectory }.forEach { dir ->
+        dir.listFiles()?.forEach { file ->
+          if (!file.isFile) return@forEach
+          val nameLower = file.name.lowercase(Locale.US)
+          if (nameLower.endsWith(".download")) {
+            runCatching { file.delete() }
+            return@forEach
+          }
+          if (!nameLower.endsWith(".apk")) return@forEach
+          val archiveInfo =
+            runCatching {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(file.absolutePath, PackageManager.PackageInfoFlags.of(0L))
+              } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(file.absolutePath, 0)
+              }
+            }.getOrNull()
+          if (archiveInfo == null) {
+            runCatching { file.delete() }
+            return@forEach
+          }
+          val apkVc =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archiveInfo.longVersionCode
+            else {
+              @Suppress("DEPRECATION")
+              archiveInfo.versionCode.toLong()
+            }
+          if (apkVc <= currentVersionCode.toLong()) {
+            runCatching { file.delete() }
+          }
+        }
+      }
+    }
+
   fun isNetworkAvailable(): Boolean {
     return runCatching {
       val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -943,7 +1034,7 @@ class DrxUpdateManager(private val context: Context) {
           val anyDownloadableOrEqual =
             resolved.any {
               val hasValidUrl = it.downloadUrl.isNotBlank() && DrxOtaConfig.isTrustedOtaUrl(it.downloadUrl, extraHosts)
-              if (isRawRepoSrcManifest) hasValidUrl else (hasValidUrl || it.versionCode <= BuildConfig.VERSION_CODE)
+              if (isRawRepoSrcManifest) hasValidUrl else (hasValidUrl || it.versionCode <= getInstalledVersionCode())
             }
           if (!anyDownloadableOrEqual) {
             updateLastError(
@@ -1271,6 +1362,7 @@ class DrxUpdateManager(private val context: Context) {
 
   suspend fun findExistingLocalUpdateApk(manifest: UpdateManifest): File? =
     withContext(Dispatchers.IO) {
+      val wantsDebug = manifest.apkType.equals("debug", ignoreCase = true)
       val candidates = buildList {
         if (manifest.localFileName.isNotBlank()) {
           add(File(updatesDir(), manifest.localFileName))
@@ -1278,8 +1370,10 @@ class DrxUpdateManager(private val context: Context) {
         }
         add(File(updatesDir(), "DRXGameTurbo-v${manifest.versionName}.apk"))
         add(File(updatesDir(), "DRX-GAME-TURBO-PRO-v${manifest.versionName}.apk"))
-        add(File(updatesDir(), BuildDownloadManager.APK_FILE_NAME))
-        add(File(File(context.cacheDir, "exports"), BuildDownloadManager.APK_FILE_NAME))
+        if (wantsDebug) {
+          add(File(updatesDir(), BuildDownloadManager.APK_FILE_NAME))
+          add(File(File(context.cacheDir, "exports"), BuildDownloadManager.APK_FILE_NAME))
+        }
       }
       candidates.firstOrNull { it.exists() && it.length() > 1024L && validateZipArchive(it) }
     }

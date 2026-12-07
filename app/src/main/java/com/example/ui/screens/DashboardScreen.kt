@@ -113,7 +113,9 @@ import com.example.i18n.LocalStrings
 import com.example.system.ScreenRecordConsentActivity
 import com.example.system.ScreenRecorderService
 import com.example.system.ScreenRecorderStateHolder
+import com.example.system.OtaFetchErrorKind
 import com.example.system.TimeAndSizeFormatters
+import com.example.system.UpdatePolicyEngine
 import com.example.system.safeRoundToInt
 import com.example.system.sanitizeFinite
 import com.example.ui.theme.DrxAetherPerformanceRing
@@ -845,7 +847,15 @@ fun DashboardScreen(
 
     // Automatic App Update Available Banner
     val availableTarget = updateUiState?.selectedManifest
+    val hasUpdateFetchError =
+      updateUiState?.errorKind != null && updateUiState.errorKind != OtaFetchErrorKind.NONE
+    val hasValidUpdatePayload =
+      (availableTarget?.downloadUrl?.isNotBlank() == true) ||
+        (updateUiState?.stagedApkFile?.exists() == true)
     if (updateUiState?.isUpdateAvailable == true &&
+      !hasUpdateFetchError &&
+      !updateUiState.isOffline &&
+      hasValidUpdatePayload &&
       availableTarget != null &&
       availableTarget.versionCode > BuildConfig.VERSION_CODE
     ) {
@@ -905,14 +915,20 @@ fun DashboardScreen(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          if (availableTarget.releaseNotes.isNotBlank()) {
+          val summaryBullet =
+            remember(availableTarget.releaseNotes) {
+              UpdatePolicyEngine.parseReleaseNotesLines(availableTarget.releaseNotes).firstOrNull().orEmpty()
+            }
+          if (summaryBullet.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
-              text = "What's New: ${availableTarget.releaseNotes}",
+              text = "What's New: $summaryBullet",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 2,
               overflow = TextOverflow.Ellipsis,
+              softWrap = true,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           Spacer(Modifier.height(12.dp))

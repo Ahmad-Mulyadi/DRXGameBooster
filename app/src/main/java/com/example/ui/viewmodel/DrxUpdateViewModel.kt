@@ -90,10 +90,41 @@ class DrxUpdateViewModel @JvmOverloads constructor(
 
   private var activeCheckJob: Job? = null
   private var activeDownloadJob: Job? = null
+  @Volatile private var lastTestManifestAtMs: Long = 0L
 
   init {
     observeInstallEvents()
-    checkForUpdatesAuto(forceRefresh = true)
+    reconcileAndCheckUpdates()
+  }
+
+  private suspend fun reconcileInstalledVersionState(): Int {
+    val currentVc = updateManager.getInstalledVersionCode()
+    val currentPrefs = prefs.prefsFlow.first()
+    val cachedList =
+      if (currentPrefs.cachedUpdateManifestJson.isNotBlank()) {
+        runCatching { UpdatePolicyEngine.parseManifestJson(currentPrefs.cachedUpdateManifestJson) }.getOrNull().orEmpty()
+      } else {
+        emptyList()
+      }
+    val hasObsoleteCache =
+      cachedList.isNotEmpty() && cachedList.none { it.versionCode > currentVc && it.downloadUrl.isNotBlank() }
+    prefs.clearStaleUpdateStateIfMatched(
+      currentVersionCode = currentVc,
+      clearCachedManifest = hasObsoleteCache,
+    )
+    runCatching { updateManager.cleanupObsoleteLocalUpdates(currentVc) }
+    return currentVc
+  }
+
+  private fun reconcileAndCheckUpdates() {
+    activeCheckJob?.cancel()
+    activeCheckJob = viewModelScope.launch(Dispatchers.IO) {
+      reconcileInstalledVersionState()
+      refreshInstallPermissionState()
+      val currentPrefs = prefs.prefsFlow.first()
+      val endpoints = officialEndpointsOverride ?: DrxOtaConfig.manifestEndpointCandidates()
+      checkOfficialServerInternal(endpoints = endpoints, currentPrefs = currentPrefs)
+    }
   }
 
   private fun observeInstallEvents() {
@@ -155,6 +186,10 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       val nowSync = System.currentTimeMillis()
       val stateNow = _uiState.value
       val stateLastChecked = stateNow.lastCheckedAtMs
+      if (lastTestManifestAtMs > 0L && (nowSync - lastTestManifestAtMs) in 0 until AUTO_CHECK_CACHE_TTL_MS) {
+        refreshInstallPermissionState()
+        return
+      }
       val isHealthyNonErrorState =
         stateNow.pipelineState != DrxUpdatePipelineState.IDLE &&
           stateNow.pipelineState != DrxUpdatePipelineState.FAILED &&
@@ -172,6 +207,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
     }
     activeCheckJob?.cancel()
     activeCheckJob = viewModelScope.launch(Dispatchers.IO) {
+      reconcileInstalledVersionState()
       refreshInstallPermissionState()
       val currentPrefs = prefs.prefsFlow.first()
       val now = System.currentTimeMillis()
@@ -248,6 +284,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         statusMessage = "Memeriksa pembaruan...",
       )
 
+    val currentVc = updateManager.getInstalledVersionCode()
     val online = updateManager.isNetworkAvailable()
     if (!online) {
       val cachedRaw = currentPrefs.cachedUpdateManifestJson
@@ -255,7 +292,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         if (cachedRaw.isNotBlank()) {
           runCatching {
             UpdatePolicyEngine.parseManifestJson(cachedRaw)
-          }.getOrNull().orEmpty()
+          }.getOrNull().orEmpty().filter { it.versionCode > currentVc && it.downloadUrl.isNotBlank() }
         } else emptyList()
 
       if (cachedList.isNotEmpty()) {
@@ -277,6 +314,11 @@ class DrxUpdateViewModel @JvmOverloads constructor(
             pipelineState = DrxUpdatePipelineState.OFFLINE,
             serverStatus = OtaServerConnectionStatus.OFFLINE,
             errorKind = OtaFetchErrorKind.OFFLINE,
+            selectedManifest = null,
+            availableManifests = emptyList(),
+            policyState = UpdateOfferPolicyState.NONE,
+            stagedApkFile = null,
+            verificationResult = null,
             isUpdateAvailable = false,
             isSourceConfigured = true,
             isOffline = true,
@@ -292,7 +334,12 @@ class DrxUpdateViewModel @JvmOverloads constructor(
     val res = updateManager.fetchOfficialManifest(endpoints)
     res.fold(
       onSuccess = { fetched ->
-        prefs.saveCachedUpdateManifest(fetched.rawJson, now)
+        val bestFetched = UpdatePolicyEngine.selectBestManifest(fetched.manifests)
+        if (bestFetched != null && bestFetched.versionCode > currentVc && bestFetched.downloadUrl.isNotBlank()) {
+          prefs.saveCachedUpdateManifest(fetched.rawJson, now)
+        } else {
+          prefs.clearStaleUpdateStateIfMatched(currentVersionCode = currentVc, clearCachedManifest = true)
+        }
         applyManifestList(
           manifests = fetched.manifests,
           sourceLabel = primaryDisplay,
@@ -326,6 +373,10 @@ class DrxUpdateViewModel @JvmOverloads constructor(
               serverStatus = OtaServerConnectionStatus.NO_RELEASE_YET,
               errorKind = kind,
               selectedManifest = null,
+              availableManifests = emptyList(),
+              policyState = UpdateOfferPolicyState.NONE,
+              stagedApkFile = null,
+              verificationResult = null,
               isUpdateAvailable = false,
               isSourceConfigured = true,
               isOffline = false,
@@ -345,6 +396,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         val cachedList =
           if (allowTransientCacheFallback && cachedRaw.isNotBlank()) {
             runCatching { UpdatePolicyEngine.parseManifestJson(cachedRaw) }.getOrNull().orEmpty()
+              .filter { it.versionCode > currentVc && it.downloadUrl.isNotBlank() }
           } else emptyList()
 
         if (cachedList.isNotEmpty()) {
@@ -369,6 +421,11 @@ class DrxUpdateViewModel @JvmOverloads constructor(
                 else DrxUpdatePipelineState.FAILED,
               serverStatus = mappedStatus,
               errorKind = kind,
+              selectedManifest = null,
+              availableManifests = emptyList(),
+              policyState = UpdateOfferPolicyState.NONE,
+              stagedApkFile = null,
+              verificationResult = null,
               isUpdateAvailable = false,
               isSourceConfigured = true,
               isOffline = kind == OtaFetchErrorKind.OFFLINE || !updateManager.isNetworkAvailable(),
@@ -385,6 +442,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
   }
 
   fun testManifestJson(rawJson: String, sourceLabel: String = DrxOtaConfig.REPOSITORY_DISPLAY) {
+    lastTestManifestAtMs = System.currentTimeMillis()
     activeCheckJob?.cancel()
     activeCheckJob = viewModelScope.launch(Dispatchers.IO) {
       val now = System.currentTimeMillis()
@@ -438,7 +496,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
     overrideTechnicalDetail: String? = null,
   ) {
     val best = UpdatePolicyEngine.selectBestManifest(manifests)
-    val currentVc = BuildConfig.VERSION_CODE
+    val currentVc = updateManager.getInstalledVersionCode()
     val existingFile = best?.let { updateManager.findExistingLocalUpdateApk(it) }
     val existingVerif =
       if (best != null && existingFile != null) {
@@ -551,8 +609,18 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         else -> null
       }
 
+    val hasValidApkPayload = (best?.downloadUrl?.isNotBlank() == true) || hasValidStaged
     val installable =
-      nextState == DrxUpdatePipelineState.AVAILABLE || nextState == DrxUpdatePipelineState.READY_TO_INSTALL
+      (nextState == DrxUpdatePipelineState.AVAILABLE || nextState == DrxUpdatePipelineState.READY_TO_INSTALL) &&
+        hasValidApkPayload &&
+        overrideError == null
+
+    val safePolicy =
+      if (installable && isOnline && best != null && best.versionCode > currentVc) {
+        policy
+      } else {
+        UpdateOfferPolicyState.NONE
+      }
 
     if (installable &&
       best != null &&
@@ -578,7 +646,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         errorKind = overrideErrorKind,
         selectedManifest = best,
         availableManifests = manifests,
-        policyState = policy,
+        policyState = safePolicy,
         stagedApkFile = if (hasValidStaged) existingFile else null,
         verificationResult = if (hasValidStaged) existingVerif else null,
         manifestSourceLabel = sourceLabel,
@@ -608,7 +676,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       UpdatePolicyEngine.evaluateManifestAgainstInstalled(
         manifest = manifest,
         installedPackageName = appContext.packageName,
-        installedVersionCode = BuildConfig.VERSION_CODE,
+        installedVersionCode = updateManager.getInstalledVersionCode(),
         installedSigningCertSha256s = updateManager.getInstalledSigningCertDigests(),
         hasLocalStagedFile = false,
         hasRemoteSourceConfigured = manifest.downloadUrl.isNotBlank(),
@@ -746,7 +814,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
             expectedSha256 = manifest.sha256,
             expectedSigningCertSha256 = manifest.signingCertSha256,
             requireMinimumVersionCode = manifest.versionCode.toLong(),
-            requireStrictlyHigherThanVersionCode = BuildConfig.VERSION_CODE.toLong(),
+            requireStrictlyHigherThanVersionCode = updateManager.getInstalledVersionCode().toLong(),
             requireSignatureMatch = true,
           )
         if (verif.isValid) {
@@ -869,7 +937,7 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       val updated = prefs.prefsFlow.first()
       val nextPolicy =
         UpdatePolicyEngine.evaluateSkipPolicy(
-          currentVersionCode = BuildConfig.VERSION_CODE,
+          currentVersionCode = updateManager.getInstalledVersionCode(),
           targetVersionCode = target.versionCode,
           lastOfferedVersionCode = updated.lastOfferedUpdateVersionCode,
           skipCount = updated.updateSkipCount,

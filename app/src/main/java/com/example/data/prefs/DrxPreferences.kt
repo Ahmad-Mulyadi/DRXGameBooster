@@ -952,6 +952,7 @@ class DrxPreferences(private val context: Context) {
   }
 
   suspend fun recordUpdateSkip(targetVersionCode: Int) {
+    if (targetVersionCode <= 0) return
     context.drxDataStore.edit { p ->
       val prevTarget = p[Keys.SKIPPED_UPDATE_VERSION_CODE] ?: 0
       val nextCount =
@@ -963,6 +964,29 @@ class DrxPreferences(private val context: Context) {
       p[Keys.SKIPPED_UPDATE_VERSION_CODE] = targetVersionCode
       p[Keys.LAST_OFFERED_UPDATE_VC] = targetVersionCode
       p[Keys.UPDATE_SKIP_COUNT] = nextCount
+    }
+  }
+
+  suspend fun clearStaleUpdateStateIfMatched(
+    currentVersionCode: Int,
+    clearCachedManifest: Boolean = false,
+  ) {
+    context.drxDataStore.edit { p ->
+      val lastOffered = p[Keys.LAST_OFFERED_UPDATE_VC] ?: 0
+      val skipped = p[Keys.SKIPPED_UPDATE_VERSION_CODE] ?: 0
+      val remoteMin = p[Keys.REMOTE_MIN_SUPPORTED_VERSION] ?: 1
+      if (lastOffered <= currentVersionCode || skipped <= currentVersionCode) {
+        p[Keys.SKIPPED_UPDATE_VERSION_CODE] = 0
+        p[Keys.UPDATE_SKIP_COUNT] = 0
+        p[Keys.LAST_OFFERED_UPDATE_VC] = 0
+      }
+      if (remoteMin <= currentVersionCode) {
+        p[Keys.REMOTE_MIN_SUPPORTED_VERSION] = 1
+      }
+      if (clearCachedManifest) {
+        p[Keys.CACHED_UPDATE_MANIFEST_JSON] = ""
+        p[Keys.LAST_UPDATE_CHECK_AT_MS] = 0L
+      }
     }
   }
 

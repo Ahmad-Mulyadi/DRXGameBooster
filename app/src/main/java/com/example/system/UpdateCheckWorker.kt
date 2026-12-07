@@ -113,20 +113,28 @@ class UpdateCheckWorker(
       val current = prefs.prefsFlow.first()
 
       val manager = DrxUpdateManager(applicationContext)
+      val installedVc = manager.getInstalledVersionCode()
+      manager.cleanupObsoleteLocalUpdates(installedVc)
+      prefs.clearStaleUpdateStateIfMatched(currentVersionCode = installedVc)
+
       if (!manager.isNetworkAvailable()) return Result.retry()
 
       val rawRes = manager.fetchOfficialManifest()
       rawRes.fold(
         onSuccess = { fetched ->
           val now = System.currentTimeMillis()
-          prefs.saveCachedUpdateManifest(fetched.rawJson, now)
           val best = UpdatePolicyEngine.selectBestManifest(fetched.manifests)
+          if (best != null && best.versionCode > installedVc && best.downloadUrl.isNotBlank()) {
+            prefs.saveCachedUpdateManifest(fetched.rawJson, now)
+          } else {
+            prefs.clearStaleUpdateStateIfMatched(currentVersionCode = installedVc, clearCachedManifest = true)
+          }
           val existingFile = best?.let { manager.findExistingLocalUpdateApk(it) }
           val eval =
             UpdatePolicyEngine.evaluateManifestAgainstInstalled(
               manifest = best,
               installedPackageName = applicationContext.packageName,
-              installedVersionCode = BuildConfig.VERSION_CODE,
+              installedVersionCode = installedVc,
               installedSigningCertSha256s = manager.getInstalledSigningCertDigests(),
               hasLocalStagedFile = existingFile != null,
               hasRemoteSourceConfigured = true,
@@ -134,7 +142,8 @@ class UpdateCheckWorker(
             )
           if (eval.isInstallableUpdate &&
             best != null &&
-            best.versionCode > BuildConfig.VERSION_CODE &&
+            best.versionCode > installedVc &&
+            best.downloadUrl.isNotBlank() &&
             best.versionCode != current.lastNotifiedUpdateVersionCode
           ) {
             if (postUpdateNotificationIfAllowed(

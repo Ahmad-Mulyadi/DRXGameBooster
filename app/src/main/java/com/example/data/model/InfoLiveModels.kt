@@ -225,9 +225,7 @@ object InfoLiveFeedBuilder {
             bullets = bullets,
             timestampLabel = entry.releaseDate,
             sortTimeMs = nowMs - ((index + 1) * 86_400_000L),
-            bannerDrawableRes =
-              if (entry.versionNumber == "1.50.0") R.drawable.img_drx_v150_update_hero
-              else R.drawable.img_drx_update_hero,
+            bannerDrawableRes = DrxUpdateHeroRegistry.drawableForVersion(entry.versionNumber),
             actionLabel = if (isLatest) (if (isIndo) "Buka Update Center" else "Open Update Center") else "",
             actionRouteOrUrl = if (isLatest) "tool_update_center" else "",
             isRead = (st?.isRead == true) || readUpdateVersions.contains(entry.versionNumber),

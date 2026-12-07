@@ -4,11 +4,14 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -177,68 +180,71 @@ class DrxV1513UpdateFixTests {
   }
 
   @Test
-  fun `scenario 5_6_11 http404 offline and stale skip counts never lock app after update`() = runBlocking {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val prefs = DrxPreferences(context)
+  fun `scenario 5_6_11 http404 offline and stale skip counts never lock app after update`() {
+    runBlocking {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val prefs = DrxPreferences(context)
 
-    // Seed stale skip count (2/2), stale minSupportedVersion, and obsolete cached 1.50.0 manifest
-    prefs.recordUpdateOffer(15)
-    prefs.recordUpdateSkip(15)
-    prefs.recordUpdateSkip(15)
-    prefs.saveRemoteConfigState(
-      maintenanceEnabled = false,
-      maintenanceTitle = "",
-      maintenanceDesc = "",
-      maintenanceEta = "",
-      remoteAnnouncementEnabled = true,
-      minSupportedVersion = 15,
-      configVersion = 1L,
-    )
-    prefs.saveCachedUpdateManifest(
-      """[{"versionName":"1.50.0","versionCode":14,"apkType":"release"}]""",
-      System.currentTimeMillis(),
-    )
+      // Seed stale skip count (2/2), stale minSupportedVersion, and obsolete cached 1.50.0 manifest
+      prefs.syncOfferedUpdateVersion(targetVersionCode = 15, currentVersionCode = 14)
+      prefs.recordUpdateSkip(15)
+      prefs.recordUpdateSkip(15)
+      prefs.saveRemoteControlConfig(
+        maintenanceEnabled = false,
+        maintenanceTitle = "",
+        maintenanceDesc = "",
+        maintenanceEta = "",
+        announcementEnabled = true,
+        popupEnabled = true,
+        minimumSupportedVersion = 15,
+        syncedAtMs = System.currentTimeMillis(),
+      )
+      prefs.saveCachedUpdateManifest(
+        """[{"versionName":"1.50.0","versionCode":14,"apkType":"release"}]""",
+        System.currentTimeMillis(),
+      )
 
-    // Guard prevents recording skips for <= 0
-    prefs.recordUpdateSkip(0)
+      // Guard prevents recording skips for <= 0
+      prefs.recordUpdateSkip(0)
 
-    // Upgrade arrives at installed versionCode = 15 -> clears stale skip & obsolete cache
-    prefs.clearStaleUpdateStateIfMatched(currentVersionCode = 15, clearCachedManifest = true)
-    val after = prefs.prefsFlow.first()
-    assertEquals(0, after.updateSkipCount)
-    assertEquals(0, after.lastOfferedUpdateVersionCode)
-    assertEquals(0, after.skippedUpdateVersionCode)
-    assertEquals(1, after.remoteMinSupportedVersion)
-    assertEquals("", after.cachedUpdateManifestJson)
+      // Upgrade arrives at installed versionCode = 15 -> clears stale skip & obsolete cache
+      prefs.clearStaleUpdateStateIfMatched(currentVersionCode = 15, clearCachedManifest = true)
+      val after = prefs.prefsFlow.first()
+      assertEquals(0, after.updateSkipCount)
+      assertEquals(0, after.lastOfferedUpdateVersionCode)
+      assertEquals(0, after.skippedUpdateVersionCode)
+      assertEquals(1, after.remoteMinimumSupportedVersion)
+      assertEquals("", after.cachedUpdateManifestJson)
 
-    // Scenario 5 & 6: HTTP 404 or Offline error must allow closing SmartUpdateOfferModal (never permanent lockout)
-    composeTestRule.setContent {
-      CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
-        DrxGameTurboTheme(darkTheme = true) {
-          SmartUpdateOfferModal(
-            uiState =
-              DrxUpdateUiState(
-                pipelineState = DrxUpdatePipelineState.FAILED,
-                serverStatus = OtaServerConnectionStatus.HTTP_404,
-                errorKind = OtaFetchErrorKind.HTTP_404,
-                policyState = UpdateOfferPolicyState.MANDATORY_REQUIRED,
-                selectedManifest = sampleManifest(versionCode = 16, versionName = "1.52.0"),
-                isUpdateAvailable = false,
-                errorMessage = "Repository atau endpoint update tidak ditemukan (HTTP 404).",
-              ),
-            isIndo = true,
-            onUpdateNow = {},
-            onLater = {},
-            onExitApp = {},
-            onViewChangelog = {},
-            onCancelDownload = {},
-          )
+      // Scenario 5 & 6: HTTP 404 or Offline error must allow closing SmartUpdateOfferModal (never permanent lockout)
+      composeTestRule.setContent {
+        CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
+          DrxGameTurboTheme(darkTheme = true) {
+            SmartUpdateOfferModal(
+              uiState =
+                DrxUpdateUiState(
+                  pipelineState = DrxUpdatePipelineState.FAILED,
+                  serverStatus = OtaServerConnectionStatus.HTTP_404,
+                  errorKind = OtaFetchErrorKind.HTTP_404,
+                  policyState = UpdateOfferPolicyState.MANDATORY_REQUIRED,
+                  selectedManifest = sampleManifest(versionCode = 16, versionName = "1.52.0"),
+                  isUpdateAvailable = false,
+                  errorMessage = "Repository atau endpoint update tidak ditemukan (HTTP 404).",
+                ),
+              isIndo = true,
+              onUpdateNow = {},
+              onLater = {},
+              onExitApp = {},
+              onViewChangelog = {},
+              onCancelDownload = {},
+            )
+          }
         }
       }
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("smart_update_later_btn").assertIsDisplayed()
+      composeTestRule.onNodeWithText("Tutup Sementara").assertIsDisplayed()
     }
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("smart_update_later_button").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Tutup Sementara").assertIsDisplayed()
   }
 
   @Test
@@ -266,8 +272,6 @@ class DrxV1513UpdateFixTests {
       }
       """.trimIndent()
     updateVm.testManifestJson(missingApkManifestJson, "Test Server")
-    Thread.sleep(250L)
-
     composeTestRule.setContent {
       CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
         DrxGameTurboTheme(darkTheme = true) {
@@ -281,8 +285,13 @@ class DrxV1513UpdateFixTests {
       }
     }
 
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      updateVm.uiState.value.selectedManifest?.versionName == "1.52.0"
+    }
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("update_target_manifest_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_center_list")
+      .performScrollToNode(hasTestTag("update_target_manifest_card"))
+    composeTestRule.onNodeWithTag("update_target_manifest_card").assertIsDisplayed()
     composeTestRule.onNodeWithText("DEBUG BUILD • TESTING ONLY").assertIsDisplayed()
     composeTestRule.onNodeWithTag("update_download_btn").assertDoesNotExist()
     composeTestRule.onNodeWithText(
@@ -298,7 +307,13 @@ class DrxV1513UpdateFixTests {
     try {
       ZipOutputStream(FileOutputStream(dummyApk)).use { zos ->
         zos.putNextEntry(ZipEntry("AndroidManifest.xml"))
-        zos.write(ByteArray(2048) { 0x42 })
+        zos.write(ByteArray(3072) { ((it * 73 + 19) and 0xFF).toByte() })
+        zos.closeEntry()
+        zos.putNextEntry(ZipEntry("classes.dex"))
+        zos.write(ByteArray(1024) { ((it * 41 + 7) and 0xFF).toByte() })
+        zos.closeEntry()
+        zos.putNextEntry(ZipEntry("resources.arsc"))
+        zos.write(ByteArray(1024) { ((it * 29 + 53) and 0xFF).toByte() })
         zos.closeEntry()
       }
 
@@ -334,7 +349,7 @@ class DrxV1513UpdateFixTests {
     }
 
     // Scenario 10: PackageInstallStatusBus clears install state cleanly
-    PackageInstallStatusBus.emit(
+    PackageInstallStatusBus.publish(
       PackageInstallStatusEvent(
         succeeded = true,
         statusCode = 0,
@@ -387,10 +402,12 @@ class DrxV1513UpdateFixTests {
     }
 
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("update_news_whats_new_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_news_list")
+      .performScrollToNode(hasTestTag("update_news_whats_new_card"))
+    composeTestRule.onNodeWithTag("update_news_whats_new_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("update_news_hero_image").assertIsDisplayed()
     val firstBullet = DrxUpdateCatalog.entries.first().newFeatures.first()
-    composeTestRule.onNodeWithText(firstBullet, substring = true).assertIsDisplayed()
+    composeTestRule.onAllNodesWithText(firstBullet, substring = true).onFirst().assertIsDisplayed()
     // Ensure single-character bullet lines like "• P" do NOT exist
     assertTrue(composeTestRule.onAllNodesWithText("P", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
   }

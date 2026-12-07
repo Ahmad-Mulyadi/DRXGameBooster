@@ -217,7 +217,10 @@ object DrxControlRemoteRepository {
         )
       }
 
-      if (latestUpdate != null && latestUpdate.versionCode > 0) {
+      if (latestUpdate != null &&
+        latestUpdate.versionCode > BuildConfig.VERSION_CODE &&
+        latestUpdate.downloadUrl.isNotBlank()
+      ) {
         val manifestAdapter =
           JSONObject().apply {
             put("appId", BuildConfig.APPLICATION_ID)
@@ -232,6 +235,11 @@ object DrxControlRemoteRepository {
             put("minSdkVersion", 24)
           }
         prefsStore.saveCachedUpdateManifest(manifestAdapter.toString(), now)
+      } else if (latestUpdate != null && latestUpdate.versionCode in 1..BuildConfig.VERSION_CODE) {
+        prefsStore.clearStaleUpdateStateIfMatched(
+          currentVersionCode = BuildConfig.VERSION_CODE,
+          clearCachedManifest = true,
+        )
       }
 
       // Best-effort anonymous installation registration

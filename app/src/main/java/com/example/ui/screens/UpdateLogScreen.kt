@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,11 +52,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppUpdateEntry
 import com.example.data.model.DrxUpdateCatalog
+import com.example.data.model.DrxUpdateHeroRegistry
 import com.example.data.model.UpdateBadgeType
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
@@ -338,6 +343,17 @@ private fun UpdateTimelineCard(
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           DrxHairlineDivider()
+          val entryHeroRes = remember(entry.versionNumber) { DrxUpdateHeroRegistry.drawableForVersion(entry.versionNumber) }
+          Image(
+            painter = painterResource(id = entryHeroRes),
+            contentDescription = "DRX v${entry.versionNumber} release artwork",
+            contentScale = ContentScale.Crop,
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp)),
+          )
           if (entry.newFeatures.isNotEmpty()) {
             ChangelogSectionBlock("New Features", entry.newFeatures, drxColors.neonCyan)
           }

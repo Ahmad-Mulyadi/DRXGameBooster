@@ -1,12 +1,14 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,8 +50,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -57,6 +62,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.model.DrxUpdateCatalog
+import com.example.data.model.DrxUpdateHeroRegistry
 import com.example.data.model.DrxUpdatePipelineState
 import com.example.data.model.InfoLiveFeedBuilder
 import com.example.data.model.InfoLiveFilter
@@ -64,6 +70,7 @@ import com.example.data.model.InfoLiveItem
 import com.example.data.model.LanguageMode
 import com.example.i18n.LocalStrings
 import com.example.system.TimeAndSizeFormatters
+import com.example.system.UpdatePolicyEngine
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
@@ -195,13 +202,30 @@ fun UpdateNewsScreen(
       else -> drxColors.warningAmber
     }
 
+  val installedVc = remember { updateViewModel.updateManager.getInstalledVersionCode() }
+  val installedVn = remember { updateViewModel.updateManager.getInstalledVersionName() }
   val latestCatalogEntry = DrxUpdateCatalog.entries.firstOrNull()
-  val displayVersionName = target?.versionName ?: latestCatalogEntry?.versionNumber ?: BuildConfig.VERSION_NAME
-  val displayVersionCode = target?.versionCode ?: BuildConfig.VERSION_CODE
+  val displayVersionName = target?.versionName ?: latestCatalogEntry?.versionNumber ?: installedVn
+  val displayVersionCode = target?.versionCode ?: installedVc
   val displayReleaseDate = target?.releaseDate?.ifBlank { BuildConfig.BUILD_DATE } ?: BuildConfig.BUILD_DATE
-  val displayChannel = target?.releaseChannel?.ifBlank { target.apkType } ?: "stable"
+  val displayChannel = target?.releaseChannel?.ifBlank { target.apkType } ?: "release"
   val displaySize =
     target?.fileSizeBytes?.takeIf { it > 0L }?.let { TimeAndSizeFormatters.formatBytesAuto(it) } ?: "N/A"
+  val whatsNewHeroRes = remember(displayVersionName) { DrxUpdateHeroRegistry.drawableForVersion(displayVersionName) }
+  val remoteWhatsNewLines =
+    remember(target?.releaseNotes) {
+      UpdatePolicyEngine.parseReleaseNotesLines(target?.releaseNotes.orEmpty())
+    }
+  val displayWhatsNewLines =
+    remember(target, installedVc, remoteWhatsNewLines, latestCatalogEntry) {
+      if (target != null && target.versionCode > installedVc && remoteWhatsNewLines.isNotEmpty()) {
+        remoteWhatsNewLines
+      } else {
+        (latestCatalogEntry?.newFeatures.orEmpty() + latestCatalogEntry?.bugFixes.orEmpty()).ifEmpty {
+          remoteWhatsNewLines
+        }
+      }
+    }
 
   PullToRefreshBox(
     isRefreshing = isRefreshing,
@@ -396,10 +420,8 @@ fun UpdateNewsScreen(
             }
 
             Spacer(Modifier.height(10.dp))
-            val cardInstalledVc = remember { updateViewModel.updateManager.getInstalledVersionCode() }
-            val cardInstalledVn = remember { updateViewModel.updateManager.getInstalledVersionName() }
             UpdateNewsMetaRow(if (isIndo) "Versi Terbaru" else "Latest Version", "v$displayVersionName (#$displayVersionCode)")
-            UpdateNewsMetaRow(if (isIndo) "Terpasang" else "Installed", "v$cardInstalledVn (#$cardInstalledVc)")
+            UpdateNewsMetaRow(if (isIndo) "Terpasang" else "Installed", "v$installedVn (#$installedVc)")
             UpdateNewsMetaRow(if (isIndo) "Tanggal Rilis" else "Release Date", displayReleaseDate)
             UpdateNewsMetaRow(if (isIndo) "Kanal & Ukuran" else "Channel & Size", "${displayChannel.uppercase()} • $displaySize")
 
@@ -413,7 +435,7 @@ fun UpdateNewsScreen(
               )
               if (uiState.isUpdateAvailable &&
                 target != null &&
-                target.versionCode > cardInstalledVc &&
+                target.versionCode > installedVc &&
                 (target.downloadUrl.isNotBlank() || uiState.stagedApkFile != null) &&
                 uiState.pipelineState != DrxUpdatePipelineState.REJECTED_WARNING
               ) {
@@ -454,29 +476,49 @@ fun UpdateNewsScreen(
           }
         }
 
-        if (target != null && target.versionCode > BuildConfig.VERSION_CODE) {
-          if (target.releaseNotes.isNotEmpty()) {
-            item {
-              DrxGlassCard(
-                accentColor = drxColors.neonCyan,
-                modifier = Modifier.testTag("update_news_whats_new_card"),
+        if (displayWhatsNewLines.isNotEmpty()) {
+          item {
+            DrxGlassCard(
+              accentColor = drxColors.neonCyan,
+              modifier = Modifier.testTag("update_news_whats_new_card"),
+            ) {
+              Image(
+                painter = painterResource(id = whatsNewHeroRes),
+                contentDescription = "DRX v$displayVersionName hero illustration",
+                contentScale = ContentScale.Crop,
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .testTag("update_news_hero_image"),
+              )
+              Spacer(Modifier.height(10.dp))
+              Text(
+                text = if (isIndo) "Apa yang Baru (v$displayVersionName)" else "What's New (v$displayVersionName)",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = drxColors.neonCyan,
+              )
+              Spacer(Modifier.height(6.dp))
+              Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
               ) {
-                Text(
-                  text = if (isIndo) "Apa yang Baru" else "What's New",
-                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                  color = drxColors.neonCyan,
-                )
-                Spacer(Modifier.height(6.dp))
-                target.releaseNotes.forEach { note ->
+                displayWhatsNewLines.forEach { note ->
                   Text(
                     text = "• $note",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = true,
+                    modifier = Modifier.fillMaxWidth(),
                   )
                 }
               }
             }
           }
+        }
+
+        if (target != null && target.versionCode > installedVc) {
           if (target.bugFixes.isNotEmpty()) {
             item {
               DrxGlassCard(
@@ -489,12 +531,19 @@ fun UpdateNewsScreen(
                   color = drxColors.optimalGreen,
                 )
                 Spacer(Modifier.height(6.dp))
-                target.bugFixes.forEach { fix ->
-                  Text(
-                    text = "• $fix",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
+                Column(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  target.bugFixes.forEach { fix ->
+                    Text(
+                      text = "• $fix",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      softWrap = true,
+                      modifier = Modifier.fillMaxWidth(),
+                    )
+                  }
                 }
               }
             }
@@ -511,12 +560,19 @@ fun UpdateNewsScreen(
                   color = drxColors.electricBlue,
                 )
                 Spacer(Modifier.height(6.dp))
-                target.improvements.forEach { imp ->
-                  Text(
-                    text = "• $imp",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
+                Column(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  target.improvements.forEach { imp ->
+                    Text(
+                      text = "• $imp",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      softWrap = true,
+                      modifier = Modifier.fillMaxWidth(),
+                    )
+                  }
                 }
               }
             }

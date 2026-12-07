@@ -510,7 +510,7 @@ fun DeviceMonitorScreen(
           onClick = {
             val summary =
               buildString {
-                appendLine("DRX GAME TURBO PRO — Performance Report")
+                appendLine("DRXGameBooster — Performance Report")
                 appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
                 appendLine("Samples: ${history.ramSamples.size} | State: ${if (isMonitoringActive) "LIVE" else "PAUSED"}")
                 appendLine(String.format(Locale.US, "UI FPS (Avg/Min): %.0f / %.0f FPS (%d Hz)", avgFps, minFps, refreshHz))

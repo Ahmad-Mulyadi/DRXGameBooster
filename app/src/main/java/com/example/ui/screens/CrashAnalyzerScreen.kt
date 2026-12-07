@@ -96,7 +96,7 @@ fun CrashAnalyzerScreen(
         }
       }
       if (list.isEmpty()) {
-        list += "com.derrex.gameturbo" to "DRX GAME TURBO PRO"
+        list += "com.derrex.gameturbo" to "DRXGameBooster"
       }
       list
     }

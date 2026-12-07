@@ -115,7 +115,6 @@ object SmartStorageInspectorEngine {
         runCatching { context.getSystemService(StorageStatsManager::class.java) }.getOrNull()
       } else null
     val user = Process.myUserHandle()
-    val uuid = StorageManager.UUID_DEFAULT
     val sessionsByPkg = sessions.groupBy { it.gamePackageName }
     val prevByPkg = history.groupBy { it.packageName }.mapValues { (_, list) -> list.maxByOrNull { it.recordedAtMs } }
 
@@ -146,9 +145,9 @@ object SmartStorageInspectorEngine {
       var totalBytes: Long? = null
       var restricted = true
 
-      if (ssm != null && appInfo != null) {
+      if (ssm != null && appInfo != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         runCatching {
-          val stats = ssm.queryStatsForPackage(appInfo.storageUuid ?: uuid, game.packageName, user)
+          val stats = ssm.queryStatsForPackage(appInfo.storageUuid ?: StorageManager.UUID_DEFAULT, game.packageName, user)
           appBytes = stats.appBytes.coerceAtLeast(0L)
           dataBytes = stats.dataBytes.coerceAtLeast(0L)
           cacheBytes = stats.cacheBytes.coerceAtLeast(0L)

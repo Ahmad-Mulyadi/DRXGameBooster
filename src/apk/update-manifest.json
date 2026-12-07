@@ -3,8 +3,8 @@
   "appId": "com.derrex.gameturbo",
   "packageName": "com.derrex.gameturbo",
   "applicationId": "com.derrex.gameturbo",
-  "versionName": "1.51.3",
-  "versionCode": 15,
+  "versionName": "1.52.5",
+  "versionCode": 16,
   "apkAsset": "DRX-GAME-TURBO-PRO-DEBUG.apk",
   "apkFileName": "DRX-GAME-TURBO-PRO-DEBUG.apk",
   "localFileName": "DRX-GAME-TURBO-PRO-DEBUG.apk",
@@ -12,37 +12,37 @@
   "releaseType": "debug",
   "apkUrl": "",
   "downloadUrl": "",
-  "fileSize": 35393274,
-  "fileSizeBytes": 35393274,
-  "sha256": "9677ba4430f4262d57cf5e3ce2ba5e058bf2c1715b99d0bca6c87c7fbb9c038c",
+  "fileSize": 36105505,
+  "fileSizeBytes": 36105505,
+  "sha256": "97dab5ee89a636ce21b2f613c3e6d087418e5bc287c36a4656bb5d810bca3fe7",
   "signingCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
   "signingCertificateFingerprint": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
   "releaseDate": "2026-12-07",
-  "releaseNotes": "Critical Update System Fix, Release Experience & Functional Loader: Menghadirkan ilustrasi hero khusus DRX v1.51.3 bergaya dark sci-fi pada Update News, Update Center, dan Update Log serta loader startup fungsional tanpa tombol Skip dengan progres tahap inisialisasi nyata. Memisahkan prioritas Release APK resmi dari Debug APK testing di Update Center lengkap dengan label jelas serta penyembunyian tombol unduh otomatis saat aset APK belum dipublikasikan.",
+  "releaseNotes": "DRX Smart Startup Engine — Adaptive Booting, Lifecycle Guard & Real Diagnostics",
   "changelog": [
-    "Critical Update System Fix, Release Experience & Functional Loader: Menghadirkan ilustrasi hero khusus DRX v1.51.3 bergaya dark sci-fi pada Update News, Update Center, dan Update Log serta loader startup fungsional tanpa tombol Skip dengan progres tahap inisialisasi nyata. Memisahkan prioritas Release APK resmi dari Debug APK testing di Update Center lengkap dengan label jelas serta penyembunyian tombol unduh otomatis saat aset APK belum dipublikasikan."
+    "DRX Smart Startup Engine — Adaptive Booting, Lifecycle Guard & Real Diagnostics"
   ],
   "minimumSupportedVersion": 24,
   "minSdkVersion": 24,
   "minAndroidApi": 24,
   "isMandatorySuggested": false,
   "distributionConfigured": false,
-  "updateEligible": true,
+  "updateEligible": false,
   "detectedChangeStatus": "CHANGED",
-  "developerWarning": "Developer Warning: APK 'DRX-GAME-TURBO-PRO-v1.25.5.apk' has lower versionCode (8 < published 14); excluded from installable updates. | Developer Warning: APK 'DRX-GAME-TURBO-PRO.apk' has lower versionCode (8 < published 14); excluded from installable updates.",
-  "generatedAtUtc": "2026-12-07T11:40:29Z",
+  "developerWarning": "Developer Warning: Replacement APK 'DRX-GAME-TURBO-PRO-DEBUG.apk' changed checksum without raising versionCode (detected 16 <= previous 16). Android refuses updates with same/lower versionCode; increment versionCode in app/build.gradle.kts. | Developer Warning: APK 'DRX-GAME-TURBO-PRO-v1.25.5.apk' has lower versionCode (8 < published 16); excluded from installable updates. | Developer Warning: APK 'DRX-GAME-TURBO-PRO.apk' has lower versionCode (8 < published 16); excluded from installable updates.",
+  "generatedAtUtc": "2026-12-07T14:44:03Z",
   "artifacts": [
     {
       "appName": "DRX GAME TURBO PRO",
       "appId": "com.derrex.gameturbo",
       "packageName": "com.derrex.gameturbo",
       "applicationId": "com.derrex.gameturbo",
-      "versionName": "1.51.3",
-      "versionCode": 15,
+      "versionName": "1.52.5",
+      "versionCode": 16,
       "releaseDate": "2026-12-07",
-      "releaseNotes": "Critical Update System Fix, Release Experience & Functional Loader: Menghadirkan ilustrasi hero khusus DRX v1.51.3 bergaya dark sci-fi pada Update News, Update Center, dan Update Log serta loader startup fungsional tanpa tombol Skip dengan progres tahap inisialisasi nyata. Memisahkan prioritas Release APK resmi dari Debug APK testing di Update Center lengkap dengan label jelas serta penyembunyian tombol unduh otomatis saat aset APK belum dipublikasikan.",
+      "releaseNotes": "DRX Smart Startup Engine — Adaptive Booting, Lifecycle Guard & Real Diagnostics",
       "changelog": [
-        "Critical Update System Fix, Release Experience & Functional Loader: Menghadirkan ilustrasi hero khusus DRX v1.51.3 bergaya dark sci-fi pada Update News, Update Center, dan Update Log serta loader startup fungsional tanpa tombol Skip dengan progres tahap inisialisasi nyata. Memisahkan prioritas Release APK resmi dari Debug APK testing di Update Center lengkap dengan label jelas serta penyembunyian tombol unduh otomatis saat aset APK belum dipublikasikan."
+        "DRX Smart Startup Engine — Adaptive Booting, Lifecycle Guard & Real Diagnostics"
       ],
       "apkType": "debug",
       "releaseType": "debug",
@@ -51,18 +51,18 @@
       "localFileName": "DRX-GAME-TURBO-PRO-DEBUG.apk",
       "apkUrl": "",
       "downloadUrl": "",
-      "fileSize": 35393274,
-      "fileSizeBytes": 35393274,
-      "sha256": "9677ba4430f4262d57cf5e3ce2ba5e058bf2c1715b99d0bca6c87c7fbb9c038c",
+      "fileSize": 36105505,
+      "fileSizeBytes": 36105505,
+      "sha256": "97dab5ee89a636ce21b2f613c3e6d087418e5bc287c36a4656bb5d810bca3fe7",
       "signingCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
       "signingCertificateFingerprint": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
       "minimumSupportedVersion": 24,
       "minSdkVersion": 24,
       "minAndroidApi": 24,
       "isMandatorySuggested": false,
-      "updateEligible": true,
+      "updateEligible": false,
       "detectedChangeStatus": "REPLACED",
-      "developerWarning": ""
+      "developerWarning": "Developer Warning: Replacement APK 'DRX-GAME-TURBO-PRO-DEBUG.apk' changed checksum without raising versionCode (detected 16 <= previous 16). Android refuses updates with same/lower versionCode; increment versionCode in app/build.gradle.kts."
     },
     {
       "appName": "DRX GAME TURBO PRO",
@@ -94,7 +94,7 @@
       "isMandatorySuggested": false,
       "updateEligible": false,
       "detectedChangeStatus": "UNCHANGED",
-      "developerWarning": "Developer Warning: APK 'DRX-GAME-TURBO-PRO-v1.25.5.apk' has lower versionCode (8 < published 14); excluded from installable updates."
+      "developerWarning": "Developer Warning: APK 'DRX-GAME-TURBO-PRO-v1.25.5.apk' has lower versionCode (8 < published 16); excluded from installable updates."
     },
     {
       "appName": "DRX GAME TURBO PRO",
@@ -126,7 +126,7 @@
       "isMandatorySuggested": false,
       "updateEligible": false,
       "detectedChangeStatus": "UNCHANGED",
-      "developerWarning": "Developer Warning: APK 'DRX-GAME-TURBO-PRO.apk' has lower versionCode (8 < published 14); excluded from installable updates."
+      "developerWarning": "Developer Warning: APK 'DRX-GAME-TURBO-PRO.apk' has lower versionCode (8 < published 16); excluded from installable updates."
     }
   ]
 }

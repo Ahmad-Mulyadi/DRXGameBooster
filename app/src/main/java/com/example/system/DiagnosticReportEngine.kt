@@ -276,7 +276,7 @@ object DiagnosticReportEngine {
 
     val deviceModel = "${Build.MANUFACTURER.orEmpty()} ${Build.MODEL.orEmpty()}".trim().ifBlank { "Android Device" }
     val androidVer = "Android ${Build.VERSION.RELEASE ?: "Unknown"} (API ${Build.VERSION.SDK_INT})"
-    val appVer = "DRX GAME TURBO PRO v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+    val appVer = "DRXGameBooster v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
 
     val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     val sb = StringBuilder()

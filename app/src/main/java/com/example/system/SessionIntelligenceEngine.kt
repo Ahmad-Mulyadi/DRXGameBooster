@@ -243,7 +243,7 @@ object SessionIntelligenceEngine {
     healthScore: GameHealthScoreSummary?,
   ): String {
     val root = JSONObject()
-    root.put("app", "DRX GAME TURBO PRO")
+    root.put("app", "DRXGameBooster")
     root.put("generatedAtMs", System.currentTimeMillis())
     root.put("totalGamingTimeMs", summary.totalGamingTimeMs)
     root.put("totalSessionsCount", summary.totalSessionsCount)

@@ -93,7 +93,7 @@ data class UpdateManifest(
   val forceUpdate: Boolean = false,
   val minSupportedAppVersionCode: Int = 1,
   val title: String = "",
-  val appName: String = "DRX GAME TURBO PRO",
+  val appName: String = "DRXGameBooster",
   val isPrerelease: Boolean = false,
   val isDraft: Boolean = false,
 ) {

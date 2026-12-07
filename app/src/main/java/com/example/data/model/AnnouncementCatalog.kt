@@ -106,7 +106,7 @@ object AnnouncementSentenceGenerator {
         "Setiap kontrol dirancang cepat diakses untuk pengalaman companion flagship",
       ),
       AnnouncementCategory.COMMUNITY to listOf(
-        "Terima kasih telah mendukung karya DerreX dan keluarga besar DRX GAME TURBO PRO",
+        "Terima kasih telah mendukung karya DerreX dan keluarga besar DRXGameBooster",
         "Kunjungi halaman About untuk terhubung ke YouTube DerreXSA, TikTok, dan WhatsApp Channel",
         "Apresiasi khusus kepada Nanay (@naila27302) yang terus mendukung pengembangan DRX",
         "Masukan komunitas menjadi bahan bakar inovasi setiap pembaruan DRX",
@@ -136,7 +136,7 @@ object AnnouncementSentenceGenerator {
   ): AnnouncementMessage {
     val openings = openingsByCategory[category] ?: listOf("DRX:")
     val bodies = bodiesByCategory[category] ?: listOf("Optimalkan sesi bermainmu hari ini")
-    val closings = closingsByCategory[category] ?: listOf("— DRX GAME TURBO PRO")
+    val closings = closingsByCategory[category] ?: listOf("— DRXGameBooster")
 
     val o = openings[random.nextInt(openings.size)]
     val b = bodies[random.nextInt(bodies.size)]
@@ -215,7 +215,7 @@ object AnnouncementCatalog {
       AnnouncementMessage("news_12", AnnouncementCategory.NEWS, "DRX EDITIONS: Lihat roadmap fitur DRX FREE, DRX PRO, dan DRX CREATOR di Customization Center.", "customization"),
       AnnouncementMessage("news_13", AnnouncementCategory.NEWS, "Penjadwalan WorkManager otomatis menyesuaikan ulang setelah perangkat restart atau ganti zona waktu.", "announcement_center"),
       AnnouncementMessage("news_14", AnnouncementCategory.NEWS, "Zona waktu lokal termasuk WIB terdeteksi otomatis untuk akurasi jadwal dan riwayat bermain.", "tool_stats"),
-      AnnouncementMessage("news_15", AnnouncementCategory.NEWS, "Terima kasih telah memperbarui ke DRX GAME TURBO PRO generasi terbaru!", "update_log"),
+      AnnouncementMessage("news_15", AnnouncementCategory.NEWS, "Terima kasih telah memperbarui ke DRXGameBooster generasi terbaru!", "update_log"),
 
       // 4. Motivation (16)
       AnnouncementMessage("mot_01", AnnouncementCategory.MOTIVATION, "Stay focused. Play smart. Keep improving.", "home"),
@@ -250,22 +250,22 @@ object AnnouncementCatalog {
       AnnouncementMessage("pro_12", AnnouncementCategory.PREMIUM_VIBES, "RGB Gaming theme menghadirkan energi kompetitif dengan aksen emerald dan electric blue.", "customization"),
       AnnouncementMessage("pro_13", AnnouncementCategory.PREMIUM_VIBES, "Kontrol haptic yang halus memberi konfirmasi fisik di setiap tombol aksi utama.", "customization"),
       AnnouncementMessage("pro_14", AnnouncementCategory.PREMIUM_VIBES, "Dibangun dengan prinsip kejujuran data — performa flagship tanpa janji palsu.", "about"),
-      AnnouncementMessage("pro_15", AnnouncementCategory.PREMIUM_VIBES, "DRX GAME TURBO PRO: Craftsmanship digital cockpit oleh DerreX untuk Android.", "about"),
+      AnnouncementMessage("pro_15", AnnouncementCategory.PREMIUM_VIBES, "DRXGameBooster: Craftsmanship digital cockpit oleh DerreX untuk Android.", "about"),
 
       // 6. DRX Community (15)
       AnnouncementMessage("com_01", AnnouncementCategory.COMMUNITY, "DRX COMMUNITY: Terima kasih telah menjadi bagian dari perjalanan DRX.", "about"),
-      AnnouncementMessage("com_02", AnnouncementCategory.COMMUNITY, "Keep supporting DRX GAME TURBO PRO!", "about"),
+      AnnouncementMessage("com_02", AnnouncementCategory.COMMUNITY, "Keep supporting DRXGameBooster!", "about"),
       AnnouncementMessage("com_03", AnnouncementCategory.COMMUNITY, "More improvements, better gaming experience.", "update_log"),
       AnnouncementMessage("com_04", AnnouncementCategory.COMMUNITY, "DRX FAMILY — Power Your Game.", "about"),
       AnnouncementMessage("com_05", AnnouncementCategory.COMMUNITY, "Bergabunglah dengan DRX Official Channel di WhatsApp melalui halaman About.", "about"),
-      AnnouncementMessage("com_06", AnnouncementCategory.COMMUNITY, "Terima kasih kepada seluruh komunitas dan Nanay atas dukungan bagi DRX GAME TURBO PRO.", "about"),
+      AnnouncementMessage("com_06", AnnouncementCategory.COMMUNITY, "Terima kasih kepada seluruh komunitas dan Nanay atas dukungan bagi DRXGameBooster.", "about"),
       AnnouncementMessage("com_07", AnnouncementCategory.COMMUNITY, "Punya ide fitur baru? Bagikan masukanmu di komunitas resmi DerreX!", "about"),
       AnnouncementMessage("com_08", AnnouncementCategory.COMMUNITY, "DRX COMMUNITY: Ikuti YouTube DerreXSA dan TikTok @ahmdmlyadi_ untuk info pembaruan.", "about"),
       AnnouncementMessage("com_09", AnnouncementCategory.COMMUNITY, "Bersama membangun pengalaman gaming companion Android yang bersih, jujur, dan modern.", "about"),
-      AnnouncementMessage("com_10", AnnouncementCategory.COMMUNITY, "DRX GAME TURBO PRO — Dibuat oleh DerreX untuk para gamer Android.", "about"),
+      AnnouncementMessage("com_10", AnnouncementCategory.COMMUNITY, "DRXGameBooster — Dibuat oleh DerreX untuk para gamer Android.", "about"),
       AnnouncementMessage("com_11", AnnouncementCategory.COMMUNITY, "Bagikan tangkapan layar setup favoritmu bersama teman mabar hari ini.", "customization"),
       AnnouncementMessage("com_12", AnnouncementCategory.COMMUNITY, "Setiap pembaruan DRX lahir dari umpan balik nyata para pengguna Android di Indonesia & global.", "update_log"),
-      AnnouncementMessage("com_13", AnnouncementCategory.COMMUNITY, "Dukung kreator independen Android dengan membagikan DRX GAME TURBO PRO ke skuadmu.", "about"),
+      AnnouncementMessage("com_13", AnnouncementCategory.COMMUNITY, "Dukung kreator independen Android dengan membagikan DRXGameBooster ke skuadmu.", "about"),
       AnnouncementMessage("com_14", AnnouncementCategory.COMMUNITY, "Cek profil supporter resmi @naila27302 dan dukung terus ekosistem DRX.", "about"),
       AnnouncementMessage("com_15", AnnouncementCategory.COMMUNITY, "Komunitas solid dimulai dari permainan yang sportif dan saling menghargai.", "home"),
 

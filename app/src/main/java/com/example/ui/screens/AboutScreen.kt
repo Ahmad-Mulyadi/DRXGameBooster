@@ -399,7 +399,7 @@ fun AboutScreen(
               .padding(16.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          AppInfoKeyRow("Application Name", "DRX GAME TURBO PRO")
+          AppInfoKeyRow("Application Name", "DRXGameBooster")
           AppInfoKeyRow("Developer", "DerreX")
           AppInfoKeyRow("Supported By", "Nanay")
           AppInfoKeyRow("Category", "Gaming Companion")
@@ -471,7 +471,7 @@ fun AboutScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         Text(
-          text = "DRX GAME TURBO PRO",
+          text = "DRXGameBooster",
           style = MaterialTheme.typography.titleMedium.copy(
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.2.sp,

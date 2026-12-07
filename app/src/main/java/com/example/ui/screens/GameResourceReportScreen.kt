@@ -112,7 +112,7 @@ fun GameResourceReportScreen(
               onClick = {
                 val summary =
                   buildString {
-                    appendLine("DRX GAME TURBO PRO — Game Resource Report")
+                    appendLine("DRXGameBooster — Game Resource Report")
                     reports.forEach { r ->
                       appendLine(
                         "- ${r.gameName}: ${r.sessionCount} sessions | ${TimeAndSizeFormatters.formatDurationCompact(r.totalPlaytimeMs, isIndo)} | Est. Battery -${r.estimatedTotalBatteryDrainPercent}% | Peak ${String.format(Locale.US, "%.1f°C", r.peakTempC)}"

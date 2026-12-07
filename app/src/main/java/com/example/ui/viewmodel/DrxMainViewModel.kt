@@ -88,9 +88,14 @@ import com.example.system.AnnouncementSchedulePlanner
 import com.example.system.AnnouncementScheduler
 import com.example.system.AutoFpsBoostState
 import com.example.system.AutoFpsBoosterCoordinator
+import com.example.system.DrxImageUtils
 import com.example.system.DrxMediaStorageManager
+import com.example.system.DrxOtaConfig
 import com.example.system.DrxPerformanceEngine
 import com.example.system.DrxRemoteSyncWorker
+import com.example.system.DrxSmartStartupEngine
+import com.example.system.DrxStartupEngineState
+import com.example.system.DrxUpdateManager
 import com.example.system.FloatingSidebarService
 import com.example.system.GameResourceReportEngine
 import com.example.system.GameStatsCollector
@@ -98,6 +103,7 @@ import com.example.system.GamingAssistantEngine
 import com.example.system.GamingFocusModeController
 import com.example.system.GamingFocusUiState
 import com.example.system.GamingHealthEngine
+import com.example.system.OtaFetchErrorKind
 import com.example.system.PreGameCheckEngine
 import com.example.system.ScreenRecorderStateHolder
 import com.example.system.SecurityAuditEngine
@@ -106,10 +112,17 @@ import com.example.system.SessionIntelligenceEngine
 import com.example.system.SmartFloatingSessionManager
 import com.example.system.SmartFloatingSessionSnapshot
 import com.example.system.SmartStorageInspectorEngine
+import com.example.system.StartupDeviceProfile
+import com.example.system.StartupExecutionHooks
+import com.example.system.StartupStageId
+import com.example.system.StartupStepStatus
+import com.example.system.StartupUpdateCheckSnapshot
 import com.example.system.SystemTweaksManager
 import com.example.system.TelemetryMonitor
 import com.example.system.TimeAndSizeFormatters
+import com.example.system.UpdateCheckWorker
 import com.example.system.sanitizeFinite
+import com.example.i18n.stringsFor
 import com.example.ui.screens.GameLaunchState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -352,6 +365,14 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   private val _startupStageState = MutableStateFlow(DrxStartupStageState())
   val startupStageState: StateFlow<DrxStartupStageState> = _startupStageState.asStateFlow()
 
+  private val smartStartupEngine =
+    DrxSmartStartupEngine(
+      ioDispatcher = Dispatchers.IO,
+      logDirProvider = { File(appContext.filesDir, "logs") },
+    )
+  val startupEngineState: StateFlow<DrxStartupEngineState> = smartStartupEngine.state
+  private var startupEngineJob: Job? = null
+
   private var focusTimerJob: Job? = null
   private var launchPrepJob: Job? = null
   private var launchCommitJob: Job? = null
@@ -512,59 +533,218 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     )
 
   init {
+    observeStartupProgressBridge()
     telemetryMonitor.startFpsMonitoring()
     observePersistedMonitoringState()
     startTelemetryLoop()
     observeRecorderTimelineEvents()
-    syncAnnouncementSchedule(forceReschedule = false)
-    syncPersistentFloatingOverlayOnStartup()
-    DrxRemoteSyncWorker.enqueuePeriodic(appContext)
-    syncRemoteControl(forcePopupCheck = true)
-    runStartupInitialization()
   }
 
-  private fun runStartupInitialization() {
-    viewModelScope.launch(Dispatchers.IO) {
-      _startupStageState.value =
-        DrxStartupStageState(
-          progress = 0.22f,
-          stageTitleId = "Memuat preferensi & tema DRX...",
-          stageTitleEn = "Loading DRX preferences & theme...",
-          isLocalReady = false,
-        )
-      runCatching { prefs.prefsFlow.first() }
-
-      _startupStageState.value =
-        DrxStartupStageState(
-          progress = 0.48f,
-          stageTitleId = "Memindai game terpasang & database Room...",
-          stageTitleEn = "Scanning installed games & Room database...",
-          isLocalReady = false,
-        )
-      runCatching { scanInstalledGamesInternal(autoSeed = true) }
-
-      _startupStageState.value =
-        DrxStartupStageState(
-          progress = 0.74f,
-          stageTitleId = "Menyiapkan telemetri & diagnostik sistem...",
-          stageTitleEn = "Preparing telemetry & system diagnostics...",
-          isLocalReady = false,
-        )
-      runCatching { refreshSystemStates() }
-      runCatching { refreshFloatingShortcuts() }
-      runCatching { refreshGamingAssistant(null) }
-      runCatching { refreshSecurityAudit() }
-      runCatching { refreshBackgroundActivityDetector() }
-      runCatching { refreshGameModeCompatibility(null) }
-
-      _startupStageState.value =
-        DrxStartupStageState(
-          progress = 0.88f,
-          stageTitleId = "Memeriksa status pembaruan OTA...",
-          stageTitleEn = "Checking OTA update status...",
-          isLocalReady = true,
-        )
+  private fun observeStartupProgressBridge() {
+    viewModelScope.launch {
+      smartStartupEngine.state.collect { engine ->
+        _startupStageState.value =
+          DrxStartupStageState(
+            progress = engine.progress,
+            stageTitleId = "${engine.currentStageTitleId} • ${engine.currentItemLabelId}",
+            stageTitleEn = "${engine.currentStageTitleEn} • ${engine.currentItemLabelEn}",
+            isLocalReady = engine.isMandatoryReady,
+          )
+      }
     }
+  }
+
+  fun startStartupEngineIfNeeded(
+    updateViewModel: DrxUpdateViewModel? = null,
+    toolsViewModel: DrxToolsViewModel? = null,
+    notificationsViewModel: DrxNotificationsViewModel? = null,
+  ) {
+    val cur = smartStartupEngine.state.value
+    if (cur.hasDismissedToDashboard || cur.isMandatoryReady || startupEngineJob?.isActive == true) {
+      return
+    }
+    startupEngineJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        val localUpdateManager = updateViewModel?.updateManager ?: DrxUpdateManager(appContext)
+        val hooks =
+          StartupExecutionHooks(
+            inspectDeviceProfile = { StartupDeviceProfile.inspect(appContext) },
+            readInstalledPackageVersion = {
+              localUpdateManager.getInstalledVersionName() to localUpdateManager.getInstalledVersionCode()
+            },
+            isInternetAvailable = {
+              DrxControlRemoteRepository.isNetworkAvailable(appContext)
+            },
+            checkUpdateManifestAndCompare = {
+              val installedName = localUpdateManager.getInstalledVersionName()
+              val installedCode = localUpdateManager.getInstalledVersionCode()
+              if (updateViewModel != null) {
+                val ui = updateViewModel.awaitStartupUpdateCheck(timeoutMs = 3500L)
+                StartupUpdateCheckSnapshot(
+                  installedVersionName = installedName,
+                  installedVersionCode = installedCode,
+                  latestVersionName = ui.selectedManifest?.versionName,
+                  latestVersionCode = ui.selectedManifest?.versionCode,
+                  isOnline = !ui.isOffline,
+                  pipelineState = ui.pipelineState,
+                  policyState = ui.policyState,
+                  hasValidUpdatePayload =
+                    (ui.selectedManifest?.downloadUrl?.isNotBlank() == true) ||
+                      (ui.stagedApkFile?.exists() == true),
+                  errorKind = ui.errorKind,
+                  errorDetail = ui.errorMessage,
+                )
+              } else {
+                val online = DrxControlRemoteRepository.isNetworkAvailable(appContext)
+                StartupUpdateCheckSnapshot(
+                  installedVersionName = installedName,
+                  installedVersionCode = installedCode,
+                  latestVersionName = installedName,
+                  latestVersionCode = installedCode,
+                  isOnline = online,
+                  pipelineState =
+                    if (online) com.example.data.model.DrxUpdatePipelineState.UP_TO_DATE
+                    else com.example.data.model.DrxUpdatePipelineState.OFFLINE,
+                  policyState = com.example.data.model.UpdateOfferPolicyState.NONE,
+                  hasValidUpdatePayload = false,
+                  errorKind = if (online) OtaFetchErrorKind.NONE else OtaFetchErrorKind.OFFLINE,
+                )
+              }
+            },
+            reconcileStaleUpdateState = { installedVc ->
+              updateViewModel?.reconcileInstalledVersionOnStartup()
+                ?: run {
+                  prefs.clearStaleUpdateStateIfMatched(installedVc, clearCachedManifest = false)
+                  localUpdateManager.cleanupObsoleteLocalUpdates(installedVc)
+                }
+            },
+            loadApplicationConfig = { profile ->
+              val dbWritable = runCatching { database.openHelper.readableDatabase.isOpen }.getOrDefault(false)
+              "Room v11 (${if (dbWritable) "open" else "init"}) • ${profile.tier.labelEn}"
+            },
+            loadUserPreferencesAndTheme = {
+              val loaded = prefs.prefsFlow.first()
+              "${loaded.themePreset.name} • ${loaded.language.name}"
+            },
+            loadGameDatabaseAndProfiles = { _ ->
+              scanInstalledGamesInternal(autoSeed = true)
+              val gameCount = repository.getAllGamesSnapshot().count { it.isInstalled && !it.isArchived }
+              val profileCount = repository.getAllGameProfileAutomationsSnapshot().size
+              "$gameCount games • $profileCount profiles"
+            },
+            loadNotificationData = {
+              notificationsViewModel?.refreshNotificationAccess()
+              val notifCount = repository.gameNotifications.first().size
+              val remindersCount = repository.gameEventReminders.first().size
+              "$notifCount alerts • $remindersCount reminders"
+            },
+            loadUpdateConfiguration = {
+              UpdateCheckWorker.enqueuePeriodicCheck(appContext)
+              DrxRemoteSyncWorker.enqueuePeriodic(appContext)
+              runCatching { announcementScheduler.syncSchedule(forceReschedule = false) }
+              runCatching { syncRemoteControlInternal(forcePopupCheck = true) }
+              "OTA=${DrxOtaConfig.REPOSITORY_DISPLAY}"
+            },
+            loadLocalStorageAndSessions = { _ ->
+              val sessionsCount = repository.allSessions.first().size
+              refreshUsageStatsInternal()
+              val cacheKb = ((appContext.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) / 1024L).coerceAtLeast(0L)
+              "$sessionsCount sessions • ${cacheKb}KB cache"
+            },
+            prepareMainDashboardAndNavigation = { profile ->
+              val curPrefs = prefs.prefsFlow.first()
+              val s = stringsFor(curPrefs.language)
+              if (curPrefs.customWallpaperPath.isNotBlank() && profile.tier.enableHeavyWarmups) {
+                runCatching {
+                  DrxImageUtils.decodeSampledImageBitmap(
+                    curPrefs.customWallpaperPath,
+                    maxWidthPx = 720,
+                    maxHeightPx = 1280,
+                  )
+                }
+              }
+              "${s.appName} • 5 tabs"
+            },
+            prepareGameLibraryInterface = { profile ->
+              val limit = profile.tier.iconPreloadLimit
+              val installedGamesList = repository.getAllGamesSnapshot().filter { it.isInstalled && !it.isArchived }
+              var cachedIcons = 0
+              if (limit > 0) {
+                installedGamesList.take(limit).forEach { game ->
+                  if (tweaksManager.loadAppIcon(game.packageName) != null) cachedIcons++
+                }
+              }
+              "${installedGamesList.size} games • $cachedIcons icons cached"
+            },
+            prepareToolsSettingsProfileInterfaces = { _ ->
+              refreshSystemStatesInternal(refreshUsage = false)
+              refreshFloatingShortcutsInternal()
+              val eqSize = toolsViewModel?.eqBands?.value?.size ?: 0
+              "${_permissionStates.value.size} perms • ${eqSize} EQ bands"
+            },
+            prepareFloatingHudAndSidebar = { _ ->
+              FloatingOverlayStatusTracker.refreshBatteryOptimization(appContext)
+              val curPrefs = prefs.prefsFlow.first()
+              if (
+                curPrefs.floatingSidebarEnabled &&
+                !curPrefs.floatingAutoGameControlEnabled &&
+                tweaksManager.canDrawOverlays() &&
+                !FloatingSidebarService.isRunning
+              ) {
+                withContext(Dispatchers.Main) { setFloatingSidebar(true) }
+                StartupStepStatus.SUCCESS to "Persistent Always-On active"
+              } else {
+                StartupStepStatus.DEFERRED_ON_DEMAND to "On-demand lightweight ready"
+              }
+            },
+            prepareUpdateCenterInterface = {
+              val latest = com.example.data.model.DrxUpdateCatalog.latestVersion
+              "Catalog v$latest ready"
+            },
+            initCpuRamBatteryFpsMonitoring = { _ ->
+              val curPrefs = prefs.prefsFlow.first()
+              if (curPrefs.deviceMonitoringActive) {
+                telemetryMonitor.startFpsMonitoring()
+              }
+              val snap = telemetryMonitor.readSnapshot()
+              _telemetry.value = snap
+              val freeMb = snap.memoryInfo.availBytes / (1024L * 1024L)
+              "${snap.uiFps.toInt()} UI FPS • ${freeMb}MB free"
+            },
+            initGameDetectionAndSessionTracker = {
+              val hasUsage = tweaksManager.hasUsageStatsPermission()
+              if (hasUsage) "UsageStats active" else "Manual/Intent detection ready"
+            },
+            initDiagnosticEngine = { profile ->
+              refreshGamingAssistantInternal(null)
+              refreshSecurityAuditInternal()
+              refreshGameModeCompatibilityInternal(null)
+              if (profile.tier.enableHeavyWarmups) {
+                refreshBackgroundActivityDetectorInternal()
+              }
+              "Assistant, Security & GameMode ready"
+            },
+            initFocusModeAndNotifications = {
+              val dnd = tweaksManager.isDndEnabled()
+              if (dnd) "DND active • Focus ready" else "Focus standby"
+            },
+            initLazyMediaAndControlIsland = {
+              val isRec = ScreenRecorderStateHolder.state.value.isRecording
+              val msg = if (isRec) "Recording active" else "Screen Recorder & HUD deferred on-demand"
+              StartupStepStatus.DEFERRED_ON_DEMAND to msg
+            },
+            initUpdateManagerFeature = {
+              updateViewModel?.refreshInstallPermissionState()
+              val canInstall = localUpdateManager.canRequestPackageInstalls()
+              if (canInstall) "Installer permission granted" else "Installer standby"
+            },
+          )
+        smartStartupEngine.startIfNeeded(hooks)
+      }
+  }
+
+  fun markStartupTransitionComplete() {
+    smartStartupEngine.markTransitionComplete()
   }
 
   private fun observePersistedMonitoringState() {
@@ -903,6 +1083,10 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun refreshSystemStates() {
+    refreshSystemStatesInternal(refreshUsage = true)
+  }
+
+  private fun refreshSystemStatesInternal(refreshUsage: Boolean) {
     try {
       _permissionStates.value = tweaksManager.getAllPermissionStates()
       _dndEnabled.value = tweaksManager.isDndEnabled()
@@ -911,20 +1095,26 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       FloatingOverlayStatusTracker.refreshBatteryOptimization(appContext)
     } catch (_: Throwable) {
     }
-    refreshUsageStats()
+    if (refreshUsage) {
+      refreshUsageStats()
+    }
   }
 
   fun refreshUsageStats() {
     viewModelScope.launch(Dispatchers.IO) {
-      try {
-        _appUsageStats.value = tweaksManager.queryRecentAppUsage()
-        val trackedPkgs =
-          (games.value.map { it.packageName } + allSessions.value.map { it.gamePackageName }).toSet()
-        if (trackedPkgs.isNotEmpty()) {
-          _systemGameUsageMap.value = gameStatsCollector.queryBatchSystemUsage(trackedPkgs)
-        }
-      } catch (_: Throwable) {
+      refreshUsageStatsInternal()
+    }
+  }
+
+  private suspend fun refreshUsageStatsInternal() {
+    try {
+      _appUsageStats.value = tweaksManager.queryRecentAppUsage()
+      val trackedPkgs =
+        (games.value.map { it.packageName } + allSessions.value.map { it.gamePackageName }).toSet()
+      if (trackedPkgs.isNotEmpty()) {
+        _systemGameUsageMap.value = gameStatsCollector.queryBatchSystemUsage(trackedPkgs)
       }
+    } catch (_: Throwable) {
     }
   }
 
@@ -1762,9 +1952,13 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   fun refreshFloatingShortcuts() {
     viewModelScope.launch(Dispatchers.IO) {
-      val currentPrefs = prefs.prefsFlow.first()
-      _floatingShortcuts.value = tweaksManager.resolveFloatingAppShortcuts(currentPrefs.floatingPinnedApps)
+      refreshFloatingShortcutsInternal()
     }
+  }
+
+  private suspend fun refreshFloatingShortcutsInternal() {
+    val currentPrefs = prefs.prefsFlow.first()
+    _floatingShortcuts.value = tweaksManager.resolveFloatingAppShortcuts(currentPrefs.floatingPinnedApps)
   }
 
   fun setFloatingSidebar(
@@ -2154,7 +2348,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
     val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     val sb = StringBuilder()
-    sb.appendLine("DRX GAME TURBO PRO v${com.example.BuildConfig.VERSION_NAME} — Session Timeline")
+    sb.appendLine("DRXGameBooster v${com.example.BuildConfig.VERSION_NAME} — Session Timeline")
     sb.appendLine(if (isIndo) "Total Event: ${events.size}" else "Total Events: ${events.size}")
     sb.appendLine("--------------------------------------------------")
     events.sortedBy { it.timestampMs }.forEach { ev ->
@@ -2861,16 +3055,20 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   fun refreshGameModeCompatibility(targetPackageName: String? = null) {
     viewModelScope.launch(Dispatchers.IO) {
-      val pref = prefs.prefsFlow.first()
-      val isIndo = pref.language == LanguageMode.INDONESIAN
-      val pkg = targetPackageName ?: games.value.firstOrNull()?.packageName
-      _gameModeCompatInfo.value =
-        DrxPerformanceEngine.inspectGameModeCompatibility(
-          context = appContext,
-          targetPackageName = pkg,
-          isIndo = isIndo,
-        )
+      refreshGameModeCompatibilityInternal(targetPackageName)
     }
+  }
+
+  private suspend fun refreshGameModeCompatibilityInternal(targetPackageName: String? = null) {
+    val pref = prefs.prefsFlow.first()
+    val isIndo = pref.language == LanguageMode.INDONESIAN
+    val pkg = targetPackageName ?: games.value.firstOrNull()?.packageName
+    _gameModeCompatInfo.value =
+      DrxPerformanceEngine.inspectGameModeCompatibility(
+        context = appContext,
+        targetPackageName = pkg,
+        isIndo = isIndo,
+      )
   }
 
   suspend fun evaluateGameHealthV2For(
@@ -2957,39 +3155,47 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   fun refreshGamingAssistant(selectedGame: GameEntity? = null) {
     viewModelScope.launch(Dispatchers.IO) {
-      val currentPrefs = prefs.prefsFlow.first()
-      val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
-      val snap = telemetryMonitor.readSnapshot()
-      val recentNet = repository.recentNetworkTests.first().firstOrNull()
-      val sessionsList = allSessions.value
-      val targetGame = selectedGame ?: games.value.maxByOrNull { it.lastPlayedAt }
-      _gamingAssistantDigest.value =
-        GamingAssistantEngine.buildDigest(
-          selectedGame = targetGame,
-          telemetry = snap,
-          sessions = sessionsList,
-          latestNetworkTest = recentNet,
-          isIndo = isIndo,
-        )
+      refreshGamingAssistantInternal(selectedGame)
     }
+  }
+
+  private suspend fun refreshGamingAssistantInternal(selectedGame: GameEntity? = null) {
+    val currentPrefs = prefs.prefsFlow.first()
+    val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
+    val snap = telemetryMonitor.readSnapshot()
+    val recentNet = repository.recentNetworkTests.first().firstOrNull()
+    val sessionsList = allSessions.value
+    val targetGame = selectedGame ?: games.value.maxByOrNull { it.lastPlayedAt }
+    _gamingAssistantDigest.value =
+      GamingAssistantEngine.buildDigest(
+        selectedGame = targetGame,
+        telemetry = snap,
+        sessions = sessionsList,
+        latestNetworkTest = recentNet,
+        isIndo = isIndo,
+      )
   }
 
   fun refreshSecurityAudit() {
     viewModelScope.launch(Dispatchers.IO) {
-      val currentPrefs = prefs.prefsFlow.first()
-      val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
-      val mediaBytes = runCatching { DrxMediaStorageManager.loadGalleryItems(appContext).sumOf { it.sizeBytes } }.getOrDefault(0L)
-      val isRec = ScreenRecorderStateHolder.state.value.isRecording
-      _securityAudit.value =
-        SecurityAuditEngine.inspectSecurityAndPrivacy(
-          context = appContext,
-          tweaksManager = tweaksManager,
-          mediaFootprintBytes = mediaBytes,
-          isRecorderActive = isRec,
-          isMicPreviewActive = false,
-          isIndo = isIndo,
-        )
+      refreshSecurityAuditInternal()
     }
+  }
+
+  private suspend fun refreshSecurityAuditInternal() {
+    val currentPrefs = prefs.prefsFlow.first()
+    val isIndo = currentPrefs.language == LanguageMode.INDONESIAN
+    val mediaBytes = runCatching { DrxMediaStorageManager.loadGalleryItems(appContext).sumOf { it.sizeBytes } }.getOrDefault(0L)
+    val isRec = ScreenRecorderStateHolder.state.value.isRecording
+    _securityAudit.value =
+      SecurityAuditEngine.inspectSecurityAndPrivacy(
+        context = appContext,
+        tweaksManager = tweaksManager,
+        mediaFootprintBytes = mediaBytes,
+        isRecorderActive = isRec,
+        isMicPreviewActive = false,
+        isIndo = isIndo,
+      )
   }
 
   fun logPermissionAction(permissionKey: String, actionLabel: String, granted: Boolean) {
@@ -3046,16 +3252,20 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   fun refreshBackgroundActivityDetector() {
     viewModelScope.launch(Dispatchers.IO) {
-      val gamePkgs = games.value.map { it.packageName }.toSet()
-      val hasAccess = tweaksManager.hasUsageStatsPermission()
-      val candidates =
-        SessionIntelligenceEngine.detectBackgroundActivity(
-          context = appContext,
-          gamePackages = gamePkgs,
-          hasUsageAccess = hasAccess,
-        )
-      _backgroundActivityCandidates.value = candidates
+      refreshBackgroundActivityDetectorInternal()
     }
+  }
+
+  private suspend fun refreshBackgroundActivityDetectorInternal() {
+    val gamePkgs = games.value.map { it.packageName }.toSet()
+    val hasAccess = tweaksManager.hasUsageStatsPermission()
+    val candidates =
+      SessionIntelligenceEngine.detectBackgroundActivity(
+        context = appContext,
+        gamePackages = gamePkgs,
+        hasUsageAccess = hasAccess,
+      )
+    _backgroundActivityCandidates.value = candidates
   }
 
   fun buildSessionExportReportJson(): String =
@@ -3155,33 +3365,37 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   fun syncRemoteControl(forcePopupCheck: Boolean = false) {
     viewModelScope.launch(Dispatchers.IO) {
-      _controlSyncState.value = DrxControlSyncState.SYNCING
-      val currentPrefs = prefs.prefsFlow.first()
-      val result =
-        DrxControlRemoteRepository.syncBootstrap(
-          context = appContext,
-          prefs = currentPrefs,
-          prefsStore = prefs,
-          repository = repository,
+      syncRemoteControlInternal(forcePopupCheck = forcePopupCheck)
+    }
+  }
+
+  private suspend fun syncRemoteControlInternal(forcePopupCheck: Boolean = false) {
+    _controlSyncState.value = DrxControlSyncState.SYNCING
+    val currentPrefs = prefs.prefsFlow.first()
+    val result =
+      DrxControlRemoteRepository.syncBootstrap(
+        context = appContext,
+        prefs = currentPrefs,
+        prefsStore = prefs,
+        repository = repository,
+      )
+    _controlSyncState.value = result.syncState
+    _controlSyncMessage.value = result.statusMessage
+    result.latestUpdate?.let { _latestRemoteUpdate.value = it }
+    if (result.config?.maintenanceEnabled == false) {
+      _maintenanceDismissedThisSession.value = false
+    }
+    if (forcePopupCheck) {
+      val refreshedPrefs = prefs.prefsFlow.first()
+      val candidate =
+        DrxControlRemoteRepository.pickPopupCandidate(
+          announcements = result.announcements,
+          prefs = refreshedPrefs,
         )
-      _controlSyncState.value = result.syncState
-      _controlSyncMessage.value = result.statusMessage
-      result.latestUpdate?.let { _latestRemoteUpdate.value = it }
-      if (result.config?.maintenanceEnabled == false) {
-        _maintenanceDismissedThisSession.value = false
-      }
-      if (forcePopupCheck) {
-        val refreshedPrefs = prefs.prefsFlow.first()
-        val candidate =
-          DrxControlRemoteRepository.pickPopupCandidate(
-            announcements = result.announcements,
-            prefs = refreshedPrefs,
-          )
-        if (candidate != null) {
-          prefs.recordPopupShown(candidate.id)
-          _activePopupAnnouncement.value = candidate
-          DrxControlRemoteRepository.recordAnnouncementView(refreshedPrefs, candidate.id)
-        }
+      if (candidate != null) {
+        prefs.recordPopupShown(candidate.id)
+        _activePopupAnnouncement.value = candidate
+        DrxControlRemoteRepository.recordAnnouncementView(refreshedPrefs, candidate.id)
       }
     }
   }
@@ -3288,7 +3502,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       val notif =
         NotificationCompat.Builder(appContext, channelId)
           .setSmallIcon(R.mipmap.ic_launcher)
-          .setContentTitle("DRX GAME TURBO PRO")
+          .setContentTitle("DRXGameBooster")
           .setContentText(text)
           .setAutoCancel(true)
           .build()

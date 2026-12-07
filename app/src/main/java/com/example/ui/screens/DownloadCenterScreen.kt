@@ -104,7 +104,7 @@ fun DownloadCenterScreen(
     item {
       DrxScreenHeader(
         title = if (isIndo) "Pusat Build & Unduhan" else "Build & Download Center",
-        subtitle = "DRX GAME TURBO PRO v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+        subtitle = "DRXGameBooster v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
         onBack = onBack,
       )
     }

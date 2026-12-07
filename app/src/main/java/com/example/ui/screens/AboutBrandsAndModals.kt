@@ -353,7 +353,7 @@ internal fun AboutDetailModal(
         AboutModalType.PRIVACY_POLICY -> {
           DrxStatusPill(text = "100% LOCAL PROCESSING", color = drxColors.optimalGreen)
           Text(
-            "DRX GAME TURBO PRO dibangun dengan prinsip privasi penuh di perangkat pengguna:",
+            "DRXGameBooster dibangun dengan prinsip privasi penuh di perangkat pengguna:",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
           )
@@ -368,12 +368,12 @@ internal fun AboutDetailModal(
         AboutModalType.TERMS_OF_SERVICE -> {
           DrxStatusPill(text = "ANDROID SYSTEM COMPLIANCE", color = drxColors.neonCyan)
           Text(
-            "Ketentuan Penggunaan DRX GAME TURBO PRO oleh DerreX:",
+            "Ketentuan Penggunaan DRXGameBooster oleh DerreX:",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
           )
           Text(
-            "1. DRX GAME TURBO PRO adalah aplikasi Gaming Companion resmi yang hanya memanfaatkan layanan sistem resmi Android tanpa root, tanpa modifikasi file game (.apk/.obb), dan tanpa intervensi tidak sah.\n\n" +
+            "1. DRXGameBooster adalah aplikasi Gaming Companion resmi yang hanya memanfaatkan layanan sistem resmi Android tanpa root, tanpa modifikasi file game (.apk/.obb), dan tanpa intervensi tidak sah.\n\n" +
               "2. Fitur seperti penggunaan CPU (%) atau injeksi audio ke proses eksternal mengikuti kebijakan keamanan Android OEM pada masing-masing perangkat.\n\n" +
               "3. Tautan sosial resmi milik DerreX dan Nanay ditujukan untuk informasi komunitas dan pembaruan resmi.",
             style = MaterialTheme.typography.bodySmall,

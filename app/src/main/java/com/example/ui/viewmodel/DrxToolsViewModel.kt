@@ -554,7 +554,7 @@ class DrxToolsViewModel(application: Application) : AndroidViewModel(application
       val notif =
         NotificationCompat.Builder(appContext, channelId)
           .setSmallIcon(R.mipmap.ic_launcher)
-          .setContentTitle("DRX GAME TURBO PRO")
+          .setContentTitle("DRXGameBooster")
           .setContentText("Gaming Timer finished!")
           .setAutoCancel(true)
           .build()

@@ -250,7 +250,7 @@ class DrxV135FeaturesTests {
       )
     val jsonStr = SessionIntelligenceEngine.formatExportJson(summary, sessions, health)
     val parsed = JSONObject(jsonStr)
-    assertEquals("DRX GAME TURBO PRO", parsed.getString("app"))
+    assertEquals("DRXGameBooster", parsed.getString("app"))
     assertEquals(1, parsed.getInt("totalSessionsCount"))
     assertEquals(health.score, parsed.getJSONObject("gameHealthScore").getInt("score"))
     assertEquals(1, parsed.getJSONArray("sessions").length())
@@ -389,6 +389,8 @@ class DrxV135FeaturesTests {
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("gaming_assistant_screen").assertIsDisplayed()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) { vm.gamingAssistantDigest.value != null }
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("assistant_apply_profile_btn").assertIsDisplayed()
   }
 
@@ -409,6 +411,8 @@ class DrxV135FeaturesTests {
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("security_privacy_screen").assertIsDisplayed()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) { vm.securityAudit.value != null }
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("security_integrity_card").assertIsDisplayed()
   }
 

@@ -264,8 +264,8 @@ class DrxV1513UpdateFixTests {
       {
         "appName": "DRX GAME TURBO PRO",
         "packageName": "com.derrex.gameturbo",
-        "versionName": "1.52.0",
-        "versionCode": 16,
+        "versionName": "1.53.0",
+        "versionCode": 17,
         "apkType": "debug",
         "downloadUrl": "",
         "releaseNotes": "Catatan pengujian debug tanpa aset APK"
@@ -286,7 +286,7 @@ class DrxV1513UpdateFixTests {
     }
 
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      updateVm.uiState.value.selectedManifest?.versionName == "1.52.0"
+      updateVm.uiState.value.selectedManifest?.versionName == "1.53.0"
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("update_center_list")

@@ -1693,9 +1693,9 @@ class FloatingSidebarService : Service() {
 
     val title =
       if (!session.gameName.isNullOrBlank()) {
-        "DRX GAME TURBO PRO • ${session.gameName}"
+        "DRXGameBooster • ${session.gameName}"
       } else {
-        "DRX GAME TURBO PRO"
+        "DRXGameBooster"
       }
     val text =
       when {
@@ -1734,7 +1734,7 @@ class FloatingSidebarService : Service() {
   private fun updateSessionNotification(session: SmartFloatingSessionSnapshot) {
     if (explicitStopRequested || !isRunning) return
     val isIndo = currentPrefs.language.code == "id"
-    val nextTitle = session.gameName ?: "DRX GAME TURBO PRO"
+    val nextTitle = session.gameName ?: "DRXGameBooster"
     val nextText =
       if (session.hasLiveSession) session.formatStatusBanner(isIndo = isIndo)
       else "standby:${isManualAlwaysOnMode}"

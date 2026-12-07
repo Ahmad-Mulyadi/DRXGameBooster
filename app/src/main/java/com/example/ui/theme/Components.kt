@@ -359,7 +359,7 @@ fun DrxLogoBadge(size: Dp = 40.dp, modifier: Modifier = Modifier) {
   ) {
     Image(
       painter = painterResource(id = R.drawable.drx_logo_noborder),
-      contentDescription = "DRX GAME TURBO PRO Logo",
+      contentDescription = "DRXGameBooster Logo",
       contentScale = ContentScale.Fit,
       modifier = Modifier.fillMaxSize(),
     )

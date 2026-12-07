@@ -44,7 +44,7 @@ fun DrxAnimatedGifLogo(
   animationsEnabled: Boolean,
   modifier: Modifier = Modifier,
   @RawRes gifResId: Int = R.raw.drx_logo_reveal,
-  contentDescription: String = "DRX GAME TURBO PRO Logo",
+  contentDescription: String = "DRXGameBooster Logo",
 ) {
   val context = LocalContext.current
   val isInspection = LocalInspectionMode.current

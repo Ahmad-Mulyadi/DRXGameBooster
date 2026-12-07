@@ -44,7 +44,7 @@ class DrxCoreTests {
   fun `bilingual strings and all 10 voice presets resolve properly`() {
     val id = stringsFor(LanguageMode.INDONESIAN)
     val en = stringsFor(LanguageMode.ENGLISH)
-    assertEquals("DRX GAME TURBO PRO", id.appName)
+    assertEquals("DRXGameBooster", id.appName)
     assertEquals("Home", id.navHome)
     assertEquals("Setelan", id.navSettings)
     assertEquals("Settings", en.navSettings)
@@ -128,21 +128,22 @@ class DrxCoreTests {
   @Test
   fun `update catalog maintains newest-to-oldest order with real badges`() {
     val entries = com.example.data.model.DrxUpdateCatalog.entries
-    assertTrue(entries.size >= 15)
-    assertEquals("1.51.3", entries.first().versionNumber)
-    assertEquals("1.50.0", entries[1].versionNumber)
-    assertEquals("1.41.0", entries[2].versionNumber)
-    assertEquals("1.40.5", entries[3].versionNumber)
-    assertEquals("1.35.0", entries[4].versionNumber)
-    assertEquals("1.31.0", entries[5].versionNumber)
-    assertEquals("1.30.0", entries[6].versionNumber)
-    assertEquals("1.25.5", entries[7].versionNumber)
-    assertEquals("1.20.0", entries[8].versionNumber)
-    assertEquals("1.10.0", entries[9].versionNumber)
-    assertEquals("1.9.0", entries[10].versionNumber)
-    assertEquals("1.3.0", entries[11].versionNumber)
-    assertEquals("1.2.0", entries[12].versionNumber)
-    assertEquals("1.1.0", entries[13].versionNumber)
+    assertTrue(entries.size >= 16)
+    assertEquals("1.52.5", entries.first().versionNumber)
+    assertEquals("1.51.3", entries[1].versionNumber)
+    assertEquals("1.50.0", entries[2].versionNumber)
+    assertEquals("1.41.0", entries[3].versionNumber)
+    assertEquals("1.40.5", entries[4].versionNumber)
+    assertEquals("1.35.0", entries[5].versionNumber)
+    assertEquals("1.31.0", entries[6].versionNumber)
+    assertEquals("1.30.0", entries[7].versionNumber)
+    assertEquals("1.25.5", entries[8].versionNumber)
+    assertEquals("1.20.0", entries[9].versionNumber)
+    assertEquals("1.10.0", entries[10].versionNumber)
+    assertEquals("1.9.0", entries[11].versionNumber)
+    assertEquals("1.3.0", entries[12].versionNumber)
+    assertEquals("1.2.0", entries[13].versionNumber)
+    assertEquals("1.1.0", entries[14].versionNumber)
     assertEquals("1.0.0", entries.last().versionNumber)
     assertEquals(com.example.data.model.DrxUpdateCatalog.latestVersion, entries.first().versionNumber)
     assertTrue(entries.all { it.newFeatures.isNotEmpty() || it.improvements.isNotEmpty() })
@@ -196,7 +197,7 @@ class DrxCoreTests {
       report.pillars.map { it.id },
     )
     assertEquals(com.example.system.DiagnosticPillarSeverity.OPTIMAL, report.overallSeverity)
-    assertTrue(report.formattedShareText.contains("DRX GAME TURBO PRO"))
+    assertTrue(report.formattedShareText.contains("DRXGameBooster"))
     assertTrue(report.formattedShareText.contains("Thermal"))
   }
 
@@ -482,8 +483,8 @@ class DrxCoreTests {
 
     val idStrings = com.example.i18n.stringsFor(com.example.data.model.LanguageMode.INDONESIAN)
     val enStrings = com.example.i18n.stringsFor(com.example.data.model.LanguageMode.ENGLISH)
-    assertEquals("DRX GAME TURBO PRO", idStrings.appName)
-    assertEquals("DRX GAME TURBO PRO", enStrings.appName)
+    assertEquals("DRXGameBooster", idStrings.appName)
+    assertEquals("DRXGameBooster", enStrings.appName)
   }
 
   @Test

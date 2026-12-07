@@ -165,17 +165,13 @@ import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.LocalDrxColors
 import com.example.system.DrxImageUtils
-import com.example.system.UpdateCheckWorker
 import com.example.ui.viewmodel.DrxDiagnosticsViewModel
 import com.example.ui.viewmodel.DrxMainViewModel
 import com.example.ui.viewmodel.DrxNotificationsViewModel
 import com.example.ui.viewmodel.DrxToolsViewModel
 import com.example.ui.viewmodel.DrxUpdateViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 object MainRoutes {
   const val HOME = "home"
@@ -323,7 +319,7 @@ fun DrxRootShell(
   val activePopupAnnouncement by mainViewModel.activePopupAnnouncement.collectAsStateWithLifecycle()
   val maintenanceDismissedThisSession by mainViewModel.maintenanceDismissedThisSession.collectAsStateWithLifecycle()
   val controlSyncState by mainViewModel.controlSyncState.collectAsStateWithLifecycle()
-  val startupStageState by mainViewModel.startupStageState.collectAsStateWithLifecycle()
+  val startupEngineState by mainViewModel.startupEngineState.collectAsStateWithLifecycle()
 
   val customWallpaperBitmap by
     produceState<ImageBitmap?>(initialValue = null, key1 = prefs.customWallpaperPath) {
@@ -385,18 +381,13 @@ fun DrxRootShell(
     }
   }
 
-  var showIntro by remember { mutableStateOf(true) }
-  var otaSettled by remember { mutableStateOf(false) }
+  val showIntro = !startupEngineState.hasDismissedToDashboard
   LaunchedEffect(Unit) {
-    UpdateCheckWorker.enqueuePeriodicCheck(context)
-    mainViewModel.syncRemoteControl(forcePopupCheck = true)
-    withTimeoutOrNull(1400L) {
-      updateViewModel.uiState.first {
-        it.pipelineState != DrxUpdatePipelineState.IDLE &&
-          it.pipelineState != DrxUpdatePipelineState.CHECKING
-      }
-    }
-    otaSettled = true
+    mainViewModel.startStartupEngineIfNeeded(
+      updateViewModel = updateViewModel,
+      toolsViewModel = toolsViewModel,
+      notificationsViewModel = notificationsViewModel,
+    )
   }
 
   LaunchedEffect(prefs.preferredDisplayModeId, activity) {
@@ -1062,23 +1053,19 @@ fun DrxRootShell(
     }
     }
 
-    // Functional DRX Startup Loader Overlay (non-skippable; reflects real startup stages)
-    val isOtaSettledNow =
-      otaSettled ||
-        (updateUiState.pipelineState != DrxUpdatePipelineState.IDLE &&
-          updateUiState.pipelineState != DrxUpdatePipelineState.CHECKING)
-    val isStartupReady = startupStageState.isLocalReady && isOtaSettledNow
-    val effectiveStartupProgress =
-      when {
-        isStartupReady -> 1f
-        startupStageState.isLocalReady -> 0.90f
-        else -> startupStageState.progress
-      }
+    // Functional DRX SMART STARTUP ENGINE Overlay (non-skippable; reflects real 4-stage init)
+    val isIndo = prefs.language == LanguageMode.INDONESIAN
+    val isStartupReady = startupEngineState.isMandatoryReady
+    val effectiveStartupProgress = startupEngineState.progress
     val effectiveStartupStageLabel =
       if (isStartupReady) {
-        if (prefs.language == LanguageMode.INDONESIAN) "Siap! Membuka DRX..." else "Ready! Entering DRX..."
+        "DRX SYSTEM READY"
       } else {
-        if (prefs.language == LanguageMode.INDONESIAN) startupStageState.stageTitleId else startupStageState.stageTitleEn
+        if (isIndo) {
+          "${startupEngineState.currentStageTitleId} • ${startupEngineState.currentItemLabelId}"
+        } else {
+          "${startupEngineState.currentStageTitleEn} • ${startupEngineState.currentItemLabelEn}"
+        }
       }
 
     AnimatedVisibility(
@@ -1088,11 +1075,12 @@ fun DrxRootShell(
     ) {
       DrxCinematicIntroOverlay(
         animationsEnabled = prefs.animationsEnabled,
-        isLowRamDevice = isLowRamDevice,
+        isLowRamDevice = isLowRamDevice || startupEngineState.deviceProfile.isLowRamDevice,
         loadingProgress = effectiveStartupProgress,
         loadingStageLabel = effectiveStartupStageLabel,
         isReadyToEnter = isStartupReady,
-        onFinished = { showIntro = false },
+        startupState = startupEngineState,
+        onFinished = { mainViewModel.markStartupTransitionComplete() },
       )
     }
 

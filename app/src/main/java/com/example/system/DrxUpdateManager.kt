@@ -468,7 +468,7 @@ object UpdatePolicyEngine {
           versionName = versionName.ifBlank { BuildConfig.VERSION_NAME },
           versionCode = resolvedVersionCode,
           releaseDate = publishedDate,
-          releaseNotes = body.ifBlank { releaseTitle.ifBlank { "DRX GAME TURBO PRO $rawTag" } },
+          releaseNotes = body.ifBlank { releaseTitle.ifBlank { "DRXGameBooster $rawTag" } },
           apkType = apkType,
           downloadUrl = apkUrl,
           localFileName = apkName,
@@ -482,7 +482,7 @@ object UpdatePolicyEngine {
           forceUpdate = bodyMandatory,
           minSupportedAppVersionCode = bodyMinSupported,
           title = releaseTitle,
-          appName = "DRX GAME TURBO PRO",
+          appName = "DRXGameBooster",
           isPrerelease = false,
           isDraft = false,
         )
@@ -503,7 +503,7 @@ object UpdatePolicyEngine {
     manifests.forEach { m ->
       arr.put(
         JSONObject().apply {
-          put("appName", m.appName.ifBlank { "DRX GAME TURBO PRO" })
+          put("appName", m.appName.ifBlank { "DRXGameBooster" })
           put("packageName", m.appId)
           put("applicationId", m.appId)
           put("appId", m.appId)
@@ -537,7 +537,7 @@ object UpdatePolicyEngine {
     return JSONObject().apply {
       put("artifacts", arr)
       manifests.firstOrNull()?.let { first ->
-        put("appName", first.appName.ifBlank { "DRX GAME TURBO PRO" })
+        put("appName", first.appName.ifBlank { "DRXGameBooster" })
         put("packageName", first.appId)
         put("versionName", first.versionName)
         put("versionCode", first.versionCode)

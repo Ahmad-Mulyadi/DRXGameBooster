@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class DrxUpdateUiState(
   val pipelineState: DrxUpdatePipelineState = DrxUpdatePipelineState.IDLE,
@@ -231,6 +232,22 @@ class DrxUpdateViewModel @JvmOverloads constructor(
       val endpoints = officialEndpointsOverride ?: DrxOtaConfig.manifestEndpointCandidates()
       checkOfficialServerInternal(endpoints = endpoints, currentPrefs = currentPrefs)
     }
+  }
+
+  suspend fun reconcileInstalledVersionOnStartup(): Int =
+    reconcileInstalledVersionState()
+
+  suspend fun awaitStartupUpdateCheck(timeoutMs: Long = 3500L): DrxUpdateUiState {
+    val job = activeCheckJob
+    if (job != null && job.isActive) {
+      withTimeoutOrNull(timeoutMs) { job.join() }
+    } else if (_uiState.value.pipelineState == DrxUpdatePipelineState.IDLE && _uiState.value.lastCheckedAtMs == 0L) {
+      checkForUpdatesAuto(forceRefresh = false)
+      activeCheckJob?.let { running ->
+        withTimeoutOrNull(timeoutMs) { running.join() }
+      }
+    }
+    return _uiState.value
   }
 
   fun checkForUpdatesFromUrl(url: String) {

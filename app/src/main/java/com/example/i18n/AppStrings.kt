@@ -513,7 +513,7 @@ interface AppStrings {
 }
 
 object IndonesianStrings : AppStrings {
-  override val appName = "DRX GAME TURBO PRO"
+  override val appName = "DRXGameBooster"
   override val developerBy = "Dikembangkan oleh DerreX"
   override val greetingSubtitle = "Siap bermain dengan performa optimal"
   override val navHome = "Home"
@@ -715,18 +715,18 @@ object IndonesianStrings : AppStrings {
     "100% Lokal di Perangkat: Tanpa server eksternal, tanpa root, tanpa Accessibility Service pengintip layar, dan tidak memodifikasi file game."
   override val clearHistoryBtn = "Hapus Riwayat"
   override val resetSettingsBtn = "Reset Setelan"
-  override val aboutTitle = "About DRX GAME TURBO PRO"
+  override val aboutTitle = "About DRXGameBooster"
   override val aboutSubtitle = "Profil Developer Resmi & Informasi Aplikasi"
   override val officialDeveloperBadge = "OFFICIAL DEVELOPER"
-  override val officialDeveloperIdentity = "Official Developer of DRX GAME TURBO PRO"
+  override val officialDeveloperIdentity = "Official Developer of DRXGameBooster"
   override val developerBioParagraph1 =
-    "DRX GAME TURBO PRO merupakan project yang dikembangkan oleh DerreX dengan tujuan menghadirkan pengalaman gaming companion yang modern, praktis, dan lengkap untuk pengguna Android."
+    "DRXGameBooster merupakan project yang dikembangkan oleh DerreX dengan tujuan menghadirkan pengalaman gaming companion yang modern, praktis, dan lengkap untuk pengguna Android."
   override val developerBioParagraph2 =
     "Dibangun dengan semangat kreativitas, inovasi, dan teknologi untuk menghadirkan berbagai tools gaming dalam satu aplikasi."
   override val socialConnectionsTitle = "SOCIAL CONNECTIONS"
   override val supportedByTitle = "SUPPORTED BY"
   override val officialSupporterBadge = "OFFICIAL SUPPORTER"
-  override val supporterDescription = "Special appreciation to Nanay for supporting DRX GAME TURBO PRO."
+  override val supporterDescription = "Special appreciation to Nanay for supporting DRXGameBooster."
   override val socialCountersTitle = "DRX COMMUNITY"
   override val socialCommunityTitle = "DRX SOCIAL COMMUNITY"
   override val dataUnavailableLabel = "Data Unavailable"
@@ -981,7 +981,7 @@ object IndonesianStrings : AppStrings {
 }
 
 object EnglishStrings : AppStrings {
-  override val appName = "DRX GAME TURBO PRO"
+  override val appName = "DRXGameBooster"
   override val developerBy = "Developed by DerreX"
   override val greetingSubtitle = "Ready for smooth, focused gameplay"
   override val navHome = "Home"
@@ -1183,18 +1183,18 @@ object EnglishStrings : AppStrings {
     "100% On-Device: No external servers, no root, no Accessibility screen-reading services, and never modifies game files."
   override val clearHistoryBtn = "Clear History"
   override val resetSettingsBtn = "Reset Settings"
-  override val aboutTitle = "About DRX GAME TURBO PRO"
+  override val aboutTitle = "About DRXGameBooster"
   override val aboutSubtitle = "Official Developer Profile & Application Info"
   override val officialDeveloperBadge = "OFFICIAL DEVELOPER"
-  override val officialDeveloperIdentity = "Official Developer of DRX GAME TURBO PRO"
+  override val officialDeveloperIdentity = "Official Developer of DRXGameBooster"
   override val developerBioParagraph1 =
-    "DRX GAME TURBO PRO merupakan project yang dikembangkan oleh DerreX dengan tujuan menghadirkan pengalaman gaming companion yang modern, praktis, dan lengkap untuk pengguna Android."
+    "DRXGameBooster merupakan project yang dikembangkan oleh DerreX dengan tujuan menghadirkan pengalaman gaming companion yang modern, praktis, dan lengkap untuk pengguna Android."
   override val developerBioParagraph2 =
     "Dibangun dengan semangat kreativitas, inovasi, dan teknologi untuk menghadirkan berbagai tools gaming dalam satu aplikasi."
   override val socialConnectionsTitle = "SOCIAL CONNECTIONS"
   override val supportedByTitle = "SUPPORTED BY"
   override val officialSupporterBadge = "OFFICIAL SUPPORTER"
-  override val supporterDescription = "Special appreciation to Nanay for supporting DRX GAME TURBO PRO."
+  override val supporterDescription = "Special appreciation to Nanay for supporting DRXGameBooster."
   override val socialCountersTitle = "DRX COMMUNITY"
   override val socialCommunityTitle = "DRX SOCIAL COMMUNITY"
   override val dataUnavailableLabel = "Data Unavailable"

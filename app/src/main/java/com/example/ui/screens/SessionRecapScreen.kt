@@ -362,7 +362,7 @@ private fun RecapKpi(
 private fun formatSessionRecapShareText(recap: SessionRecapSummary, isIndo: Boolean): String {
   val dur = TimeAndSizeFormatters.formatDurationReadable(recap.durationMs, isIndo)
   return buildString {
-    appendLine("DRX GAME TURBO PRO — Session Recap")
+    appendLine("DRXGameBooster — Session Recap")
     appendLine("Game: ${recap.gameName} (${recap.packageName})")
     appendLine("Duration: $dur | Profile: ${recap.profileUsed.name}")
     appendLine("UI FPS: ${recap.avgUiFps?.toInt()?.toString() ?: "N/A"}")

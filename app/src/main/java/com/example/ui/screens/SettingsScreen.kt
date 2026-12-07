@@ -763,7 +763,7 @@ fun SettingsScreen(
             Column(modifier = Modifier.weight(1f)) {
               Text(strings.aboutTitle, style = MaterialTheme.typography.labelMedium, color = drxColors.neonCyan)
               Text(
-                "DRX GAME TURBO PRO v${BuildConfig.VERSION_NAME}",
+                "DRXGameBooster v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
               )
               Text(

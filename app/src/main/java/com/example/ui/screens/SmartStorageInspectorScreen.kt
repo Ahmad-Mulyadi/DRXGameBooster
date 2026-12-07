@@ -339,7 +339,7 @@ fun SmartStorageInspectorScreen(
     ) {
       Text(
         text =
-          if (isIndo) "Tindakan ini hanya menghapus cache sementara milik DRX GAME TURBO PRO, tanpa menyentuh data atau file game."
+          if (isIndo) "Tindakan ini hanya menghapus cache sementara milik DRXGameBooster, tanpa menyentuh data atau file game."
           else "This clears only temporary DRX internal cache files and never touches other apps or game data.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

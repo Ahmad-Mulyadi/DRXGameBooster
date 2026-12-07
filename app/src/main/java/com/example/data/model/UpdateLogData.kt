@@ -9,7 +9,7 @@ object DrxUpdateHeroRegistry {
   fun drawableForVersion(versionNumber: String): Int {
     val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
     return when {
-      clean.startsWith("1.51.3") -> R.drawable.img_update_hero_v151_3
+      clean.startsWith("1.52.5") || clean.startsWith("1.51.3") -> R.drawable.img_update_hero_v151_3
       clean.startsWith("1.50.0") -> R.drawable.img_drx_v150_update_hero
       else -> R.drawable.img_drx_update_hero
     }
@@ -18,7 +18,7 @@ object DrxUpdateHeroRegistry {
   fun assetPathForVersion(versionNumber: String): String {
     val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
     return when {
-      clean.startsWith("1.51.3") -> "update/v1.51.3-update-hero.webp"
+      clean.startsWith("1.52.5") || clean.startsWith("1.51.3") -> "update/v1.51.3-update-hero.webp"
       else -> ""
     }
   }
@@ -47,6 +47,33 @@ object DrxUpdateCatalog {
 
   val entries: List<AppUpdateEntry> =
     listOf(
+      AppUpdateEntry(
+        versionNumber = "1.52.5",
+        releaseDate = "2026-12-07",
+        title = "DRX Smart Startup Engine — Adaptive Booting, Lifecycle Guard & Real Diagnostics",
+        badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.SECURITY),
+        newFeatures =
+          listOf(
+            "Meluncurkan DRX Smart Startup Engine 4 tahap nyata (Pemeriksaan Pembaruan, Memuat Data, Memuat Tampilan, Memuat Fitur) dengan progres akurat berdasarkan tugas yang benar-benar selesai.",
+            "Menghadirkan Smart Adaptive Loading yang membaca jumlah core CPU, kapasitas RAM bebas, dan ruang penyimpanan untuk menyeimbangkan paralelisme atau mode hemat memori.",
+          ),
+        improvements =
+          listOf(
+            "Menghubungkan Stage 1 langsung dengan verifikasi PackageInfo dan DRX Update Center agar perangkat offline atau HTTP error tetap aman masuk ke Dashboard tanpa terkunci.",
+            "Menampilkan status ✓/⚠/✕ real-time per sub-tugas, daftar data & fitur aktual yang sedang dimuat, serta status DRX SYSTEM READY sebelum transisi ke Dashboard.",
+          ),
+        bugFixes =
+          listOf(
+            "Mencegah proses startup berjalan ganda saat rotasi layar atau keluar-masuk aplikasi dengan penjaga lifecycle di ViewModel.",
+            "Mengisolasi kegagalan fitur opsional ke log diagnostik agar aplikasi tidak pernah crash saat inisialisasi.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Inisialisasi lazy-on-demand untuk Screen Recorder dan Floating HUD agar startup tetap ringan tanpa delay buatan.",
+          ),
+        additionalNotes =
+          "Versi v1.52.5 (versionCode 16) menjaga penuh seluruh data Room & DataStore pengguna serta kompatibilitas tanpa root.",
+      ),
       AppUpdateEntry(
         versionNumber = "1.51.3",
         releaseDate = "2026-12-07",
@@ -425,7 +452,7 @@ object DrxUpdateCatalog {
             "Menjaga penanda duplikasi pesan agar pengumuman yang baru tampil tidak langsung berulang.",
           ),
         additionalNotes =
-          "Catatan rilis ini hanya mencatat fitur nyata yang terpasang di DRX GAME TURBO PRO v1.2.0. Pastikan izin notifikasi aktif di Android 13+.",
+          "Catatan rilis ini hanya mencatat fitur nyata yang terpasang di DRXGameBooster v1.2.0. Pastikan izin notifikasi aktif di Android 13+.",
       ),
       AppUpdateEntry(
         versionNumber = "1.1.0",
@@ -434,7 +461,7 @@ object DrxUpdateCatalog {
         badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.SECURITY),
         newFeatures =
           listOf(
-            "Menghadirkan halaman About DRX GAME TURBO PRO bergaya AMOLED hitam dengan aksen neon biru dan ungu untuk profil resmi DerreX.",
+            "Menghadirkan halaman About DRXGameBooster bergaya AMOLED hitam dengan aksen neon biru dan ungu untuk profil resmi DerreX.",
             "Menambahkan kartu Social Connections (YouTube DerreXSA, TikTok @ahmdmlyadi_, WhatsApp DRX Official Channel) beserta tombol salin & buka link.",
             "Menambahkan kartu apresiasi Supported By NANAY (@naila27302) dengan avatar custom via Android Photo Picker di Setelan.",
             "Menampilkan informasi build aplikasi dinamis di halaman About.",
@@ -458,7 +485,7 @@ object DrxUpdateCatalog {
       AppUpdateEntry(
         versionNumber = "1.0.0",
         releaseDate = "2026-11-01",
-        title = "DRX GAME TURBO PRO Initial Suite",
+        title = "DRXGameBooster Initial Suite",
         badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.SECURITY),
         newFeatures =
           listOf(

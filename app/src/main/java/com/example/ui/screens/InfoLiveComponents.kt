@@ -6,17 +6,18 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,23 +30,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -55,7 +60,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.InfoLiveFilter
 import com.example.data.model.InfoLiveItem
-import com.example.ui.theme.DrxAnimatedModalContainer
+import com.example.i18n.LocalStrings
+import com.example.system.DrxImageUtils
 import com.example.ui.theme.DrxCustomModal
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxHairlineDivider
@@ -64,6 +70,9 @@ import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.LocalDrxColors
+import com.example.ui.viewmodel.LiveInfoImageState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun InfoLiveShimmerSkeletonList(
@@ -141,6 +150,170 @@ fun InfoLiveShimmerSkeletonList(
 }
 
 @Composable
+fun InfoLiveFeatureBanner(
+  itemKey: String,
+  title: String,
+  imageUrl: String,
+  bannerDrawableRes: Int?,
+  aiImageState: LiveInfoImageState?,
+  onRetryAiImage: (() -> Unit)? = null,
+  aspectRatio: Float = 16f / 7.5f,
+  modifier: Modifier = Modifier,
+  overlayBadges: (@Composable BoxScope.() -> Unit)? = null,
+) {
+  val drxColors = LocalDrxColors.current
+  val strings = LocalStrings.current
+
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .aspectRatio(aspectRatio)
+        .clip(RoundedCornerShape(14.dp))
+        .background(drxColors.secondaryBg),
+  ) {
+    when (aiImageState) {
+      is LiveInfoImageState.Ready -> {
+        val aiBitmap by
+          produceState<ImageBitmap?>(
+            initialValue = null,
+            key1 = aiImageState.filePath,
+            key2 = aiImageState.generatedAtMs,
+          ) {
+            value =
+              withContext(Dispatchers.IO) {
+                DrxImageUtils.decodeSampledImageBitmap(
+                  path = aiImageState.filePath,
+                  maxWidthPx = 1280,
+                  maxHeightPx = 720,
+                )
+              }
+          }
+        val bmp = aiBitmap
+        if (bmp != null) {
+          Image(
+            bitmap = bmp,
+            contentDescription = "$title AI generated feature photo",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().testTag("info_live_ai_image_$itemKey"),
+          )
+        } else {
+          Box(
+            modifier =
+              Modifier
+                .fillMaxSize()
+                .background(drxColors.elevatedSurface.copy(alpha = 0.7f))
+                .testTag("info_live_ai_image_$itemKey"),
+            contentAlignment = Alignment.Center,
+          ) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(22.dp),
+              strokeWidth = 2.dp,
+              color = drxColors.neonCyan,
+            )
+          }
+        }
+        Box(
+          modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+        ) {
+          DrxStatusPill(
+            text = strings.aiFeatureImageReadyBadge,
+            color = drxColors.neonCyan,
+          )
+        }
+      }
+      is LiveInfoImageState.Loading -> {
+        Column(
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .background(drxColors.elevatedSurface.copy(alpha = 0.85f))
+              .padding(14.dp)
+              .testTag("info_live_ai_loading_$itemKey"),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center,
+        ) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(26.dp),
+            strokeWidth = 2.5.dp,
+            color = drxColors.neonCyan,
+          )
+          Spacer(Modifier.height(8.dp))
+          Text(
+            text = strings.aiFeatureImageGenerating,
+            style = MaterialTheme.typography.labelMedium,
+            color = drxColors.iceBlue,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+      is LiveInfoImageState.Error -> {
+        Column(
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .background(drxColors.alertCrimson.copy(alpha = 0.12f))
+              .border(1.dp, drxColors.alertCrimson.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+              .padding(12.dp)
+              .testTag("info_live_ai_error_$itemKey"),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Default.ErrorOutline,
+              contentDescription = null,
+              tint = drxColors.alertCrimson,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = aiImageState.message,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+          }
+          if (onRetryAiImage != null) {
+            Spacer(Modifier.height(8.dp))
+            DrxSecondaryButton(
+              label = strings.aiFeatureImageRetryBtn,
+              icon = Icons.Default.Refresh,
+              onClick = onRetryAiImage,
+              modifier = Modifier.testTag("info_live_ai_retry_$itemKey"),
+            )
+          }
+        }
+      }
+      else -> {
+        if (imageUrl.startsWith("https://", ignoreCase = true)) {
+          AsyncImage(
+            model = imageUrl,
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
+        } else if (bannerDrawableRes != null) {
+          Image(
+            painter = painterResource(bannerDrawableRes),
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
+      }
+    }
+
+    if (overlayBadges != null) {
+      overlayBadges()
+    }
+  }
+}
+
+@Composable
 fun InfoLiveArticleCard(
   item: InfoLiveItem,
   selectionMode: Boolean,
@@ -149,6 +322,8 @@ fun InfoLiveArticleCard(
   onToggleSelect: () -> Unit,
   onQuickMarkRead: () -> Unit,
   modifier: Modifier = Modifier,
+  aiImageState: LiveInfoImageState? = null,
+  onRetryAiImage: (() -> Unit)? = null,
 ) {
   val drxColors = LocalDrxColors.current
   val accent =
@@ -159,38 +334,28 @@ fun InfoLiveArticleCard(
       else -> drxColors.glassBorder
     }
 
+  val showBannerContainer =
+    aiImageState != null && aiImageState !is LiveInfoImageState.Idle ||
+      item.imageUrl.startsWith("https://", ignoreCase = true) ||
+      item.bannerDrawableRes != null
+
   DrxGlassCard(
     accentColor = accent,
     highlighted = !item.isRead || isSelected,
     cornerRadius = 20.dp,
-    contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
+    contentPadding = PaddingValues(14.dp),
     onClick = { if (selectionMode) onToggleSelect() else onCardClick() },
     modifier = modifier.testTag("info_live_item_${item.key}"),
   ) {
-    if (item.imageUrl.startsWith("https://", ignoreCase = true) || item.bannerDrawableRes != null) {
-      Box(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 7.5f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(drxColors.secondaryBg),
+    if (showBannerContainer) {
+      InfoLiveFeatureBanner(
+        itemKey = item.key,
+        title = item.title,
+        imageUrl = item.imageUrl,
+        bannerDrawableRes = item.bannerDrawableRes,
+        aiImageState = aiImageState,
+        onRetryAiImage = onRetryAiImage,
       ) {
-        if (item.imageUrl.startsWith("https://", ignoreCase = true)) {
-          AsyncImage(
-            model = item.imageUrl,
-            contentDescription = item.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxWidth(),
-          )
-        } else if (item.bannerDrawableRes != null) {
-          Image(
-            painter = painterResource(item.bannerDrawableRes),
-            contentDescription = item.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxWidth(),
-          )
-        }
         Row(
           modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -305,8 +470,11 @@ fun InfoLiveDetailModal(
   isIndo: Boolean,
   onActionClick: (String) -> Unit,
   onDismiss: () -> Unit,
+  aiImageState: LiveInfoImageState? = null,
+  onRegenerateAiImage: (() -> Unit)? = null,
 ) {
   val drxColors = LocalDrxColors.current
+  val strings = LocalStrings.current
   DrxCustomModal(
     title = item.title,
     onDismiss = onDismiss,
@@ -315,7 +483,7 @@ fun InfoLiveDetailModal(
       modifier =
         Modifier
           .fillMaxWidth()
-          .heightIn(max = 460.dp)
+          .heightIn(max = 480.dp)
           .verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -328,20 +496,27 @@ fun InfoLiveDetailModal(
         )
       }
 
-      if (item.imageUrl.startsWith("https://", ignoreCase = true)) {
-        AsyncImage(
-          model = item.imageUrl,
-          contentDescription = item.title,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)),
+      if ((aiImageState != null && aiImageState !is LiveInfoImageState.Idle) ||
+        item.imageUrl.startsWith("https://", ignoreCase = true) ||
+        item.bannerDrawableRes != null
+      ) {
+        InfoLiveFeatureBanner(
+          itemKey = item.key,
+          title = item.title,
+          imageUrl = item.imageUrl,
+          bannerDrawableRes = item.bannerDrawableRes,
+          aiImageState = aiImageState,
+          onRetryAiImage = onRegenerateAiImage,
+          aspectRatio = 16f / 9f,
         )
-      } else if (item.bannerDrawableRes != null) {
-        Image(
-          painter = painterResource(item.bannerDrawableRes),
-          contentDescription = item.title,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)),
-        )
+        if (onRegenerateAiImage != null && aiImageState !is LiveInfoImageState.Loading) {
+          DrxSecondaryButton(
+            label = strings.aiFeatureImageRegenerateBtn,
+            icon = Icons.Default.AutoAwesome,
+            onClick = onRegenerateAiImage,
+            modifier = Modifier.fillMaxWidth().testTag("info_live_modal_regen_ai_btn"),
+          )
+        }
       }
 
       Text(

@@ -12,12 +12,12 @@
   "releaseType": "debug",
   "apkUrl": "",
   "downloadUrl": "",
-  "fileSize": 35548736,
-  "fileSizeBytes": 35548736,
-  "sha256": "15d03fa9038b0e39d55795b3599ea98be86a62c45bb6159ac467df404900095b",
+  "fileSize": 44817132,
+  "fileSizeBytes": 44817132,
+  "sha256": "5207ad3c7b40d66a7ae9343b7c464e2e4b03f6d45fcb3ad70bd834d43477bafc",
   "signingCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
   "signingCertificateFingerprint": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
-  "releaseDate": "2026-12-07",
+  "releaseDate": "2026-12-09",
   "releaseNotes": "DRX Smart Startup Engine — Adaptive Booting, Lifecycle Guard & Real Diagnostics",
   "changelog": [
     "DRX Smart Startup Engine — Adaptive Booting, Lifecycle Guard & Real Diagnostics"
@@ -30,7 +30,7 @@
   "updateEligible": false,
   "detectedChangeStatus": "CHANGED",
   "developerWarning": "Developer Warning: Replacement APK 'DRX-GAME-TURBO-PRO-DEBUG.apk' changed checksum without raising versionCode (detected 16 <= previous 16). Android refuses updates with same/lower versionCode; increment versionCode in app/build.gradle.kts. | Developer Warning: APK 'DRX-GAME-TURBO-PRO-v1.25.5.apk' has lower versionCode (8 < published 16); excluded from installable updates. | Developer Warning: APK 'DRX-GAME-TURBO-PRO.apk' has lower versionCode (8 < published 16); excluded from installable updates.",
-  "generatedAtUtc": "2026-12-07T22:52:33Z",
+  "generatedAtUtc": "2026-12-09T08:41:32Z",
   "artifacts": [
     {
       "appName": "DRX GAME TURBO PRO",
@@ -39,7 +39,7 @@
       "applicationId": "com.derrex.gameturbo",
       "versionName": "1.52.5",
       "versionCode": 16,
-      "releaseDate": "2026-12-07",
+      "releaseDate": "2026-12-09",
       "releaseNotes": "DRX Smart Startup Engine — Adaptive Booting, Lifecycle Guard & Real Diagnostics",
       "changelog": [
         "DRX Smart Startup Engine — Adaptive Booting, Lifecycle Guard & Real Diagnostics"
@@ -51,9 +51,9 @@
       "localFileName": "DRX-GAME-TURBO-PRO-DEBUG.apk",
       "apkUrl": "",
       "downloadUrl": "",
-      "fileSize": 35548736,
-      "fileSizeBytes": 35548736,
-      "sha256": "15d03fa9038b0e39d55795b3599ea98be86a62c45bb6159ac467df404900095b",
+      "fileSize": 44817132,
+      "fileSizeBytes": 44817132,
+      "sha256": "5207ad3c7b40d66a7ae9343b7c464e2e4b03f6d45fcb3ad70bd834d43477bafc",
       "signingCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
       "signingCertificateFingerprint": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
       "minimumSupportedVersion": 24,
@@ -71,7 +71,7 @@
       "applicationId": "com.derrex.gameturbo",
       "versionName": "1.25.5",
       "versionCode": 8,
-      "releaseDate": "2026-12-07",
+      "releaseDate": "2026-12-09",
       "releaseNotes": "DRX Elite Blue Overhaul, Screenshot Studio Fix & Gaming Intelligence Suite",
       "changelog": [
         "DRX Elite Blue Overhaul, Screenshot Studio Fix & Gaming Intelligence Suite"
@@ -103,7 +103,7 @@
       "applicationId": "com.derrex.gameturbo",
       "versionName": "1.25.5",
       "versionCode": 8,
-      "releaseDate": "2026-12-07",
+      "releaseDate": "2026-12-09",
       "releaseNotes": "DRX Elite Blue Overhaul, Screenshot Studio Fix & Gaming Intelligence Suite",
       "changelog": [
         "DRX Elite Blue Overhaul, Screenshot Studio Fix & Gaming Intelligence Suite"

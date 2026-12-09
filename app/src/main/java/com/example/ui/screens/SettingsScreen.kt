@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -98,6 +99,10 @@ fun SettingsScreen(
   onOpenMediaGallery: () -> Unit = {},
   onOpenSecurityPrivacy: () -> Unit = {},
   onOpenProfileHub: () -> Unit = {},
+  isPremiumActive: Boolean = false,
+  isPermanentVip: Boolean = false,
+  signedInEmail: String? = null,
+  onOpenPremium: () -> Unit = {},
   onBack: (() -> Unit)? = null,
 ) {
   if (onBack != null) {
@@ -740,6 +745,20 @@ fun SettingsScreen(
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DrxSectionHeader(title = if (isIndo) "9. Profil & Tentang Aplikasi" else "9. Profile & About")
         DrxGroupedCard(cornerRadius = 20.dp) {
+          SettingsLinkRow(
+            icon = Icons.Default.VerifiedUser,
+            title = strings.premiumTitle,
+            subtitle =
+              when {
+                isPermanentVip -> "${strings.premiumVipBadge} • ${signedInEmail.orEmpty()}"
+                isPremiumActive -> "${strings.premiumActiveBadge} • ${signedInEmail.orEmpty()}"
+                !signedInEmail.isNullOrBlank() -> signedInEmail
+                else -> strings.premiumGoogleRequiredTitle
+              },
+            accent = if (isPermanentVip || isPremiumActive) drxColors.optimalGreen else drxColors.neonCyan,
+            onClick = onOpenPremium,
+          )
+          DrxHairlineDivider(modifier = Modifier.padding(start = 52.dp, end = 16.dp))
           SettingsLinkRow(
             icon = Icons.Default.Person,
             title = strings.navProfile,

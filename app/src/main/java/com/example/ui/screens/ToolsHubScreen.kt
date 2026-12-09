@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -124,6 +125,8 @@ object ToolRoutes {
   // v1.35.0 Gaming Assistant & Security Privacy Center
   const val GAMING_ASSISTANT = "tool_gaming_assistant"
   const val SECURITY_PRIVACY = "tool_security_privacy"
+  const val DRXBOT = "tool_drxbot"
+  const val PREMIUM = "tool_premium"
 }
 
 private data class ToolEntry(
@@ -148,6 +151,8 @@ fun ToolsHubScreen(
   isRecording: Boolean = false,
   isMonitoringActive: Boolean = true,
   unreadNotifsCount: Int = 0,
+  isPremiumActive: Boolean = false,
+  isPermanentVip: Boolean = false,
 ) {
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
@@ -228,6 +233,26 @@ fun ToolsHubScreen(
               Icons.Default.AutoAwesome,
               "NEW",
               true,
+            ),
+            ToolEntry(
+              ToolRoutes.DRXBOT,
+              strings.drxBotTitle,
+              strings.drxBotSub,
+              Icons.Default.SmartToy,
+              "GEMINI AI",
+              true,
+            ),
+            ToolEntry(
+              ToolRoutes.PREMIUM,
+              strings.premiumTitle,
+              strings.premiumSub,
+              Icons.Default.VerifiedUser,
+              when {
+                isPermanentVip -> "VIP"
+                isPremiumActive -> "PRO"
+                else -> "FREE"
+              },
+              isPremiumActive || isPermanentVip,
             ),
           ),
       ),

@@ -4003,3 +4003,159 @@ No errors detected in compressed data of /app/applet/src/apk/DRX-GAME-TURBO-PRO.
 [2026-12-07 22:52:37 UTC] WARNING: Existing src/apk/DRX-GAME-TURBO-PRO.apk is not a release-signed v1.52.5 APK.
 [2026-12-07 22:52:37 UTC] CHECKUMS UPDATED: /app/applet/src/logs/SHA256SUMS.txt and /app/applet/src/SHA256SUMS.txt
 [2026-12-07 22:52:37 UTC] === STAGE [validate-apk] PASSED ===
+[2026-12-08 10:02:22 UTC] === STAGE [debug-apk] STARTED: gradle :app:assembleDebug --no-daemon --stacktrace --console=plain ===
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Reusing configuration cache.
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:generateDebugResources UP-TO-DATE
+> Task :app:generateDebugBuildConfig UP-TO-DATE
+> Task :app:processDebugGoogleServices UP-TO-DATE
+> Task :app:packageDebugResources UP-TO-DATE
+> Task :app:javaPreCompileDebug UP-TO-DATE
+> Task :app:mergeDebugAssets UP-TO-DATE
+> Task :app:compressDebugAssets UP-TO-DATE
+> Task :app:desugarDebugFileDependencies UP-TO-DATE
+> Task :app:processDebugNavigationResources UP-TO-DATE
+> Task :app:parseDebugLocalResources UP-TO-DATE
+> Task :app:generateDebugRFile UP-TO-DATE
+> Task :app:mapDebugSourceSetPaths UP-TO-DATE
+> Task :app:compileDebugNavigationResources UP-TO-DATE
+> Task :app:kspDebugKotlin UP-TO-DATE
+> Task :app:checkDebugAarMetadata UP-TO-DATE
+> Task :app:checkDebugDuplicateClasses UP-TO-DATE
+> Task :app:mergeLibDexDebug UP-TO-DATE
+> Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksDebug UP-TO-DATE
+> Task :app:mergeDebugResources UP-TO-DATE
+> Task :app:mergeDebugJniLibFolders UP-TO-DATE
+> Task :app:mergeExtDexDebug UP-TO-DATE
+> Task :app:validateSigningDebug UP-TO-DATE
+> Task :app:mergeDebugNativeLibs UP-TO-DATE
+> Task :app:writeDebugAppMetadata UP-TO-DATE
+> Task :app:writeDebugSigningConfigVersions UP-TO-DATE
+> Task :app:stripDebugDebugSymbols UP-TO-DATE
+> Task :app:compileDebugKotlin UP-TO-DATE
+> Task :app:compileDebugJavaWithJavac UP-TO-DATE
+> Task :app:processDebugJavaRes UP-TO-DATE
+> Task :app:processDebugMainManifest UP-TO-DATE
+> Task :app:processDebugManifest UP-TO-DATE
+> Task :app:processDebugManifestForPackage UP-TO-DATE
+> Task :app:mergeDebugJavaResource UP-TO-DATE
+> Task :app:processDebugResources UP-TO-DATE
+> Task :app:dexBuilderDebug UP-TO-DATE
+> Task :app:mergeProjectDexDebug UP-TO-DATE
+> Task :app:packageDebug UP-TO-DATE
+> Task :app:assembleDebug UP-TO-DATE
+> Task :app:createDebugApkListingFileRedirect UP-TO-DATE
+
+BUILD SUCCESSFUL in 18s
+39 actionable tasks: 39 up-to-date
+Configuration cache entry reused.
+[2026-12-08 10:02:42 UTC] === STAGE [debug-apk] PASSED (exit code 0) ===
+No errors detected in compressed data of /app/applet/app/build/outputs/apk/debug/app-debug.apk.
+[2026-12-08 10:02:43 UTC] MANIFEST [app-debug.apk]: package: name='com.derrex.gameturbo' versionCode='16' versionName='1.52.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-08 10:02:44 UTC] SIGNATURE [app-debug.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-08 10:02:44 UTC] VERIFIED APK: app-debug.apk (41340833 bytes, SHA-256 55e8ba61966dc9316131c1b96a252156058ed5ff4d78e65a99871fdeb25970a2)
+No errors detected in compressed data of /app/applet/.drx_build_staging/DRX-GAME-TURBO-PRO-DEBUG.apk.
+[2026-12-08 10:02:46 UTC] MANIFEST [staged DRX-GAME-TURBO-PRO-DEBUG.apk]: package: name='com.derrex.gameturbo' versionCode='16' versionName='1.52.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-08 10:02:47 UTC] SIGNATURE [staged DRX-GAME-TURBO-PRO-DEBUG.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-08 10:02:47 UTC] VERIFIED APK: staged DRX-GAME-TURBO-PRO-DEBUG.apk (41340833 bytes, SHA-256 55e8ba61966dc9316131c1b96a252156058ed5ff4d78e65a99871fdeb25970a2)
+[2026-12-08 10:02:47 UTC] EXPORTED DEBUG APK: /app/applet/src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk
+[2026-12-08 10:02:47 UTC] SYNCED PLATFORM OUTPUT: /app/applet/.build-outputs/app-debug.apk
+[DRX APK DETECTOR WARNING] Developer Warning: Replacement APK 'DRX-GAME-TURBO-PRO-DEBUG.apk' changed checksum without raising versionCode (detected 16 <= previous 16). Android refuses updates with same/lower versionCode; increment versionCode in app/build.gradle.kts. | Developer Warning: APK 'DRX-GAME-TURBO-PRO-v1.25.5.apk' has lower versionCode (8 < published 16); excluded from installable updates. | Developer Warning: APK 'DRX-GAME-TURBO-PRO.apk' has lower versionCode (8 < published 16); excluded from installable updates.
+[DRX APK DETECTOR] status=CHANGED appId=com.derrex.gameturbo version=1.52.5 (vc=16) file=DRX-GAME-TURBO-PRO-DEBUG.apk size=41340833 sha256=55e8ba61966dc931...
+[2026-12-08 10:02:52 UTC] CHECKUMS UPDATED: /app/applet/src/logs/SHA256SUMS.txt and /app/applet/src/SHA256SUMS.txt
+[2026-12-08 10:02:52 UTC] === STAGE [validate-apk] STARTED ===
+No errors detected in compressed data of /app/applet/src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk.
+[2026-12-08 10:02:53 UTC] MANIFEST [DRX-GAME-TURBO-PRO-DEBUG.apk]: package: name='com.derrex.gameturbo' versionCode='16' versionName='1.52.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-08 10:02:53 UTC] SIGNATURE [DRX-GAME-TURBO-PRO-DEBUG.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-08 10:02:54 UTC] VERIFIED APK: DRX-GAME-TURBO-PRO-DEBUG.apk (41340833 bytes, SHA-256 55e8ba61966dc9316131c1b96a252156058ed5ff4d78e65a99871fdeb25970a2)
+No errors detected in compressed data of /app/applet/src/apk/DRX-GAME-TURBO-PRO.apk.
+[2026-12-08 10:02:54 UTC] MANIFEST [DRX-GAME-TURBO-PRO.apk]: package: name='com.derrex.gameturbo' versionCode='8' versionName='1.25.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-08 10:02:55 UTC] SIGNATURE [DRX-GAME-TURBO-PRO.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-08 10:02:55 UTC] ERROR: DRX-GAME-TURBO-PRO.apk is signed with Android Debug keystore, not a Release upload key.
+[2026-12-08 10:02:55 UTC] WARNING: Existing src/apk/DRX-GAME-TURBO-PRO.apk is not a release-signed v1.52.5 APK.
+[2026-12-08 10:02:55 UTC] CHECKUMS UPDATED: /app/applet/src/logs/SHA256SUMS.txt and /app/applet/src/SHA256SUMS.txt
+[2026-12-08 10:02:55 UTC] === STAGE [validate-apk] PASSED ===
+[2026-12-09 08:40:09 UTC] === STAGE [debug-apk] STARTED: gradle :app:assembleDebug --no-daemon --stacktrace --console=plain ===
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as no cached configuration is available for tasks: :app:assembleDebug
+> Task :app:preBuild UP-TO-DATE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:generateDebugBuildConfig UP-TO-DATE
+> Task :app:processDebugGoogleServices UP-TO-DATE
+> Task :app:generateDebugResources UP-TO-DATE
+> Task :app:packageDebugResources UP-TO-DATE
+> Task :app:javaPreCompileDebug UP-TO-DATE
+> Task :app:processDebugNavigationResources UP-TO-DATE
+> Task :app:parseDebugLocalResources UP-TO-DATE
+> Task :app:generateDebugRFile UP-TO-DATE
+> Task :app:desugarDebugFileDependencies UP-TO-DATE
+> Task :app:checkDebugAarMetadata UP-TO-DATE
+> Task :app:mapDebugSourceSetPaths UP-TO-DATE
+> Task :app:compileDebugNavigationResources UP-TO-DATE
+> Task :app:mergeDebugAssets UP-TO-DATE
+> Task :app:kspDebugKotlin UP-TO-DATE
+> Task :app:compressDebugAssets UP-TO-DATE
+> Task :app:checkDebugDuplicateClasses UP-TO-DATE
+> Task :app:mergeLibDexDebug UP-TO-DATE
+> Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksDebug UP-TO-DATE
+> Task :app:mergeExtDexDebug UP-TO-DATE
+> Task :app:mergeDebugJniLibFolders UP-TO-DATE
+> Task :app:mergeDebugResources UP-TO-DATE
+> Task :app:compileDebugKotlin UP-TO-DATE
+> Task :app:validateSigningDebug UP-TO-DATE
+> Task :app:processDebugJavaRes UP-TO-DATE
+> Task :app:compileDebugJavaWithJavac UP-TO-DATE
+> Task :app:writeDebugAppMetadata UP-TO-DATE
+> Task :app:writeDebugSigningConfigVersions UP-TO-DATE
+> Task :app:processDebugMainManifest UP-TO-DATE
+> Task :app:processDebugManifest UP-TO-DATE
+> Task :app:processDebugManifestForPackage UP-TO-DATE
+> Task :app:mergeDebugNativeLibs UP-TO-DATE
+> Task :app:stripDebugDebugSymbols UP-TO-DATE
+> Task :app:processDebugResources UP-TO-DATE
+> Task :app:mergeDebugJavaResource
+> Task :app:dexBuilderDebug
+> Task :app:mergeProjectDexDebug
+> Task :app:packageDebug
+> Task :app:assembleDebug
+> Task :app:createDebugApkListingFileRedirect UP-TO-DATE
+
+BUILD SUCCESSFUL in 1m 15s
+39 actionable tasks: 4 executed, 35 up-to-date
+Configuration cache entry stored.
+[2026-12-09 08:41:24 UTC] === STAGE [debug-apk] PASSED (exit code 0) ===
+No errors detected in compressed data of /app/applet/app/build/outputs/apk/debug/app-debug.apk.
+[2026-12-09 08:41:25 UTC] MANIFEST [app-debug.apk]: package: name='com.derrex.gameturbo' versionCode='16' versionName='1.52.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-09 08:41:26 UTC] SIGNATURE [app-debug.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-09 08:41:26 UTC] VERIFIED APK: app-debug.apk (44817132 bytes, SHA-256 5207ad3c7b40d66a7ae9343b7c464e2e4b03f6d45fcb3ad70bd834d43477bafc)
+No errors detected in compressed data of /app/applet/.drx_build_staging/DRX-GAME-TURBO-PRO-DEBUG.apk.
+[2026-12-09 08:41:27 UTC] MANIFEST [staged DRX-GAME-TURBO-PRO-DEBUG.apk]: package: name='com.derrex.gameturbo' versionCode='16' versionName='1.52.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-09 08:41:28 UTC] SIGNATURE [staged DRX-GAME-TURBO-PRO-DEBUG.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-09 08:41:28 UTC] VERIFIED APK: staged DRX-GAME-TURBO-PRO-DEBUG.apk (44817132 bytes, SHA-256 5207ad3c7b40d66a7ae9343b7c464e2e4b03f6d45fcb3ad70bd834d43477bafc)
+[2026-12-09 08:41:28 UTC] EXPORTED DEBUG APK: /app/applet/src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk
+[2026-12-09 08:41:28 UTC] SYNCED PLATFORM OUTPUT: /app/applet/.build-outputs/app-debug.apk
+[DRX APK DETECTOR WARNING] Developer Warning: Replacement APK 'DRX-GAME-TURBO-PRO-DEBUG.apk' changed checksum without raising versionCode (detected 16 <= previous 16). Android refuses updates with same/lower versionCode; increment versionCode in app/build.gradle.kts. | Developer Warning: APK 'DRX-GAME-TURBO-PRO-v1.25.5.apk' has lower versionCode (8 < published 16); excluded from installable updates. | Developer Warning: APK 'DRX-GAME-TURBO-PRO.apk' has lower versionCode (8 < published 16); excluded from installable updates.
+[DRX APK DETECTOR] status=CHANGED appId=com.derrex.gameturbo version=1.52.5 (vc=16) file=DRX-GAME-TURBO-PRO-DEBUG.apk size=44817132 sha256=5207ad3c7b40d66a...
+[2026-12-09 08:41:32 UTC] CHECKUMS UPDATED: /app/applet/src/logs/SHA256SUMS.txt and /app/applet/src/SHA256SUMS.txt
+[2026-12-09 08:41:33 UTC] === STAGE [validate-apk] STARTED ===
+No errors detected in compressed data of /app/applet/src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk.
+[2026-12-09 08:41:34 UTC] MANIFEST [DRX-GAME-TURBO-PRO-DEBUG.apk]: package: name='com.derrex.gameturbo' versionCode='16' versionName='1.52.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-09 08:41:34 UTC] SIGNATURE [DRX-GAME-TURBO-PRO-DEBUG.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-09 08:41:35 UTC] VERIFIED APK: DRX-GAME-TURBO-PRO-DEBUG.apk (44817132 bytes, SHA-256 5207ad3c7b40d66a7ae9343b7c464e2e4b03f6d45fcb3ad70bd834d43477bafc)
+No errors detected in compressed data of /app/applet/src/apk/DRX-GAME-TURBO-PRO.apk.
+[2026-12-09 08:41:35 UTC] MANIFEST [DRX-GAME-TURBO-PRO.apk]: package: name='com.derrex.gameturbo' versionCode='8' versionName='1.25.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+[2026-12-09 08:41:36 UTC] SIGNATURE [DRX-GAME-TURBO-PRO.apk]: Signer #1 certificate DN: CN=Android Debug, O=Android, C=US | Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+[2026-12-09 08:41:36 UTC] ERROR: DRX-GAME-TURBO-PRO.apk is signed with Android Debug keystore, not a Release upload key.
+[2026-12-09 08:41:36 UTC] WARNING: Existing src/apk/DRX-GAME-TURBO-PRO.apk is not a release-signed v1.52.5 APK.
+[2026-12-09 08:41:36 UTC] CHECKUMS UPDATED: /app/applet/src/logs/SHA256SUMS.txt and /app/applet/src/SHA256SUMS.txt
+[2026-12-09 08:41:36 UTC] === STAGE [validate-apk] PASSED ===

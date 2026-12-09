@@ -481,6 +481,29 @@ interface AppStrings {
   val smartAlertsTitle: String
   val gameHealthReportV2Title: String
   val twoSessionCompareTitle: String
+  // DRXBOT & Live Info AI Image Generation
+  val drxBotTitle: String
+  val drxBotSub: String
+  val drxBotInputPlaceholder: String
+  val drxBotClearChat: String
+  val aiFeatureImageGenerating: String
+  val aiFeatureImageReadyBadge: String
+  val aiFeatureImageRetryBtn: String
+  val aiFeatureImageRegenerateBtn: String
+  // DRX Premium & Google Sign-In VIP
+  val premiumTitle: String
+  val premiumSub: String
+  val premiumGoogleRequiredTitle: String
+  val premiumGoogleRequiredBody: String
+  val premiumSignInGoogleBtn: String
+  val premiumSignOutBtn: String
+  val premiumVipBadge: String
+  val premiumActiveBadge: String
+  val premiumFreeBadge: String
+  val premiumPermanentVipDesc: String
+  val premiumOrderHistoryTitle: String
+  val premiumPromoHint: String
+  val premiumPromoBtn: String
 
   fun profileName(profile: GamingProfile): String =
     when (profile) {
@@ -978,6 +1001,29 @@ object IndonesianStrings : AppStrings {
   override val smartAlertsTitle = "Peringatan Cerdas DRX"
   override val gameHealthReportV2Title = "Laporan Kesehatan Game"
   override val twoSessionCompareTitle = "Perbandingan 2 Sesi Nyata"
+  override val drxBotTitle = "DRXBOT"
+  override val drxBotSub = "Asisten Gaming AI Gemini • Strategi, Thermal & Performa Jujur"
+  override val drxBotInputPlaceholder = "Tanya DRXBOT tentang FPS, suhu, ping, atau game..."
+  override val drxBotClearChat = "Chat Baru"
+  override val aiFeatureImageGenerating = "Membuat gambar fitur update dengan Gemini AI..."
+  override val aiFeatureImageReadyBadge = "AI FOTO FITUR"
+  override val aiFeatureImageRetryBtn = "Coba Lagi"
+  override val aiFeatureImageRegenerateBtn = "Buat Ulang Foto AI"
+  override val premiumTitle = "DRX Premium & Akun Google"
+  override val premiumSub = "Login akun Google untuk membeli/membuka fitur Pro (VIP Permanen untuk yadi242009@gmail.com)"
+  override val premiumGoogleRequiredTitle = "Login Akun Google Diperlukan"
+  override val premiumGoogleRequiredBody =
+    "Untuk membeli atau membuka fitur DRX Premium, masuk terlebih dahulu dengan akun Google Anda. Akun terverifikasi yadi242009@gmail.com otomatis mendapat VIP Permanen."
+  override val premiumSignInGoogleBtn = "Masuk dengan Google"
+  override val premiumSignOutBtn = "Keluar Google"
+  override val premiumVipBadge = "VIP PERMANEN"
+  override val premiumActiveBadge = "PREMIUM AKTIF"
+  override val premiumFreeBadge = "GRATIS"
+  override val premiumPermanentVipDesc =
+    "Semua fitur DRX Pro terbuka selamanya untuk akun VIP terverifikasi yadi242009@gmail.com."
+  override val premiumOrderHistoryTitle = "Riwayat Aktivasi & Pembelian"
+  override val premiumPromoHint = "Masukkan kode promo (contoh: DRXPRO2026)"
+  override val premiumPromoBtn = "Tukarkan"
 }
 
 object EnglishStrings : AppStrings {
@@ -1446,6 +1492,29 @@ object EnglishStrings : AppStrings {
   override val smartAlertsTitle = "DRX Smart Alerts"
   override val gameHealthReportV2Title = "Game Health Report"
   override val twoSessionCompareTitle = "Actual 2-Session Comparison"
+  override val drxBotTitle = "DRXBOT"
+  override val drxBotSub = "Gemini AI Gaming Companion • Honest FPS, Thermal & Network Tips"
+  override val drxBotInputPlaceholder = "Ask DRXBOT about FPS, thermal throttling, ping, or games..."
+  override val drxBotClearChat = "New Chat"
+  override val aiFeatureImageGenerating = "Generating AI update feature photo with Gemini..."
+  override val aiFeatureImageReadyBadge = "AI FEATURE PHOTO"
+  override val aiFeatureImageRetryBtn = "Retry"
+  override val aiFeatureImageRegenerateBtn = "Regenerate AI Photo"
+  override val premiumTitle = "DRX Premium & Google Account"
+  override val premiumSub = "Sign in with Google to buy or unlock Pro features (Permanent VIP for yadi242009@gmail.com)"
+  override val premiumGoogleRequiredTitle = "Google Sign-In Required"
+  override val premiumGoogleRequiredBody =
+    "Sign in with your Google account before purchasing or unlocking DRX Premium features. Verified yadi242009@gmail.com receives Permanent VIP automatically."
+  override val premiumSignInGoogleBtn = "Sign in with Google"
+  override val premiumSignOutBtn = "Sign Out Google"
+  override val premiumVipBadge = "PERMANENT VIP"
+  override val premiumActiveBadge = "PREMIUM ACTIVE"
+  override val premiumFreeBadge = "FREE"
+  override val premiumPermanentVipDesc =
+    "All DRX Pro features are permanently unlocked for verified VIP account yadi242009@gmail.com."
+  override val premiumOrderHistoryTitle = "Activation & Purchase History"
+  override val premiumPromoHint = "Enter promo code (e.g. DRXPRO2026)"
+  override val premiumPromoBtn = "Redeem"
 }
 
 fun stringsFor(mode: LanguageMode): AppStrings =

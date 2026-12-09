@@ -78,6 +78,7 @@ import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.LocalDrxColors
+import com.example.ui.viewmodel.DrxAiViewModel
 import com.example.ui.viewmodel.DrxMainViewModel
 import com.example.ui.viewmodel.DrxUpdateViewModel
 import kotlinx.coroutines.delay
@@ -88,6 +89,7 @@ import kotlinx.coroutines.launch
 fun UpdateNewsScreen(
   updateViewModel: DrxUpdateViewModel,
   mainViewModel: DrxMainViewModel? = null,
+  aiViewModel: DrxAiViewModel? = null,
   initialFilter: InfoLiveFilter = InfoLiveFilter.ALL,
   onOpenUpdateCenter: () -> Unit = {},
   onOpenAnnouncementSettings: (() -> Unit)? = null,
@@ -111,6 +113,7 @@ fun UpdateNewsScreen(
   val remoteAnnouncements = mainViewModel?.remoteAnnouncements?.collectAsStateWithLifecycle()?.value.orEmpty()
   val announcementHistory = mainViewModel?.announcementHistory?.collectAsStateWithLifecycle()?.value.orEmpty()
   val infoLiveStates = mainViewModel?.infoLiveStates?.collectAsStateWithLifecycle()?.value.orEmpty()
+  val aiImageStates = aiViewModel?.liveInfoImages?.collectAsStateWithLifecycle()?.value.orEmpty()
 
   var searchQuery by remember { mutableStateOf("") }
   var selectedFilter by remember(initialFilter) { mutableStateOf(initialFilter) }
@@ -164,6 +167,12 @@ fun UpdateNewsScreen(
     }
 
   val visibleItems = remember(filteredFeed, pageLimit) { filteredFeed.take(pageLimit) }
+
+  androidx.compose.runtime.LaunchedEffect(visibleItems, aiViewModel) {
+    if (aiViewModel != null && visibleItems.isNotEmpty()) {
+      aiViewModel.ensureUpdateImagesGenerated(visibleItems)
+    }
+  }
 
   val triggerRefresh: () -> Unit = {
     if (!isRefreshing) {
@@ -478,20 +487,22 @@ fun UpdateNewsScreen(
 
         if (displayWhatsNewLines.isNotEmpty()) {
           item {
+            val whatsNewKey = "changelog_${displayVersionName.trim().removePrefix("v").removePrefix("V")}"
+            val whatsNewAiItem = fullFeed.firstOrNull { it.key == whatsNewKey }
+            val whatsNewAiState = aiImageStates[whatsNewKey]
             DrxGlassCard(
               accentColor = drxColors.neonCyan,
               modifier = Modifier.testTag("update_news_whats_new_card"),
             ) {
-              Image(
-                painter = painterResource(id = whatsNewHeroRes),
-                contentDescription = "DRX v$displayVersionName hero illustration",
-                contentScale = ContentScale.Crop,
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .testTag("update_news_hero_image"),
+              InfoLiveFeatureBanner(
+                itemKey = "whats_new_$displayVersionName",
+                title = "DRX v$displayVersionName hero illustration",
+                imageUrl = "",
+                bannerDrawableRes = whatsNewHeroRes,
+                aiImageState = whatsNewAiState,
+                onRetryAiImage = whatsNewAiItem?.let { item -> { aiViewModel?.retryOrRegenerateUpdateImage(item, true) } },
+                aspectRatio = 16f / 9f,
+                modifier = Modifier.testTag("update_news_hero_image"),
               )
               Spacer(Modifier.height(10.dp))
               Text(
@@ -609,6 +620,8 @@ fun UpdateNewsScreen(
             item = item,
             selectionMode = selectionMode,
             isSelected = selectedKeys.contains(item.key),
+            aiImageState = aiImageStates[item.key],
+            onRetryAiImage = { aiViewModel?.retryOrRegenerateUpdateImage(item, forceRegenerate = true) },
             onCardClick = {
               mainViewModel?.markInfoLiveItemsRead(listOf(item.key))
               if (item.key.startsWith("changelog_")) {
@@ -647,6 +660,13 @@ fun UpdateNewsScreen(
     InfoLiveDetailModal(
       item = item,
       isIndo = isIndo,
+      aiImageState = aiImageStates[item.key],
+      onRegenerateAiImage =
+        if (aiViewModel != null) {
+          { aiViewModel.retryOrRegenerateUpdateImage(item, forceRegenerate = true) }
+        } else {
+          null
+        },
       onActionClick = { routeOrUrl ->
         if (routeOrUrl.startsWith("https://", ignoreCase = true)) {
           onOpenExternalUrl(routeOrUrl)

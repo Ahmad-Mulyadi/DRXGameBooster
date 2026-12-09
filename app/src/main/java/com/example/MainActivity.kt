@@ -56,11 +56,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +108,7 @@ import com.example.ui.screens.DiagnosticReportScreen
 import com.example.ui.screens.DisplayTouchScreen
 import com.example.ui.screens.DownloadCenterScreen
 import com.example.ui.screens.DrxBoostAnimationOverlay
+import com.example.ui.screens.DrxBotScreen
 import com.example.ui.screens.DrxCinematicIntroOverlay
 import com.example.ui.screens.DrxLiveAnnouncementModal
 import com.example.ui.screens.DrxMaintenanceScreen
@@ -128,6 +132,7 @@ import com.example.ui.screens.NotificationInsightsScreen
 import com.example.ui.screens.PerformanceEngineScreen
 import com.example.ui.screens.PreGameCheckModal
 import com.example.ui.screens.PreGameCheckScreen
+import com.example.ui.screens.PremiumScreen
 import com.example.ui.screens.ProfileHubScreen
 import com.example.ui.screens.ProfilesScreen
 import com.example.ui.screens.ScreenRecorderScreen
@@ -165,11 +170,16 @@ import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.LocalDrxColors
 import com.example.system.DrxImageUtils
+import com.example.system.configureAppCheck
+import com.example.data.remote.GoogleSignInManager
+import com.example.ui.viewmodel.DrxAiViewModel
 import com.example.ui.viewmodel.DrxDiagnosticsViewModel
 import com.example.ui.viewmodel.DrxMainViewModel
 import com.example.ui.viewmodel.DrxNotificationsViewModel
+import com.example.ui.viewmodel.DrxPremiumViewModel
 import com.example.ui.viewmodel.DrxToolsViewModel
 import com.example.ui.viewmodel.DrxUpdateViewModel
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -205,6 +215,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    configureAppCheck(this, intent)
     pendingDeepRoute.value = intent?.getStringExtra("open_route") ?: intent?.dataString
     enableEdgeToEdge()
     setContent {
@@ -213,6 +224,7 @@ class MainActivity : ComponentActivity() {
       val diagnosticsViewModel: DrxDiagnosticsViewModel = viewModel()
       val notificationsViewModel: DrxNotificationsViewModel = viewModel()
       val updateViewModel: DrxUpdateViewModel = viewModel()
+      val aiViewModel: DrxAiViewModel = viewModel()
       mainViewModelRef = mainViewModel
       notificationsViewModelRef = notificationsViewModel
       updateViewModelRef = updateViewModel
@@ -238,6 +250,7 @@ class MainActivity : ComponentActivity() {
             diagnosticsViewModel = diagnosticsViewModel,
             notificationsViewModel = notificationsViewModel,
             updateViewModel = updateViewModel,
+            aiViewModel = aiViewModel,
             pendingDeepRoute = routeToOpen,
             onConsumeDeepRoute = { pendingDeepRoute.value = null },
           )
@@ -279,6 +292,7 @@ fun DrxRootShell(
   diagnosticsViewModel: DrxDiagnosticsViewModel,
   notificationsViewModel: DrxNotificationsViewModel,
   updateViewModel: DrxUpdateViewModel,
+  aiViewModel: DrxAiViewModel = viewModel(),
   pendingDeepRoute: String? = null,
   onConsumeDeepRoute: () -> Unit = {},
 ) {
@@ -335,6 +349,33 @@ fun DrxRootShell(
     }
 
   val context = LocalContext.current
+  val authScope = rememberCoroutineScope()
+  var currentAuthUser by remember { mutableStateOf(runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()) }
+  DisposableEffect(Unit) {
+    val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
+    val listener =
+      FirebaseAuth.AuthStateListener { firebaseAuth ->
+        currentAuthUser = firebaseAuth.currentUser
+      }
+    auth?.addAuthStateListener(listener)
+    onDispose { auth?.removeAuthStateListener(listener) }
+  }
+  LaunchedEffect(Unit) {
+    if (currentAuthUser == null) {
+      GoogleSignInManager.attemptAutoSignIn(context = context, scope = authScope)
+    }
+  }
+  val currentAuthUid = currentAuthUser?.uid
+  val signedInEmail = currentAuthUser?.email
+  val premiumViewModel: DrxPremiumViewModel =
+    key(currentAuthUid ?: "signed_out") {
+      viewModel(
+        key = currentAuthUid ?: "signed_out",
+        factory = DrxPremiumViewModel.factory(context, currentAuthUid),
+      )
+    }
+  val isPremiumActive by premiumViewModel.isPremiumUnlocked.collectAsStateWithLifecycle()
+  val isPermanentVip by premiumViewModel.isPermanentVip.collectAsStateWithLifecycle()
   val isLowRamDevice =
     remember(context) {
       (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
@@ -358,6 +399,7 @@ fun DrxRootShell(
             "updates", "update_center", "tool_update_center" -> ToolRoutes.UPDATE_CENTER
             "update_news", "news", "tool_update_news" -> ToolRoutes.UPDATE_NEWS
             "assistant", "gaming_assistant", "tool_gaming_assistant" -> ToolRoutes.GAMING_ASSISTANT
+            "drxbot", "bot", "chat", "tool_drxbot" -> ToolRoutes.DRXBOT
             "security", "security_privacy", "privacy", "tool_security_privacy" -> ToolRoutes.SECURITY_PRIVACY
             "lag", "lag_detective", "tool_lag_detective" -> ToolRoutes.LAG_DETECTIVE
             "performance_engine", "perf_engine", "tool_performance_engine" -> ToolRoutes.PERFORMANCE_ENGINE
@@ -368,6 +410,7 @@ fun DrxRootShell(
             "customization", "tool_customization" -> MainRoutes.CUSTOMIZATION
             "settings" -> MainRoutes.SETTINGS
             "voice", "voice_studio", "tool_voice" -> ToolRoutes.VOICE
+            "premium", "vip", "pro", "tool_premium" -> ToolRoutes.PREMIUM
             "profile" -> MainRoutes.PROFILE
             "home" -> MainRoutes.HOME
             "games" -> MainRoutes.GAMES
@@ -588,6 +631,9 @@ fun DrxRootShell(
                   navController.navigate(ToolRoutes.UPDATE_CENTER) { launchSingleTop = true }
                 },
                 onLaterUpdate = { updateViewModel.skipCurrentUpdateOffer() },
+                isPremiumActive = isPremiumActive,
+                isPermanentVip = isPermanentVip,
+                onOpenPremium = { navController.navigate(ToolRoutes.PREMIUM) { launchSingleTop = true } },
               )
             }
             composable(MainRoutes.GAMES) {
@@ -612,6 +658,8 @@ fun DrxRootShell(
                 isRecording = recorderState.isRecording,
                 isMonitoringActive = isMonitoringActive,
                 unreadNotifsCount = unreadGameNotifsCount,
+                isPremiumActive = isPremiumActive,
+                isPermanentVip = isPermanentVip,
               )
             }
             composable(MainRoutes.PROFILE) {
@@ -625,6 +673,10 @@ fun DrxRootShell(
                 onOpenSettings = { navigateTab(MainRoutes.SETTINGS) },
                 onOpenAbout = { navController.navigate(MainRoutes.ABOUT) },
                 onOpenCustomization = { navController.navigate(MainRoutes.CUSTOMIZATION) },
+                isPremiumActive = isPremiumActive,
+                isPermanentVip = isPermanentVip,
+                signedInEmail = signedInEmail,
+                onOpenPremium = { navController.navigate(ToolRoutes.PREMIUM) { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },
               )
             }
@@ -650,6 +702,10 @@ fun DrxRootShell(
                 onOpenMediaGallery = { navController.navigate(ToolRoutes.MEDIA_GALLERY) },
                 onOpenSecurityPrivacy = { navController.navigate(ToolRoutes.SECURITY_PRIVACY) },
                 onOpenProfileHub = { navController.navigate(MainRoutes.PROFILE) },
+                isPremiumActive = isPremiumActive,
+                isPermanentVip = isPermanentVip,
+                signedInEmail = signedInEmail,
+                onOpenPremium = { navController.navigate(ToolRoutes.PREMIUM) { launchSingleTop = true } },
                 onBack = if (canPopSettings) { { navController.popBackStack() } } else null,
               )
             }
@@ -698,6 +754,7 @@ fun DrxRootShell(
               UpdateNewsScreen(
                 updateViewModel = updateViewModel,
                 mainViewModel = mainViewModel,
+                aiViewModel = aiViewModel,
                 initialFilter = InfoLiveFilter.UPDATE_LOG,
                 onOpenUpdateCenter = { navController.navigate(ToolRoutes.UPDATE_CENTER) { launchSingleTop = true } },
                 onOpenAnnouncementSettings = { navController.navigate("announcement_settings") { launchSingleTop = true } },
@@ -710,6 +767,7 @@ fun DrxRootShell(
               UpdateNewsScreen(
                 updateViewModel = updateViewModel,
                 mainViewModel = mainViewModel,
+                aiViewModel = aiViewModel,
                 initialFilter = InfoLiveFilter.ANNOUNCEMENTS,
                 onOpenUpdateCenter = { navController.navigate(ToolRoutes.UPDATE_CENTER) { launchSingleTop = true } },
                 onOpenAnnouncementSettings = { navController.navigate("announcement_settings") { launchSingleTop = true } },
@@ -912,6 +970,7 @@ fun DrxRootShell(
               UpdateNewsScreen(
                 updateViewModel = updateViewModel,
                 mainViewModel = mainViewModel,
+                aiViewModel = aiViewModel,
                 initialFilter = InfoLiveFilter.ALL,
                 onOpenUpdateCenter = { navController.navigate(ToolRoutes.UPDATE_CENTER) { launchSingleTop = true } },
                 onOpenAnnouncementSettings = { navController.navigate("announcement_settings") { launchSingleTop = true } },
@@ -1044,6 +1103,21 @@ fun DrxRootShell(
             composable(ToolRoutes.SECURITY_PRIVACY) {
               SecurityPrivacyScreen(
                 viewModel = mainViewModel,
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ToolRoutes.DRXBOT) {
+              DrxBotScreen(
+                aiViewModel = aiViewModel,
+                telemetry = telemetry,
+                language = prefs.language,
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ToolRoutes.PREMIUM) {
+              PremiumScreen(
+                prefs = prefs,
+                premiumViewModel = premiumViewModel,
                 onBack = { navController.popBackStack() },
               )
             }

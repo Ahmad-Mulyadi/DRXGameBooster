@@ -29,7 +29,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     InfoLiveItemStateEntity::class,
     PerformanceScanEntity::class,
   ],
-  version = 11,
+  version = 12,
   exportSchema = false,
 )
 abstract class DrxDatabase : RoomDatabase() {
@@ -439,6 +439,24 @@ abstract class DrxDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_11_12 =
+      object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE `game_profile_automations` ADD COLUMN `brightnessPercent` INTEGER NOT NULL DEFAULT -1"
+          )
+          db.execSQL(
+            "ALTER TABLE `game_profile_automations` ADD COLUMN `mediaVolumePercent` INTEGER NOT NULL DEFAULT -1"
+          )
+          db.execSQL(
+            "ALTER TABLE `game_profile_automations` ADD COLUMN `ringVolumePercent` INTEGER NOT NULL DEFAULT -1"
+          )
+          db.execSQL(
+            "ALTER TABLE `game_profile_automations` ADD COLUMN `enableDnd` INTEGER NOT NULL DEFAULT 0"
+          )
+        }
+      }
+
     fun getInstance(context: Context): DrxDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -459,6 +477,7 @@ abstract class DrxDatabase : RoomDatabase() {
                 MIGRATION_8_9,
                 MIGRATION_9_10,
                 MIGRATION_10_11,
+                MIGRATION_11_12,
               )
               .build()
               .also { INSTANCE = it }

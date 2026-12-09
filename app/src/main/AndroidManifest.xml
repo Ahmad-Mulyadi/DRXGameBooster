@@ -116,6 +116,15 @@
         <receiver
             android:name=".system.DrxPackageInstallReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".system.GameLaunchAutomationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.drx.ACTION_GAME_LAUNCHED" />
+                <action android:name="com.example.drx.ACTION_GAME_EXITED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

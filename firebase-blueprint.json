@@ -1,84 +1,179 @@
 {
-  "projectName": "DRX GAME TURBO PRO Control System",
-  "collections": {
-    "announcements": {
+  "entities": {
+    "Announcement": {
+      "title": "Announcement",
       "description": "Remote announcements published via Discord Owner Bot & Backend API",
-      "fields": {
-        "id": "string",
-        "title": "string",
-        "description": "string",
-        "category": "GENERAL|IMPORTANT|UPDATE|EVENT|MAINTENANCE|SECURITY|GAMING_TIPS|FEATURE_NEWS|SYSTEM_NOTICE",
-        "imageUrl": "string (https optional)",
-        "buttonText": "string",
-        "buttonUrl": "string (https or drx:// route optional)",
-        "priority": "LOW|NORMAL|HIGH|CRITICAL",
-        "targetVersion": "string (optional)",
-        "targetAudience": "ALL|OUTDATED|LATEST",
-        "showOnce": "boolean",
-        "soundEnabled": "boolean",
-        "enabled": "boolean",
-        "isPopup": "boolean",
-        "publishDate": "timestamp|epochMs",
-        "expirationDate": "timestamp|epochMs|null",
-        "createdAt": "timestamp|epochMs",
-        "updatedAt": "timestamp|epochMs",
-        "publishedAt": "timestamp|epochMs",
-        "createdBy": "string",
-        "updatedBy": "string"
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "publishedAt": { "type": "string", "format": "date-time" }
       }
     },
-    "app_updates": {
+    "AppUpdate": {
+      "title": "AppUpdate",
       "description": "Verified Android APK update releases published via Build Integration or Discord Bot",
-      "fields": {
-        "versionName": "string",
-        "versionCode": "number",
-        "packageName": "string",
-        "downloadUrl": "string (https)",
-        "checksumSha256": "string (64-char hex)",
-        "fileSize": "number",
-        "releaseNotes": "string",
-        "forceUpdate": "boolean",
-        "minimumSupportedVersion": "number",
-        "createdAt": "timestamp|epochMs"
+      "type": "object",
+      "properties": {
+        "versionName": { "type": "string" },
+        "versionCode": { "type": "integer" },
+        "packageName": { "type": "string" },
+        "downloadUrl": { "type": "string" },
+        "checksumSha256": { "type": "string" },
+        "fileSize": { "type": "integer" },
+        "releaseNotes": { "type": "string" },
+        "forceUpdate": { "type": "boolean" },
+        "minimumSupportedVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
       }
     },
-    "app_config": {
+    "AppConfig": {
+      "title": "AppConfig",
       "description": "Global remote switches for maintenance mode, popup visibility, and latest version",
-      "fields": {
-        "maintenanceEnabled": "boolean",
-        "maintenanceTitle": "string",
-        "maintenanceDescription": "string",
-        "estimatedCompletion": "string",
-        "latestVersionCode": "number",
-        "latestVersionName": "string",
-        "announcementEnabled": "boolean",
-        "popupEnabled": "boolean",
-        "updatedAt": "timestamp|epochMs"
+      "type": "object",
+      "properties": {
+        "maintenanceEnabled": { "type": "boolean" },
+        "latestVersionCode": { "type": "integer" },
+        "latestVersionName": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       }
     },
-    "devices": {
-      "description": "Anonymous device installation telemetry & optional FCM token registry",
-      "fields": {
-        "installationId": "string",
-        "fcmToken": "string",
-        "appVersion": "string",
-        "appVersionCode": "number",
-        "lastActiveAt": "timestamp|epochMs",
-        "notificationPreferences": "map"
-      }
+    "DeviceRegistration": {
+      "title": "DeviceRegistration",
+      "description": "Device installation telemetry & optional FCM token registry",
+      "type": "object",
+      "properties": {
+        "installationId": { "type": "string" },
+        "fcmToken": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "appVersionCode": { "type": "integer" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "notificationPreferences": { "type": "object" }
+      },
+      "required": ["installationId", "appVersion", "appVersionCode"]
     },
-    "audit_logs": {
+    "UserFeedback": {
+      "title": "UserFeedback",
+      "description": "Client feedback submission",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string" },
+        "message": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "message"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
       "description": "Immutable Discord owner & admin action audit trail",
-      "fields": {
-        "actionId": "string",
-        "command": "string",
-        "ownerId": "string",
-        "guildId": "string",
-        "action": "string",
-        "target": "string",
-        "timestamp": "timestamp|epochMs",
-        "result": "SUCCESS|FAILED|DENIED"
+      "type": "object",
+      "properties": {
+        "actionId": { "type": "string" },
+        "command": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "action": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
       }
+    },
+    "PremiumAccountProfile": {
+      "title": "PremiumAccountProfile",
+      "description": "Authenticated Google user account & DRX Premium entitlement state (yadi242009@gmail.com holds permanent VIP)",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID" },
+        "email": { "type": "string", "description": "Verified Google account email" },
+        "displayName": { "type": "string", "description": "Google display name" },
+        "tier": {
+          "type": "string",
+          "enum": ["FREE", "PRO_MONTHLY", "PRO_YEARLY", "PRO_LIFETIME", "PERMANENT_VIP"]
+        },
+        "premiumUnlocked": { "type": "boolean" },
+        "permanent": { "type": "boolean" },
+        "unlockSource": {
+          "type": "string",
+          "enum": ["NONE", "VIP_EMAIL", "GOOGLE_PLAY_PASS", "PROMO_CODE", "TRIAL_UNLOCK"]
+        },
+        "activePlanLabel": { "type": "string" },
+        "expiryEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "tier",
+        "premiumUnlocked",
+        "permanent",
+        "unlockSource",
+        "activePlanLabel",
+        "expiryEpochMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PremiumOrderRecord": {
+      "title": "PremiumOrderRecord",
+      "description": "Immutable purchase/activation record created after Google Sign-In",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orderRef": { "type": "string" },
+        "planId": {
+          "type": "string",
+          "enum": ["PRO_MONTHLY", "PRO_YEARLY", "PRO_LIFETIME", "PERMANENT_VIP"]
+        },
+        "unlockMethod": {
+          "type": "string",
+          "enum": ["VIP_EMAIL", "GOOGLE_PLAY_PASS", "PROMO_CODE", "TRIAL_UNLOCK"]
+        },
+        "amountLabel": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "COMPLETED", "VERIFIED"]
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "orderRef", "planId", "unlockMethod", "amountLabel", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Enabled remote announcements readable by clients"
+    },
+    "/app_updates/{versionId}": {
+      "schema": { "$ref": "#/entities/AppUpdate" },
+      "description": "Verified APK release metadata"
+    },
+    "/app_config/{docId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Global remote switches"
+    },
+    "/devices/{installationId}": {
+      "schema": { "$ref": "#/entities/DeviceRegistration" },
+      "description": "Write-only device telemetry"
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/UserFeedback" },
+      "description": "Write-only client feedback"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Server-side audit logs"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PremiumAccountProfile" },
+      "description": "Owner-isolated Google user profile and DRX Premium entitlement"
+    },
+    "/users/{userId}/premium_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PremiumOrderRecord" },
+      "description": "Owner-isolated immutable DRX Premium purchase & VIP activation records"
     }
   }
 }

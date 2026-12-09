@@ -17,6 +17,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -153,6 +154,7 @@ class FloatingSidebarService : Service() {
   private var timerAccumulatedMs = 0L
   private var activeVoicePreset = VoicePreset.NORMAL
   private var isVoicePreviewRunning = false
+  private var preMuteMediaVolumePercent = 60
   private var pollCycleCount = 0
   private var lastNotifRenderedText: String? = null
   private var lastNotifRenderedTitle: String? = null
@@ -592,8 +594,14 @@ class FloatingSidebarService : Service() {
 
         if (!sessionBefore.hasLiveSession) {
           if (effectiveCategory == ForegroundCategory.GAME && !effectivePkg.isNullOrBlank() && screenOn) {
-            val started = SmartFloatingSessionManager.startSession(effectivePkg, resolveGameDisplayName(effectivePkg), nowElapsed)
+            val resolvedName = resolveGameDisplayName(effectivePkg)
+            val started = SmartFloatingSessionManager.startSession(effectivePkg, resolvedName, nowElapsed)
             syncAutoFpsBoosterForSession(started, isForegroundInGame = true)
+            GameLaunchAutomationReceiver.dispatchGameLaunchedBroadcast(
+              this@FloatingSidebarService,
+              effectivePkg,
+              resolvedName,
+            )
             hudController.showOverlay("auto_detected_game:$effectivePkg", currentPrefs, ::buildEdgeHandleView)
             miniWindowManager.setAllWindowsVisible(true)
             updateSessionNotification(started)
@@ -743,6 +751,9 @@ class FloatingSidebarService : Service() {
       activity = null,
       globalEnabled = currentPrefs.autoFpsBoosterEnabled,
     )
+    endingSnap.gamePackage?.takeIf { it.isNotBlank() }?.let { pkg ->
+      GameLaunchAutomationReceiver.dispatchGameExitedBroadcast(this, pkg)
+    }
 
     val nm = getSystemService(NotificationManager::class.java)
     runCatching { nm?.cancel(NOTIF_ID) }
@@ -1445,6 +1456,32 @@ class FloatingSidebarService : Service() {
         collapseControlCenter()
         tweaksManager.openUsageAccessSettings()
       },
+      onAdjustMediaVolumeDelta = { delta ->
+        triggerHaptic(14L)
+        val cur = tweaksManager.getStreamVolumePercent(AudioManager.STREAM_MUSIC)
+        val next = (cur + delta).coerceIn(0, 100)
+        if (cur > 0) preMuteMediaVolumePercent = cur
+        tweaksManager.setStreamVolumePercent(AudioManager.STREAM_MUSIC, next)
+        hudController.panelBindings?.feedbackLine?.text =
+          if (isIndo) "Volume Media: $next%" else "Media Volume: $next%"
+        updateLiveMetrics()
+      },
+      onToggleMuteMediaVolume = {
+        triggerHaptic(16L)
+        val cur = tweaksManager.getStreamVolumePercent(AudioManager.STREAM_MUSIC)
+        val next =
+          if (cur > 0) {
+            preMuteMediaVolumePercent = cur
+            0
+          } else {
+            preMuteMediaVolumePercent.coerceIn(15, 100)
+          }
+        tweaksManager.setStreamVolumePercent(AudioManager.STREAM_MUSIC, next)
+        hudController.panelBindings?.feedbackLine?.text =
+          if (next == 0) (if (isIndo) "Volume Media dibisukan" else "Media Volume muted")
+          else (if (isIndo) "Volume Media dipulihkan: $next%" else "Media Volume restored: $next%")
+        updateLiveMetrics()
+      },
     )
   }
 
@@ -1531,6 +1568,7 @@ class FloatingSidebarService : Service() {
     val b = hudController.panelBindings ?: return
     val snap = telemetryMonitor.readSnapshot()
     val rec = ScreenRecorderStateHolder.state.value
+    val mediaVol = tweaksManager.getStreamVolumePercent(AudioManager.STREAM_MUSIC)
     DrxControlIsland2Builder.bindLiveTelemetry(
       bindings = b,
       telemetry = snap,
@@ -1541,6 +1579,7 @@ class FloatingSidebarService : Service() {
       recElapsedSeconds = rec.elapsedSeconds,
       isIndo = currentPrefs.language.code == "id",
       sessionSnapshot = SmartFloatingSessionManager.current(),
+      mediaVolumePercent = mediaVol,
     )
   }
 

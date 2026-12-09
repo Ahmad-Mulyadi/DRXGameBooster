@@ -70,6 +70,7 @@ import com.example.i18n.LocalStrings
 import com.example.system.safeRoundToInt
 import kotlinx.coroutines.launch
 import com.example.ui.theme.DrxCustomModal
+import com.example.ui.theme.DrxCustomSlider
 import com.example.ui.theme.DrxCustomSwitch
 import com.example.ui.theme.DrxDangerButton
 import com.example.ui.theme.DrxGlassCard
@@ -303,10 +304,16 @@ fun GameProfileAutomationScreen(
           }
 
           Spacer(Modifier.height(10.dp))
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
             if (item.fpsMonitorEnabled) DrxStatusPill("HUD FPS", drxColors.neonCyan)
             if (item.floatingSidebarEnabled) DrxStatusPill("Sidebar", drxColors.electricBlue)
             if (item.sessionTimerEnabled) DrxStatusPill("Timer", drxColors.optimalGreen)
+            if (item.brightnessPercent in 5..100) DrxStatusPill("Bright ${item.brightnessPercent}%", drxColors.warningAmber)
+            if (item.mediaVolumePercent in 0..100) DrxStatusPill("Vol ${item.mediaVolumePercent}%", drxColors.neonCyan)
+            if (item.enableDnd || item.muteNotificationsDuringGame) DrxStatusPill("DND", drxColors.alertCrimson)
           }
 
           Spacer(Modifier.height(12.dp))
@@ -358,6 +365,10 @@ fun GameProfileAutomationScreen(
     var displayModeId by remember(draftInit) { mutableIntStateOf(draftInit.performanceDisplayModeId) }
     var muteNotifs by remember(draftInit) { mutableStateOf(draftInit.muteNotificationsDuringGame) }
     var autoRestoreExit by remember(draftInit) { mutableStateOf(draftInit.autoRestoreOnExit) }
+    var brightnessPct by remember(draftInit) { mutableIntStateOf(draftInit.brightnessPercent) }
+    var mediaVolPct by remember(draftInit) { mutableIntStateOf(draftInit.mediaVolumePercent) }
+    var ringVolPct by remember(draftInit) { mutableIntStateOf(draftInit.ringVolumePercent) }
+    var enableDnd by remember(draftInit) { mutableStateOf(draftInit.enableDnd) }
     var shortcutTools by remember(draftInit) {
       mutableStateOf(
         draftInit.shortcutToolsCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
@@ -459,7 +470,93 @@ fun GameProfileAutomationScreen(
         AutomationToggleRow(if (isIndo) "Pintasan Screenshot" else "Screenshot Shortcut", screenshotEnabled) { screenshotEnabled = it }
         AutomationToggleRow(if (isIndo) "Timer Sesi Gaming" else "Session Timer", timerEnabled) { timerEnabled = it }
         AutomationToggleRow(if (isIndo) "Bisukan Notifikasi Saat Bermain" else "Mute Notifications During Game", muteNotifs) { muteNotifs = it }
+        AutomationToggleRow(if (isIndo) "Aktifkan Do Not Disturb (DND)" else "Enable Do Not Disturb (DND)", enableDnd) { enableDnd = it }
         AutomationToggleRow(if (isIndo) "Pulihkan Profil Saat Keluar" else "Auto-Restore Profile on Exit", autoRestoreExit) { autoRestoreExit = it }
+
+        // Per-Game System Overrides (Brightness, Media Volume, Ring Volume)
+        Text(
+          text = if (isIndo) "Kecerahan Layar Game" else "Game Screen Brightness",
+          style = MaterialTheme.typography.labelLarge,
+          color = drxColors.neonCyan,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = if (brightnessPct < 0) (if (isIndo) "Default Sistem" else "System Default") else "$brightnessPct%",
+            style = DrxTypographyTokens.numericReadout,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          DrxCustomSwitch(
+            checked = brightnessPct >= 0,
+            onCheckedChange = { overrideOn -> brightnessPct = if (overrideOn) 80 else -1 },
+          )
+        }
+        if (brightnessPct >= 0) {
+          DrxCustomSlider(
+            value = brightnessPct.toFloat(),
+            onValueChange = { brightnessPct = it.safeRoundToInt(80).coerceIn(10, 100) },
+            valueRange = 10f..100f,
+          )
+        }
+
+        Text(
+          text = if (isIndo) "Volume Media Game" else "Game Media Volume",
+          style = MaterialTheme.typography.labelLarge,
+          color = drxColors.neonCyan,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = if (mediaVolPct < 0) (if (isIndo) "Tidak Diubah" else "Keep Current") else "$mediaVolPct%",
+            style = DrxTypographyTokens.numericReadout,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          DrxCustomSwitch(
+            checked = mediaVolPct >= 0,
+            onCheckedChange = { overrideOn -> mediaVolPct = if (overrideOn) 75 else -1 },
+          )
+        }
+        if (mediaVolPct >= 0) {
+          DrxCustomSlider(
+            value = mediaVolPct.toFloat(),
+            onValueChange = { mediaVolPct = it.safeRoundToInt(75).coerceIn(0, 100) },
+            valueRange = 0f..100f,
+          )
+        }
+
+        Text(
+          text = if (isIndo) "Volume Dering Saat Bermain" else "In-Game Ring Volume",
+          style = MaterialTheme.typography.labelLarge,
+          color = drxColors.neonCyan,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = if (ringVolPct < 0) (if (isIndo) "Tidak Diubah" else "Keep Current") else "$ringVolPct%",
+            style = DrxTypographyTokens.numericReadout,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          DrxCustomSwitch(
+            checked = ringVolPct >= 0,
+            onCheckedChange = { overrideOn -> ringVolPct = if (overrideOn) 20 else -1 },
+          )
+        }
+        if (ringVolPct >= 0) {
+          DrxCustomSlider(
+            value = ringVolPct.toFloat(),
+            onValueChange = { ringVolPct = it.safeRoundToInt(20).coerceIn(0, 100) },
+            valueRange = 0f..100f,
+          )
+        }
 
         Text(
           text = if (isIndo) "Alat Cepat HUD Terpilih" else "Quick HUD Tool Shortcuts",
@@ -506,6 +603,10 @@ fun GameProfileAutomationScreen(
                 muteNotificationsDuringGame = muteNotifs,
                 shortcutToolsCsv = shortcutTools.joinToString(","),
                 autoRestoreOnExit = autoRestoreExit,
+                brightnessPercent = brightnessPct,
+                mediaVolumePercent = mediaVolPct,
+                ringVolumePercent = ringVolPct,
+                enableDnd = enableDnd,
               )
             )
             editingEntity = null

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -93,6 +94,10 @@ fun ProfileHubScreen(
   onOpenSettings: () -> Unit,
   onOpenAbout: () -> Unit,
   onOpenCustomization: () -> Unit = {},
+  isPremiumActive: Boolean = false,
+  isPermanentVip: Boolean = false,
+  signedInEmail: String? = null,
+  onOpenPremium: () -> Unit = {},
   onBack: (() -> Unit)? = null,
 ) {
   if (onBack != null) {
@@ -222,9 +227,64 @@ fun ProfileHubScreen(
       }
     }
 
-    // Grouped Profile Shortcuts (Customization, Settings, About DRX)
+    // Grouped Profile Shortcuts (DRX Premium, Customization, Settings, About DRX)
     item {
       DrxGroupedCard(cornerRadius = 20.dp) {
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .minimumInteractiveComponentSize()
+              .clickable(onClick = onOpenPremium)
+              .padding(horizontal = 16.dp, vertical = 14.dp)
+              .testTag("profile_premium_card"),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            imageVector = Icons.Default.VerifiedUser,
+            contentDescription = strings.premiumTitle,
+            tint = if (isPermanentVip || isPremiumActive) drxColors.optimalGreen else drxColors.neonCyan,
+            modifier = Modifier.size(21.dp),
+          )
+          Spacer(Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(strings.premiumTitle, style = MaterialTheme.typography.titleMedium)
+            Text(
+              text =
+                when {
+                  isPermanentVip -> "${strings.premiumVipBadge} • ${signedInEmail.orEmpty()}"
+                  isPremiumActive -> "${strings.premiumActiveBadge} • ${signedInEmail.orEmpty()}"
+                  !signedInEmail.isNullOrBlank() -> signedInEmail
+                  else -> strings.premiumGoogleRequiredTitle
+                },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          DrxStatusPill(
+            text =
+              when {
+                isPermanentVip -> "VIP"
+                isPremiumActive -> "PRO"
+                else -> "FREE"
+              },
+            color =
+              when {
+                isPermanentVip -> drxColors.neonCyan
+                isPremiumActive -> drxColors.optimalGreen
+                else -> drxColors.warningAmber
+              },
+          )
+          Spacer(Modifier.width(4.dp))
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        DrxHairlineDivider(modifier = Modifier.padding(start = 48.dp, end = 16.dp))
         Row(
           modifier =
             Modifier

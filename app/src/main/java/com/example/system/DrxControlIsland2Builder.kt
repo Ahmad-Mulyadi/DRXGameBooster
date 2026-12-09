@@ -74,6 +74,8 @@ data class ControlIsland2Callbacks(
   val onOpenOverlayPermissionSettings: () -> Unit = {},
   val onOpenBatteryOptimizationSettings: () -> Unit = {},
   val onOpenUsageAccessSettings: () -> Unit = {},
+  val onAdjustMediaVolumeDelta: (Int) -> Unit = {},
+  val onToggleMuteMediaVolume: () -> Unit = {},
 )
 
 data class HudThemePalette(
@@ -141,6 +143,8 @@ class ControlIsland2Bindings(
   val edgeLeftBtn: TextView,
   val edgeRightBtn: TextView,
   val autoHideToggleBtn: TextView,
+  val volumeReadoutText: TextView,
+  val volumeMuteBtn: TextView,
 ) {
   data class MetricBarRefs(
     val row: LinearLayout,
@@ -870,6 +874,42 @@ object DrxControlIsland2Builder {
     }
     toolsCol.addView(gridCard)
 
+    val volumeCard = createCardBox(context, palette)
+    val volumeRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    val volumeReadoutText =
+      TextView(context).apply {
+        text = "VOL: --%"
+        setTextColor(palette.textPrimaryHex.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        fontFeatureSettings = "tnum"
+        typeface = DrxOverlayFonts.manropeSemiBold(context)
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply { marginEnd = dp(context, 8) }
+      }
+    val volDownBtn =
+      createCompactActionBtn(context, "Vol -", palette.secondaryBgHex, palette) {
+        callbacks.onAdjustMediaVolumeDelta(-10)
+      }
+    val volUpBtn =
+      createCompactActionBtn(context, "Vol +", palette.secondaryBgHex, palette) {
+        callbacks.onAdjustMediaVolumeDelta(10)
+      }
+    val volumeMuteBtn =
+      createCompactActionBtn(context, "Mute", palette.primaryHex, palette) {
+        callbacks.onToggleMuteMediaVolume()
+      }.apply {
+        (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+      }
+    volumeRow.addView(volumeReadoutText)
+    volumeRow.addView(volDownBtn)
+    volumeRow.addView(volUpBtn)
+    volumeRow.addView(volumeMuteBtn)
+    volumeCard.addView(volumeRow)
+    toolsCol.addView(volumeCard)
+
     val footerCard = createCardBox(context, palette)
     val footerRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     val timerReadoutView =
@@ -1215,6 +1255,8 @@ object DrxControlIsland2Builder {
       edgeLeftBtn = edgeLeftBtn,
       edgeRightBtn = edgeRightBtn,
       autoHideToggleBtn = autoHideToggleBtn,
+      volumeReadoutText = volumeReadoutText,
+      volumeMuteBtn = volumeMuteBtn,
     )
   }
 
@@ -1255,6 +1297,7 @@ object DrxControlIsland2Builder {
     recElapsedSeconds: Int,
     isIndo: Boolean,
     sessionSnapshot: SmartFloatingSessionSnapshot = SmartFloatingSessionManager.current(),
+    mediaVolumePercent: Int = -1,
   ) {
     val monActive = prefs.deviceMonitoringActive
     val palette = bindings.palette
@@ -1405,6 +1448,12 @@ object DrxControlIsland2Builder {
     bindings.opacityReadoutText.text =
       if (isIndo) "Transparansi: ${(prefs.floatingAlpha * 100f).safeRoundToInt()}%"
       else "Opacity: ${(prefs.floatingAlpha * 100f).safeRoundToInt()}%"
+    if (mediaVolumePercent >= 0) {
+      bindings.volumeReadoutText.text =
+        if (mediaVolumePercent == 0) (if (isIndo) "VOL: Bisu" else "VOL: Muted")
+        else "VOL: $mediaVolumePercent%"
+      bindings.volumeMuteBtn.text = if (mediaVolumePercent == 0) "Unmute" else "Mute"
+    }
   }
 
   private fun classifyLoad(pct: Int?): Pair<String, String> =

@@ -97,6 +97,7 @@ import com.example.system.DrxSmartStartupEngine
 import com.example.system.DrxStartupEngineState
 import com.example.system.DrxUpdateManager
 import com.example.system.FloatingSidebarService
+import com.example.system.GameLaunchAutomationReceiver
 import com.example.system.GameResourceReportEngine
 import com.example.system.GameStatsCollector
 import com.example.system.GamingAssistantEngine
@@ -620,7 +621,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
             },
             loadApplicationConfig = { profile ->
               val dbWritable = runCatching { database.openHelper.readableDatabase.isOpen }.getOrDefault(false)
-              "Room v11 (${if (dbWritable) "open" else "init"}) • ${profile.tier.labelEn}"
+              "Room v12 (${if (dbWritable) "open" else "init"}) • ${profile.tier.labelEn}"
             },
             loadUserPreferencesAndTheme = {
               val loaded = prefs.prefsFlow.first()
@@ -1021,10 +1022,21 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
               lastDetectedForegroundPkg = fgPkg
               if (fgPkg != appContext.packageName) {
                 if (fgPkg != lastAutoAppliedForegroundPkg) {
+                  val previousAppliedPkg = lastAutoAppliedForegroundPkg
+                  if (!previousAppliedPkg.isNullOrBlank()) {
+                    GameLaunchAutomationReceiver.dispatchGameExitedBroadcast(appContext, previousAppliedPkg)
+                  }
                   val autoProfile = repository.getGameProfileAutomation(fgPkg)
                   if (autoProfile != null && autoProfile.enabled && autoProfile.autoApplyOnForeground) {
                     lastAutoAppliedForegroundPkg = fgPkg
                     applyGameProfileAutomation(autoProfile, activity = null)
+                    GameLaunchAutomationReceiver.dispatchGameLaunchedBroadcast(
+                      appContext,
+                      fgPkg,
+                      autoProfile.appName,
+                    )
+                  } else {
+                    lastAutoAppliedForegroundPkg = null
                   }
                 }
                 val currentPrefsSnapshot = userPrefs.value
@@ -1032,6 +1044,13 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                 val isGameInFg = tweaksManager.isGamePackage(fgPkg, trackedPkgs)
                 if (isGameInFg) {
                   val matchedGame = games.value.firstOrNull { it.packageName == fgPkg }
+                  if (matchedGame != null && fgPkg != lastAutoAppliedForegroundPkg) {
+                    GameLaunchAutomationReceiver.dispatchGameLaunchedBroadcast(
+                      appContext,
+                      fgPkg,
+                      matchedGame.appName,
+                    )
+                  }
                   if (currentPrefsSnapshot.autoFpsBoosterEnabled) {
                     AutoFpsBoosterCoordinator.activateForGame(
                       context = appContext,
@@ -1071,6 +1090,10 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                     )
                   }
                 }
+              } else if (!lastAutoAppliedForegroundPkg.isNullOrBlank()) {
+                val exitingPkg = lastAutoAppliedForegroundPkg
+                lastAutoAppliedForegroundPkg = null
+                GameLaunchAutomationReceiver.dispatchGameExitedBroadcast(appContext, exitingPkg)
               }
             }
           }
@@ -1557,6 +1580,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     } else if (config.autoFloatingSidebar && tweaksManager.canDrawOverlays()) {
       setFloatingSidebar(true, targetGamePackage = game.packageName, targetGameName = game.appName)
     }
+    GameLaunchAutomationReceiver.dispatchGameLaunchedBroadcast(appContext, game.packageName, game.appName)
 
     val snap = _telemetry.value
     val nowMs = System.currentTimeMillis()
@@ -1683,6 +1707,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       activity = null,
       globalEnabled = userPrefs.value.autoFpsBoosterEnabled,
     )
+    GameLaunchAutomationReceiver.dispatchGameExitedBroadcast(appContext, active.packageName)
     val endedAt = System.currentTimeMillis()
     val durationMs = (endedAt - active.startedAtMs).coerceAtLeast(1000L)
     val snap = _telemetry.value
@@ -2437,9 +2462,18 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
         }
       }
       if (automation.floatingSidebarEnabled && tweaksManager.canDrawOverlays()) {
-        setFloatingSidebar(true, targetGamePackage = automation.packageName)
+        setFloatingSidebar(true, targetGamePackage = automation.packageName, targetGameName = automation.appName)
       } else {
         notifyFloatingStyleChanged()
+      }
+      withContext(Dispatchers.IO) {
+        GameLaunchAutomationReceiver.handleGameLaunched(
+          context = appContext,
+          packageName = automation.packageName,
+          fallbackAppName = automation.appName,
+          database = DrxDatabase.getInstance(appContext),
+          tweaksManager = tweaksManager,
+        )
       }
       val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
       _lastAutoAppliedProfileBanner.value =
@@ -3298,11 +3332,15 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
           put("muteNotificationsDuringGame", a.muteNotificationsDuringGame)
           put("shortcutToolsCsv", a.shortcutToolsCsv)
           put("autoRestoreOnExit", a.autoRestoreOnExit)
+          put("brightnessPercent", a.brightnessPercent)
+          put("mediaVolumePercent", a.mediaVolumePercent)
+          put("ringVolumePercent", a.ringVolumePercent)
+          put("enableDnd", a.enableDnd)
         }
       )
     }
     org.json.JSONObject().apply {
-      put("schema", "drx-profile-automations-v1")
+      put("schema", "drx-profile-automations-v2")
       put("exportedAtMs", System.currentTimeMillis())
       put("items", arr)
     }.toString(2)
@@ -3341,6 +3379,10 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                 muteNotificationsDuringGame = obj.optBoolean("muteNotificationsDuringGame", false),
                 shortcutToolsCsv = obj.optString("shortcutToolsCsv", "screenshot,recorder,notes,calculator"),
                 autoRestoreOnExit = obj.optBoolean("autoRestoreOnExit", true),
+                brightnessPercent = obj.optInt("brightnessPercent", -1),
+                mediaVolumePercent = obj.optInt("mediaVolumePercent", -1),
+                ringVolumePercent = obj.optInt("ringVolumePercent", -1),
+                enableDnd = obj.optBoolean("enableDnd", false),
               )
           }
           if (parsed.isNotEmpty()) {

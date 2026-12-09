@@ -2,12 +2,190 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isNonEmptyString(val, maxLen) {
       return val is string && val.size() > 0 && val.size() <= maxLen;
     }
 
     function isOptionalString(data, key, maxLen) {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isPermanentVipUser() {
+      return isSignedIn()
+        && ('email' in request.auth.token)
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email == 'yadi242009@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidPremiumAccount(data) {
+      return data.userId is string
+        && data.userId == request.auth.uid
+        && data.userId.size() <= 128
+        && data.email is string
+        && data.email.size() <= 160
+        && (!('email' in request.auth.token) || data.email == request.auth.token.email)
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.tier in ['FREE', 'PRO_MONTHLY', 'PRO_YEARLY', 'PRO_LIFETIME', 'PERMANENT_VIP']
+        && data.premiumUnlocked is bool
+        && data.permanent is bool
+        && data.unlockSource in ['NONE', 'VIP_EMAIL', 'GOOGLE_PLAY_PASS', 'PROMO_CODE', 'TRIAL_UNLOCK']
+        && data.activePlanLabel is string
+        && data.activePlanLabel.size() > 0
+        && data.activePlanLabel.size() <= 80
+        && data.expiryEpochMs is int
+        && data.expiryEpochMs >= 0
+        && (
+          (data.tier == 'PERMANENT_VIP'
+            && data.premiumUnlocked == true
+            && data.permanent == true
+            && data.unlockSource == 'VIP_EMAIL'
+            && isPermanentVipUser())
+          || (data.tier == 'FREE'
+            && data.premiumUnlocked == false
+            && data.permanent == false
+            && data.unlockSource == 'NONE'
+            && !isPermanentVipUser())
+          || (data.tier in ['PRO_MONTHLY', 'PRO_YEARLY', 'PRO_LIFETIME']
+            && data.premiumUnlocked == true
+            && data.permanent == false
+            && data.unlockSource in ['GOOGLE_PLAY_PASS', 'PROMO_CODE', 'TRIAL_UNLOCK'])
+        );
+    }
+
+    function isValidPremiumOrder(data) {
+      return data.userId is string
+        && data.userId == request.auth.uid
+        && data.userId.size() <= 128
+        && isNonEmptyString(data.orderRef, 80)
+        && data.planId in ['PRO_MONTHLY', 'PRO_YEARLY', 'PRO_LIFETIME', 'PERMANENT_VIP']
+        && data.unlockMethod in ['VIP_EMAIL', 'GOOGLE_PLAY_PASS', 'PROMO_CODE', 'TRIAL_UNLOCK']
+        && isNonEmptyString(data.amountLabel, 40)
+        && data.status in ['ACTIVE', 'COMPLETED', 'VERIFIED']
+        && (
+          (data.planId != 'PERMANENT_VIP' && data.unlockMethod != 'VIP_EMAIL')
+          || (data.planId == 'PERMANENT_VIP' && data.unlockMethod == 'VIP_EMAIL' && isPermanentVipUser())
+        );
+    }
+
+    // Authenticated Google user profile & DRX Premium entitlement
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && isValidId(userId)
+        && incoming().keys().hasAll([
+          'userId',
+          'email',
+          'displayName',
+          'tier',
+          'premiumUnlocked',
+          'permanent',
+          'unlockSource',
+          'activePlanLabel',
+          'expiryEpochMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'userId',
+          'email',
+          'displayName',
+          'tier',
+          'premiumUnlocked',
+          'permanent',
+          'unlockSource',
+          'activePlanLabel',
+          'expiryEpochMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().createdAt is timestamp
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt is timestamp
+        && incoming().updatedAt <= request.time
+        && isValidPremiumAccount(incoming());
+
+      allow update: if isSignedIn()
+        && request.auth.uid == userId
+        && isValidId(userId)
+        && incoming().userId == existing().userId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt is timestamp
+        && incoming().updatedAt <= request.time
+        && isValidPremiumAccount(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'tier',
+          'premiumUnlocked',
+          'permanent',
+          'unlockSource',
+          'activePlanLabel',
+          'expiryEpochMs',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      match /premium_orders/{orderId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn()
+          && request.auth.uid == userId
+          && isValidId(userId)
+          && isValidId(orderId)
+          && incoming().keys().hasAll([
+            'userId',
+            'orderRef',
+            'planId',
+            'unlockMethod',
+            'amountLabel',
+            'status',
+            'createdAt',
+            'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'userId',
+            'orderRef',
+            'planId',
+            'unlockMethod',
+            'amountLabel',
+            'status',
+            'createdAt',
+            'updatedAt'
+          ])
+          && incoming().createdAt is timestamp
+          && incoming().createdAt <= request.time
+          && incoming().updatedAt is timestamp
+          && incoming().updatedAt <= request.time
+          && isValidPremiumOrder(incoming());
+
+        allow update, delete: if false;
+      }
     }
 
     // Announcements: readable by app clients when enabled; written strictly by Backend Admin SDK.
@@ -28,9 +206,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Anonymous Device Telemetry & FCM Token Registry:
-    // Clients can register/update their own anonymous installationId without admin escalation,
-    // and cannot read or enumerate other devices.
+    // Device Telemetry & FCM Token Registry
     match /devices/{installationId} {
       allow read, delete: if false;
       allow create, update: if isNonEmptyString(installationId, 128)
@@ -50,7 +226,7 @@ service cloud.firestore {
         && request.resource.data.appVersionCode > 0;
     }
 
-    // User Feedback: write-only from clients via validated shape; read/managed by Backend Admin SDK.
+    // User Feedback: write-only from clients via validated shape
     match /feedback/{feedbackId} {
       allow read, update, delete: if false;
       allow create: if request.resource.data.keys().hasOnly([
@@ -66,10 +242,6 @@ service cloud.firestore {
 
     // Admin Audit Logs: strictly server-side Admin SDK only.
     match /audit_logs/{logId} {
-      allow read, write: if false;
-    }
-
-    match /{document=**} {
       allow read, write: if false;
     }
   }

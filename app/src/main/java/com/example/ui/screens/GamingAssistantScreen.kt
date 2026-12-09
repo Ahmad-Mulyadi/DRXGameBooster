@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilterChip
@@ -102,6 +103,15 @@ fun GamingAssistantScreen(
             color = drxColors.neonCyan,
           )
         },
+      )
+    }
+
+    item {
+      DrxPrimaryButton(
+        label = if (isIndo) "Tanya DRXBOT (Gemini AI Chat)" else "Chat with DRXBOT (Gemini AI)",
+        icon = Icons.Default.SmartToy,
+        onClick = { onNavigateRoute(ToolRoutes.DRXBOT) },
+        modifier = Modifier.fillMaxWidth().testTag("assistant_open_drxbot_btn"),
       )
     }
 

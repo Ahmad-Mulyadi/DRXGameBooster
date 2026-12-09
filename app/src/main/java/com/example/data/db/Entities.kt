@@ -248,6 +248,10 @@ data class GameProfileAutomationEntity(
   val muteNotificationsDuringGame: Boolean = false,
   val shortcutToolsCsv: String = "screenshot,recorder,notes,calculator",
   val autoRestoreOnExit: Boolean = true,
+  val brightnessPercent: Int = -1,
+  val mediaVolumePercent: Int = -1,
+  val ringVolumePercent: Int = -1,
+  val enableDnd: Boolean = false,
 )
 
 @Entity(tableName = "game_storage_history")

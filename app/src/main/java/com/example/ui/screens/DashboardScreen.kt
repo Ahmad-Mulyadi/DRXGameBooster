@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Stop
@@ -162,6 +163,9 @@ fun DashboardScreen(
   unreadGameNotifsCount: Int = 0,
   onDownloadUpdate: () -> Unit = {},
   onLaterUpdate: () -> Unit = {},
+  isPremiumActive: Boolean = false,
+  isPermanentVip: Boolean = false,
+  onOpenPremium: () -> Unit = {},
 ) {
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
@@ -239,6 +243,36 @@ fun DashboardScreen(
                 text = "v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.labelSmall,
                 color = drxColors.iceBlue,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+              )
+            }
+            Spacer(Modifier.width(6.dp))
+            val badgeAccent =
+              when {
+                isPermanentVip -> drxColors.neonCyan
+                isPremiumActive -> drxColors.optimalGreen
+                else -> drxColors.warningAmber
+              }
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = badgeAccent.copy(alpha = 0.16f),
+              contentColor = badgeAccent,
+              border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.42f)),
+              modifier =
+                Modifier
+                  .clip(RoundedCornerShape(50))
+                  .clickable(onClick = onOpenPremium)
+                  .testTag("home_premium_pill"),
+            ) {
+              Text(
+                text =
+                  when {
+                    isPermanentVip -> "VIP"
+                    isPremiumActive -> "PRO"
+                    else -> "GO PRO"
+                  },
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = badgeAccent,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
             }
@@ -1413,11 +1447,11 @@ fun DashboardScreen(
             modifier = Modifier.weight(1f).testTag("home_quick_theme_studio_tile"),
           )
           QuickToolTile(
-            label = if (isIndo) "Safeguard" else "Safe Guard",
-            icon = Icons.Default.Shield,
+            label = "DRXBOT",
+            icon = Icons.Default.SmartToy,
             active = true,
-            onClick = { onNavigateTool(ToolRoutes.PERFORMANCE_ENGINE) },
-            modifier = Modifier.weight(1f).testTag("home_quick_safe_guard_tile"),
+            onClick = { onNavigateTool(ToolRoutes.DRXBOT) },
+            modifier = Modifier.weight(1f).testTag("home_quick_drxbot_tile"),
           )
         }
       }

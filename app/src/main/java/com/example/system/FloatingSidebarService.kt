@@ -893,6 +893,7 @@ class FloatingSidebarService : Service() {
       view.minimumWidth = dp(currentPrefs.floatingHandleThicknessDp.coerceIn(10, 26))
       lp.y = hudController.clampY(lp.y)
     }
+    miniWindowManager.reclampBoundsOnOrientationChange()
     if (hudController.isExpanded && hudController.overlayState == OverlayLifecycleState.SHOWING) {
       val preservedTab = activeTab
       hudController.collapsePanel(immediate = true, keepHandleHidden = true, prefs = currentPrefs)
@@ -1233,32 +1234,7 @@ class FloatingSidebarService : Service() {
         }
       },
       onLaunchShortcut = { app ->
-        triggerHaptic(14L)
-        when (app.key) {
-          "calculator" -> {
-            collapseControlCenter()
-            openMiniWindow(MiniWindowType.CALCULATOR, isIndo)
-          }
-          "notes" -> {
-            collapseControlCenter()
-            openMiniWindow(MiniWindowType.NOTES, isIndo)
-          }
-          "clock" -> {
-            collapseControlCenter()
-            openMiniWindow(MiniWindowType.TIMER, isIndo)
-          }
-          "drx_tools" -> openAppRoute(MainRoutes.TOOLS)
-          else -> {
-            val pkg = app.packageName
-            if (pkg != null) {
-              collapseControlCenter()
-              tweaksManager.launchAppFreeformOrShortcut(pkg, tryFreeform = true)
-            } else {
-              hudController.panelBindings?.feedbackLine?.text =
-                if (isIndo) "${app.defaultLabel} belum terpasang" else "${app.defaultLabel} not installed"
-            }
-          }
-        }
+        launchFloatingShortcut(app)
       },
       onLaunchGame = { game ->
         triggerHaptic(18L)
@@ -1482,7 +1458,132 @@ class FloatingSidebarService : Service() {
           else (if (isIndo) "Volume Media dipulihkan: $next%" else "Media Volume restored: $next%")
         updateLiveMetrics()
       },
+      onAdjustBrightnessDelta = { delta ->
+        triggerHaptic(12L)
+        val next = tweaksManager.adjustSystemBrightnessDelta(delta)
+        if (next != null) {
+          hudController.panelBindings?.feedbackLine?.text =
+            if (isIndo) "Kecerahan Layar: $next%" else "Screen Brightness: $next%"
+          updateLiveMetrics()
+        } else {
+          Toast.makeText(
+            this,
+            if (isIndo) "Aktifkan izin Ubah Setelan Sistem untuk mengatur kecerahan dari HUD"
+            else "Grant Modify System Settings permission to adjust brightness from HUD",
+            Toast.LENGTH_SHORT,
+          ).show()
+          tweaksManager.openWriteSettingsPermission()
+        }
+      },
+      onToggleAutoRotation = {
+        triggerHaptic(14L)
+        val target = !tweaksManager.isSystemAutoRotationEnabled()
+        if (tweaksManager.setSystemAutoRotation(target)) {
+          hudController.panelBindings?.feedbackLine?.text =
+            if (target) (if (isIndo) "Rotasi Otomatis: Aktif" else "Auto-Rotation: ON")
+            else (if (isIndo) "Rotasi Otomatis: Dikunci" else "Auto-Rotation: Locked")
+          updateLiveMetrics()
+        } else {
+          Toast.makeText(
+            this,
+            if (isIndo) "Izin Ubah Setelan Sistem diperlukan untuk rotasi layar"
+            else "Modify System Settings permission required for auto-rotation",
+            Toast.LENGTH_SHORT,
+          ).show()
+          tweaksManager.openWriteSettingsPermission()
+        }
+      },
+      onToggleDnd = {
+        triggerHaptic(14L)
+        if (!tweaksManager.isDndPolicyGranted()) {
+          Toast.makeText(
+            this,
+            if (isIndo) "Aktifkan akses Do Not Disturb terlebih dahulu"
+            else "Grant Do Not Disturb access first",
+            Toast.LENGTH_SHORT,
+          ).show()
+          tweaksManager.openDndPolicySettings()
+        } else {
+          val next = !tweaksManager.isDndEnabled()
+          tweaksManager.setDoNotDisturb(next)
+          hudController.panelBindings?.feedbackLine?.text =
+            if (next) (if (isIndo) "Mode Fokus (DND): Aktif" else "Do Not Disturb: ON")
+            else (if (isIndo) "Mode Fokus (DND): Nonaktif" else "Do Not Disturb: OFF")
+          updateLiveMetrics()
+        }
+      },
+      onOpenNotificationAccessSettings = {
+        collapseControlCenter()
+        tweaksManager.openNotificationListenerSettings()
+      },
     )
+  }
+
+  private fun launchFloatingShortcut(app: FloatingAppShortcut) {
+    val isIndo = currentPrefs.language.code == "id"
+    triggerHaptic(14L)
+    when (app.key) {
+      "calculator" -> {
+        collapseControlCenter()
+        openMiniWindow(MiniWindowType.CALCULATOR, isIndo)
+      }
+      "notes" -> {
+        collapseControlCenter()
+        openMiniWindow(MiniWindowType.NOTES, isIndo)
+      }
+      "clock" -> {
+        collapseControlCenter()
+        openMiniWindow(MiniWindowType.TIMER, isIndo)
+      }
+      "drx_tools" -> openAppRoute(MainRoutes.TOOLS)
+      else -> {
+        val pkg = app.packageName
+        if (pkg == null) {
+          val msg = if (isIndo) "${app.defaultLabel} belum terpasang" else "${app.defaultLabel} not installed"
+          hudController.panelBindings?.feedbackLine?.text = msg
+          Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+          return
+        }
+        collapseControlCenter()
+        val result =
+          tweaksManager.launchAppWithWindowPreference(
+            packageName = pkg,
+            appLabel = app.defaultLabel,
+            tryFreeform = true,
+            trySplitAdjacent = true,
+          )
+        when (result.mode) {
+          FloatingLaunchWindowMode.FREEFORM -> {
+            Toast.makeText(
+              this,
+              if (isIndo) "${app.defaultLabel} dibuka dalam mode jendela Freeform"
+              else "${app.defaultLabel} opened in Freeform floating window",
+              Toast.LENGTH_SHORT,
+            ).show()
+          }
+          FloatingLaunchWindowMode.NORMAL_FULLSCREEN_FALLBACK,
+          FloatingLaunchWindowMode.SPLIT_SCREEN_ADJACENT -> {
+            Toast.makeText(
+              this,
+              if (isIndo) {
+                "${app.defaultLabel} dibuka normal/split-screen (perangkat belum mendukung jendela mengambang paksa). Sesi menunggu 90 dtk."
+              } else {
+                "${app.defaultLabel} opened normally/split-screen (device ROM does not support forcing third-party floating windows). Session stays ready for 90s."
+              },
+              Toast.LENGTH_LONG,
+            ).show()
+          }
+          FloatingLaunchWindowMode.FAILED_NOT_INSTALLED -> {
+            Toast.makeText(
+              this,
+              if (isIndo) "Gagal membuka ${app.defaultLabel}" else "Unable to launch ${app.defaultLabel}",
+              Toast.LENGTH_SHORT,
+            ).show()
+          }
+          FloatingLaunchWindowMode.BUILTIN_MINI_WINDOW -> Unit
+        }
+      }
+    }
   }
 
   private fun styleProfileSelection(active: GamingProfile) {
@@ -1513,6 +1614,8 @@ class FloatingSidebarService : Service() {
       cachedGames = games
       if (hudController.isExpanded && hudController.panelBindings === b) {
         val activePkg = SmartFloatingSessionManager.current().gamePackage
+        val shortcuts =
+          cachedShortcuts.ifEmpty { tweaksManager.resolveFloatingAppShortcuts(currentPrefs.floatingPinnedApps) }
         DrxControlIsland2Builder.populateGamesTab(
           context = this@FloatingSidebarService,
           bindings = b,
@@ -1520,6 +1623,9 @@ class FloatingSidebarService : Service() {
           tweaksManager = tweaksManager,
           isIndo = isIndo,
           activeGamePkg = activePkg,
+          shortcuts = shortcuts,
+          onLaunchShortcut = ::launchFloatingShortcut,
+          onManagePinnedApps = { openAppRoute(ToolRoutes.SIDEBAR) },
           onLaunchGame = { game ->
             SmartFloatingSessionManager.startSession(game.packageName, game.appName)
             collapseControlCenter()
@@ -1569,6 +1675,9 @@ class FloatingSidebarService : Service() {
     val snap = telemetryMonitor.readSnapshot()
     val rec = ScreenRecorderStateHolder.state.value
     val mediaVol = tweaksManager.getStreamVolumePercent(AudioManager.STREAM_MUSIC)
+    val brightnessPct = tweaksManager.getSystemBrightnessPercent()
+    val autoRotate = tweaksManager.isSystemAutoRotationEnabled()
+    val dndEnabled = tweaksManager.isDndEnabled()
     DrxControlIsland2Builder.bindLiveTelemetry(
       bindings = b,
       telemetry = snap,
@@ -1580,6 +1689,9 @@ class FloatingSidebarService : Service() {
       isIndo = currentPrefs.language.code == "id",
       sessionSnapshot = SmartFloatingSessionManager.current(),
       mediaVolumePercent = mediaVol,
+      brightnessPercent = brightnessPct,
+      autoRotateEnabled = autoRotate,
+      dndEnabled = dndEnabled,
     )
   }
 
@@ -1738,7 +1850,7 @@ class FloatingSidebarService : Service() {
       }
     val text =
       when {
-        session.hasLiveSession -> session.formatStatusBanner(isIndo = isIndo)
+        session.hasLiveSession -> session.formatDisplayPhaseBanner(isIndo = isIndo)
         isManualAlwaysOnMode ->
           if (isIndo) "Mode Manual HUD Aktif" else "Manual Floating HUD Active"
         !tweaksManager.hasUsageStatsPermission() ->
@@ -1775,7 +1887,7 @@ class FloatingSidebarService : Service() {
     val isIndo = currentPrefs.language.code == "id"
     val nextTitle = session.gameName ?: "DRXGameBooster"
     val nextText =
-      if (session.hasLiveSession) session.formatStatusBanner(isIndo = isIndo)
+      if (session.hasLiveSession) session.formatDisplayPhaseBanner(isIndo = isIndo)
       else "standby:${isManualAlwaysOnMode}"
     if (nextTitle == lastNotifRenderedTitle && nextText == lastNotifRenderedText) return
     lastNotifRenderedTitle = nextTitle

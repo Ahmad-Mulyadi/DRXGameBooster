@@ -47,6 +47,21 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
+enum class FloatingLaunchWindowMode {
+  BUILTIN_MINI_WINDOW,
+  FREEFORM,
+  SPLIT_SCREEN_ADJACENT,
+  NORMAL_FULLSCREEN_FALLBACK,
+  FAILED_NOT_INSTALLED,
+}
+
+data class FloatingAppLaunchResult(
+  val launched: Boolean,
+  val mode: FloatingLaunchWindowMode,
+  val packageName: String?,
+  val appLabel: String,
+)
+
 class SystemTweaksManager(private val context: Context) {
 
   private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
@@ -131,7 +146,13 @@ class SystemTweaksManager(private val context: Context) {
   }
 
   fun isFreeformWindowSupported(): Boolean {
-    return context.packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)
+    val hasFeature = context.packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)
+    if (hasFeature) return true
+    return try {
+      Settings.Global.getInt(context.contentResolver, "enable_freeform_support", 0) == 1
+    } catch (_: Throwable) {
+      false
+    }
   }
 
   fun resolveFloatingAppShortcuts(pinnedPackages: Set<String> = emptySet()): List<FloatingAppShortcut> {
@@ -185,6 +206,11 @@ class SystemTweaksManager(private val context: Context) {
       findByPackageOrKeyword(listOf("com.google.android.apps.nbu.files", "com.android.documentsui"), listOf("files", "documentsui", "filemanager"))?.packageName
     val notesPkg =
       findByPackageOrKeyword(listOf("com.google.android.keep"), listOf("keep", "notes", "catatan"))?.packageName
+    val youtubePkg =
+      findByPackageOrKeyword(
+        listOf("com.google.android.youtube", "app.revanced.android.youtube"),
+        listOf("youtube"),
+      )?.packageName
 
     val coreShortcuts =
       listOf(
@@ -197,6 +223,7 @@ class SystemTweaksManager(private val context: Context) {
         FloatingAppShortcut("music", "Music Player", musicPkg, isBuiltInMiniWindow = false, supportsFreeform = freeformSupported),
         FloatingAppShortcut("gallery", "Gallery", galleryPkg, isBuiltInMiniWindow = false, supportsFreeform = freeformSupported),
         FloatingAppShortcut("files", "File Manager", filesPkg, isBuiltInMiniWindow = false, supportsFreeform = freeformSupported),
+        FloatingAppShortcut("youtube", "YouTube", youtubePkg, isBuiltInMiniWindow = false, supportsFreeform = freeformSupported),
         FloatingAppShortcut("drx_tools", "DRX Tools", context.packageName, isBuiltInMiniWindow = true, supportsFreeform = true),
       )
 
@@ -219,26 +246,84 @@ class SystemTweaksManager(private val context: Context) {
     return coreShortcuts + customPinned
   }
 
-  fun launchAppFreeformOrShortcut(packageName: String, tryFreeform: Boolean = true): Boolean {
-    return try {
-      val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
-      launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-      if (tryFreeform && isFreeformWindowSupported()) {
+  fun launchAppWithWindowPreference(
+    packageName: String,
+    appLabel: String = packageName,
+    tryFreeform: Boolean = true,
+    trySplitAdjacent: Boolean = true,
+  ): FloatingAppLaunchResult {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+      ?: return FloatingAppLaunchResult(
+        launched = false,
+        mode = FloatingLaunchWindowMode.FAILED_NOT_INSTALLED,
+        packageName = packageName,
+        appLabel = appLabel,
+      )
+
+    // Priority 1: Genuine Android Freeform Window if the device/ROM exposes Freeform support
+    if (tryFreeform && isFreeformWindowSupported()) {
+      try {
+        val freeformIntent =
+          Intent(launchIntent).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+          }
         val opts = ActivityOptions.makeBasic()
         val metrics = context.resources.displayMetrics
-        val w = (metrics.widthPixels * 0.68f).roundToInt()
-        val h = (metrics.heightPixels * 0.55f).roundToInt()
-        val left = (metrics.widthPixels - w) / 2
-        val top = (metrics.heightPixels - h) / 3
+        val w = (metrics.widthPixels * 0.68f).roundToInt().coerceAtLeast(320)
+        val h = (metrics.heightPixels * 0.56f).roundToInt().coerceAtLeast(360)
+        val left = ((metrics.widthPixels - w) / 2).coerceAtLeast(0)
+        val top = ((metrics.heightPixels - h) / 3).coerceAtLeast(0)
+        runCatching {
+          val method = ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+          method.invoke(opts, 5) // WindowConfiguration.WINDOWING_MODE_FREEFORM = 5
+        }
         opts.setLaunchBounds(Rect(left, top, left + w, top + h))
-        context.startActivity(launchIntent, opts.toBundle())
-      } else {
-        context.startActivity(launchIntent)
+        context.startActivity(freeformIntent, opts.toBundle())
+        return FloatingAppLaunchResult(
+          launched = true,
+          mode = FloatingLaunchWindowMode.FREEFORM,
+          packageName = packageName,
+          appLabel = appLabel,
+        )
+      } catch (_: Throwable) {
+        // Fall through honestly to Priority 2 / Normal launch
       }
-      true
-    } catch (_: Throwable) {
-      launchApp(packageName)
     }
+
+    // Priority 2: Android Multi-Window / Split Screen intent flag when supported (API 24+),
+    // honestly reported as fallback unless freeform succeeded (Android does not force split screen without active split state).
+    return try {
+      val fallbackIntent =
+        Intent(launchIntent).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          if (trySplitAdjacent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+          }
+        }
+      context.startActivity(fallbackIntent)
+      FloatingAppLaunchResult(
+        launched = true,
+        mode = FloatingLaunchWindowMode.NORMAL_FULLSCREEN_FALLBACK,
+        packageName = packageName,
+        appLabel = appLabel,
+      )
+    } catch (_: Throwable) {
+      val ok = launchApp(packageName)
+      FloatingAppLaunchResult(
+        launched = ok,
+        mode = if (ok) FloatingLaunchWindowMode.NORMAL_FULLSCREEN_FALLBACK else FloatingLaunchWindowMode.FAILED_NOT_INSTALLED,
+        packageName = packageName,
+        appLabel = appLabel,
+      )
+    }
+  }
+
+  fun launchAppFreeformOrShortcut(packageName: String, tryFreeform: Boolean = true): Boolean {
+    return launchAppWithWindowPreference(
+      packageName = packageName,
+      appLabel = packageName,
+      tryFreeform = tryFreeform,
+    ).launched
   }
 
   fun toggleFlashlight(): Boolean? {
@@ -575,6 +660,21 @@ class SystemTweaksManager(private val context: Context) {
     } catch (_: Throwable) {
       false
     }
+  }
+
+  fun getSystemBrightnessPercent(): Int {
+    return try {
+      val raw = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+      ((raw / 255f) * 100f).roundToInt().coerceIn(5, 100)
+    } catch (_: Throwable) {
+      50
+    }
+  }
+
+  fun adjustSystemBrightnessDelta(deltaPercent: Int): Int? {
+    if (!canWriteSystemSettings()) return null
+    val next = (getSystemBrightnessPercent() + deltaPercent).coerceIn(10, 100)
+    return if (setSystemBrightness(next, auto = false, activity = null)) next else null
   }
 
   fun setSystemBrightness(percent: Int, auto: Boolean, activity: Activity? = null): Boolean {
@@ -940,6 +1040,12 @@ class SystemTweaksManager(private val context: Context) {
     ) {
       openSystemSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
     }
+  }
+
+  fun openNotificationListenerSettings(): Boolean {
+    return safeStartIntent(
+      Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
   }
 
   fun openSystemSettings(action: String) {

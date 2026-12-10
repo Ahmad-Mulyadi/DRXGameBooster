@@ -3,17 +3,17 @@
   "packageName": "com.derrex.gameturbo",
   "applicationId": "com.derrex.gameturbo",
   "appId": "com.derrex.gameturbo",
-  "versionName": "1.52.5",
-  "versionCode": 16,
+  "versionName": "1.53.0",
+  "versionCode": 17,
   "releaseType": "major",
   "apkType": "release",
-  "releaseDate": "2026-12-07",
-  "title": "DRXGameBooster v1.52.5 — DRX Smart Startup Engine",
-  "apkAsset": "DRXGameTurbo-v1.52.5.apk",
-  "apkFileName": "DRXGameTurbo-v1.52.5.apk",
-  "localFileName": "DRXGameTurbo-v1.52.5.apk",
-  "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.52.5/DRXGameTurbo-v1.52.5.apk",
-  "downloadUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.52.5/DRXGameTurbo-v1.52.5.apk",
+  "releaseDate": "2026-12-10",
+  "title": "DRXGameBooster v1.53.0 — Floating HUD Rework & Dashboard Upgrade",
+  "apkAsset": "DRXGameTurbo-v1.53.0.apk",
+  "apkFileName": "DRXGameTurbo-v1.53.0.apk",
+  "localFileName": "DRXGameTurbo-v1.53.0.apk",
+  "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.53.0/DRXGameTurbo-v1.53.0.apk",
+  "downloadUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.53.0/DRXGameTurbo-v1.53.0.apk",
   "fileSize": 0,
   "fileSizeBytes": 0,
   "sha256": "",
@@ -28,11 +28,10 @@
   "forceUpdate": false,
   "isMandatorySuggested": false,
   "changelog": [
-    "DRX Smart Startup Engine: inisialisasi nyata 4 tahap (Update Check, Data, UI, Fitur) tanpa progres palsu",
-    "Smart Adaptive Loading otomatis menyesuaikan CPU core, kapasitas RAM, dan penyimpanan perangkat",
-    "Penanganan error startup terisolasi dengan fallback lokal offline & catatan diagnostic log otomatis",
-    "Integrasi penuh dengan DRX Update Center & verifikasi PackageInfo tanpa mengunci versi terbaru",
-    "Inisialisasi ringan sesuai kebutuhan (lazy-on-demand) untuk Screen Recorder dan Floating HUD"
+    "Rework total Floating HUD: Control Center 6 tab adaptif portrait/landscape dengan kontrol volume, kecerahan, rotasi layar, DND, timer sesi, dan live monitor FPS/CPU/RAM/suhu",
+    "Peluncur Aplikasi Mengambang jujur (WhatsApp, Telegram, Browser, Kalkulator, Notes, Musik, Galeri, File Manager, YouTube, dan aplikasi tersemat) dengan Freeform Window jika didukung OS atau multi-window/fallback transparan",
+    "Pelacakan 5 fase sesi game cerdas (GAME ACTIVE, TEMPORARILY BACKGROUND, SESSION ENDING, SESSION FINISHED, UNKNOWN) dengan auto-close aman 90 detik",
+    "Perombakan Dashboard menjadi 6 bagian bersih (Header, Gaming Overview, Performance Overview, My Games, DRX Smart Tools, Recent Activity) dan penghapusan tombol tema duplikat"
   ],
-  "releaseNotes": "DRX Smart Startup Engine: inisialisasi nyata 4 tahap (Update Check, Data, UI, Fitur) tanpa progres palsu\nSmart Adaptive Loading otomatis menyesuaikan CPU core, kapasitas RAM, dan penyimpanan perangkat\nPenanganan error startup terisolasi dengan fallback lokal offline & catatan diagnostic log otomatis\nIntegrasi penuh dengan DRX Update Center & verifikasi PackageInfo tanpa mengunci versi terbaru\nInisialisasi ringan sesuai kebutuhan (lazy-on-demand) untuk Screen Recorder dan Floating HUD"
+  "releaseNotes": "Rework total Floating HUD: Control Center 6 tab adaptif portrait/landscape dengan kontrol volume, kecerahan, rotasi layar, DND, timer sesi, dan live monitor FPS/CPU/RAM/suhu\nPeluncur Aplikasi Mengambang jujur (WhatsApp, Telegram, Browser, Kalkulator, Notes, Musik, Galeri, File Manager, YouTube, dan aplikasi tersemat) dengan Freeform Window jika didukung OS atau multi-window/fallback transparan\nPelacakan 5 fase sesi game cerdas (GAME ACTIVE, TEMPORARILY BACKGROUND, SESSION ENDING, SESSION FINISHED, UNKNOWN) dengan auto-close aman 90 detik\nPerombakan Dashboard menjadi 6 bagian bersih (Header, Gaming Overview, Performance Overview, My Games, DRX Smart Tools, Recent Activity) dan penghapusan tombol tema duplikat"
 }

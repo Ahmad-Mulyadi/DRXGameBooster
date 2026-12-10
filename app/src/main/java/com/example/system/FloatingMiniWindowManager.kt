@@ -1159,6 +1159,32 @@ class FloatingMiniWindowManager(
     setHudOverlayVisible(visible)
   }
 
+  fun reclampBoundsOnOrientationChange() {
+    val metrics = context.resources.displayMetrics
+    val screenW = metrics.widthPixels.coerceAtLeast(dp(320))
+    val screenH = metrics.heightPixels.coerceAtLeast(dp(320))
+
+    container?.let { view ->
+      val lp = layoutParams ?: return@let
+      val maxW = (screenW - dp(24)).coerceAtLeast(dp(220))
+      val maxH = (screenH - dp(48)).coerceAtLeast(dp(180))
+      lp.width = dp(widthDp).coerceIn(dp(220), maxW)
+      lp.height = dp(heightDp).coerceIn(dp(180), maxH)
+      lp.x = lp.x.coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
+      lp.y = lp.y.coerceIn(dp(24), (screenH - lp.height).coerceAtLeast(dp(24)))
+      safeUpdateViewLayout(view, lp)
+    }
+
+    hudContainer?.let { view ->
+      val lp = hudParams ?: return@let
+      val estW = view.width.takeIf { it > 0 } ?: dp(180)
+      val estH = view.height.takeIf { it > 0 } ?: dp(64)
+      lp.x = lp.x.coerceIn(0, (screenW - estW).coerceAtLeast(0))
+      lp.y = lp.y.coerceIn(dp(24), (screenH - estH).coerceAtLeast(dp(24)))
+      safeUpdateViewLayout(view, lp)
+    }
+  }
+
   fun dismiss() {
     container?.let { view ->
       try {

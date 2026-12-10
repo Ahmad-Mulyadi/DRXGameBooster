@@ -563,14 +563,14 @@ class DrxV131FeaturesTests {
   }
 
   @Test
-  fun `v1_52_5 versionCode 16 is synced across BuildConfig, UpdateLogData, and update-manifest json`() {
+  fun `v1_53_0 versionCode 17 is synced across BuildConfig, UpdateLogData, and update-manifest json`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    assertEquals("1.52.5", BuildConfig.VERSION_NAME)
-    assertEquals(16, BuildConfig.VERSION_CODE)
+    assertEquals("1.53.0", BuildConfig.VERSION_NAME)
+    assertEquals(17, BuildConfig.VERSION_CODE)
     val manager = DrxUpdateManager(context)
     val manifests = manager.loadBundledManifests()
     assertTrue(manifests.isNotEmpty())
-    assertEquals("1.52.5", manifests.first().versionName)
-    assertEquals(16, manifests.first().versionCode)
+    assertEquals("1.53.0", manifests.first().versionName)
+    assertEquals(17, manifests.first().versionCode)
   }
 }

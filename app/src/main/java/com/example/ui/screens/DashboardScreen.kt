@@ -1,12 +1,13 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +36,7 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Description
@@ -45,19 +46,18 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radar
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Update
@@ -74,9 +74,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -106,15 +106,18 @@ import com.example.data.model.GameHealthBadge
 import com.example.data.model.GamingProfile
 import com.example.data.model.GlobalGamingStatistics
 import com.example.data.model.LanguageMode
-import com.example.data.model.QuickOverlayProfile
+import com.example.data.model.MediaGalleryItem
+import com.example.data.model.MediaItemType
 import com.example.data.model.SystemTelemetry
 import com.example.data.model.UpdateOfferPolicyState
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
-import com.example.system.ScreenRecordConsentActivity
+import com.example.system.DrxMediaStorageManager
+import com.example.system.FloatingOverlayStatusTracker
+import com.example.system.FloatingSidebarService
+import com.example.system.OtaFetchErrorKind
 import com.example.system.ScreenRecorderService
 import com.example.system.ScreenRecorderStateHolder
-import com.example.system.OtaFetchErrorKind
 import com.example.system.TimeAndSizeFormatters
 import com.example.system.UpdatePolicyEngine
 import com.example.system.safeRoundToInt
@@ -139,8 +142,13 @@ import com.example.ui.theme.rememberDrxConditionalPulseAlpha
 import com.example.ui.viewmodel.ActiveGameSession
 import com.example.ui.viewmodel.DrxMainViewModel
 import com.example.ui.viewmodel.DrxUpdateUiState
+import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun DashboardScreen(
   telemetry: SystemTelemetry,
@@ -180,13 +188,36 @@ fun DashboardScreen(
   val autoFpsState by viewModel.autoFpsBoostState.collectAsStateWithLifecycle()
   val honestFps by viewModel.honestFpsSnapshot.collectAsStateWithLifecycle()
   val smartAlerts by viewModel.smartAlerts.collectAsStateWithLifecycle()
+  val recentSessions by viewModel.recentSessions.collectAsStateWithLifecycle()
+  val crashReports by viewModel.crashReports.collectAsStateWithLifecycle()
+  val overlaySnapshot by FloatingOverlayStatusTracker.state.collectAsStateWithLifecycle()
+
+  var latestMediaItem by remember { mutableStateOf<MediaGalleryItem?>(null) }
+  LaunchedEffect(recState.lastSavedVideo?.uriString, recState.lastCapturedScreenshot?.uriString) {
+    val videoAsGallery =
+      recState.lastSavedVideo?.let { video ->
+        MediaGalleryItem(
+          uriString = video.uriString,
+          displayName = video.displayName,
+          type = MediaItemType.VIDEO,
+          sizeBytes = video.sizeBytes,
+          timestampMs = video.timestampMs,
+          durationSec = video.durationSec,
+        )
+      }
+    val screenshot = recState.lastCapturedScreenshot
+    val latestFromState =
+      listOfNotNull(videoAsGallery, screenshot).maxByOrNull { it.timestampMs }
+    latestMediaItem =
+      latestFromState
+        ?: withContext(Dispatchers.IO) {
+          runCatching { DrxMediaStorageManager.loadGalleryItems(context).firstOrNull() }.getOrNull()
+        }
+  }
+
   val unreadRemoteCount =
     remember(remoteAnnouncements) {
       remoteAnnouncements.count { it.enabled && !it.isRead && !it.isDismissed }
-    }
-  val latestRemoteHeadline =
-    remember(remoteAnnouncements) {
-      remoteAnnouncements.firstOrNull { it.enabled && !it.isDismissed }
     }
   val isIndo = prefs.language == LanguageMode.INDONESIAN
 
@@ -208,103 +239,134 @@ fun DashboardScreen(
     }
   val animReadiness = rememberDrxAnimatedInt(readinessPct, animationsEnabled = prefs.animationsEnabled)
 
+  val timeGreeting =
+    remember(isIndo) {
+      val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+      when {
+        hour < 11 -> if (isIndo) "Selamat Pagi" else "Good Morning"
+        hour < 15 -> if (isIndo) "Selamat Siang" else "Good Afternoon"
+        hour < 19 -> if (isIndo) "Selamat Sore" else "Good Evening"
+        else -> if (isIndo) "Selamat Malam" else "Good Evening"
+      }
+    }
+  val deviceModelLabel =
+    remember {
+      Build.MODEL?.trim()?.takeIf { it.isNotBlank() }?.take(18) ?: "Android"
+    }
+
   LazyColumn(
     modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("home_dashboard_list"),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    // 1. MINIMALIST AETHER HEADER
+    // SECTION A: HEADER (DRX Logo, Version & VIP/Device Badges, Greeting, Notifications / Profile / Settings)
     item {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        DrxLogoBadge(size = 44.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
+      Column(modifier = Modifier.fillMaxWidth().testTag("home_header_section")) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          DrxLogoBadge(size = 44.dp)
+          Spacer(Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Text(
+                text = strings.appName,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+              )
+              Spacer(Modifier.width(6.dp))
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = drxColors.electricBlue.copy(alpha = 0.16f),
+                contentColor = drxColors.iceBlue,
+                border = BorderStroke(1.dp, drxColors.neonCyan.copy(alpha = 0.36f)),
+                modifier = Modifier.testTag("home_version_pill"),
+              ) {
+                Text(
+                  text = "v${BuildConfig.VERSION_NAME}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = drxColors.iceBlue,
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+              }
+              Spacer(Modifier.width(5.dp))
+              val badgeAccent =
+                when {
+                  isPermanentVip -> drxColors.neonCyan
+                  isPremiumActive -> drxColors.optimalGreen
+                  else -> drxColors.warningAmber
+                }
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = badgeAccent.copy(alpha = 0.16f),
+                contentColor = badgeAccent,
+                border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.42f)),
+                modifier =
+                  Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onOpenPremium)
+                    .testTag("home_premium_pill"),
+              ) {
+                Text(
+                  text =
+                    when {
+                      isPermanentVip -> "VIP"
+                      isPremiumActive -> "PRO"
+                      else -> "GO PRO"
+                    },
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                  color = badgeAccent,
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+              }
+            }
+            Spacer(Modifier.height(2.dp))
             Text(
-              text = strings.appName,
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onBackground,
+              text = "$timeGreeting • $deviceModelLabel",
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+              color = drxColors.iceBlue,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.weight(1f, fill = false),
             )
-            Spacer(Modifier.width(8.dp))
-            Surface(
-              shape = RoundedCornerShape(50),
-              color = drxColors.electricBlue.copy(alpha = 0.16f),
-              contentColor = drxColors.iceBlue,
-              border = BorderStroke(1.dp, drxColors.neonCyan.copy(alpha = 0.36f)),
-              modifier = Modifier.testTag("home_version_pill"),
-            ) {
-              Text(
-                text = "v${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.labelSmall,
-                color = drxColors.iceBlue,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-              )
-            }
-            Spacer(Modifier.width(6.dp))
-            val badgeAccent =
-              when {
-                isPermanentVip -> drxColors.neonCyan
-                isPremiumActive -> drxColors.optimalGreen
-                else -> drxColors.warningAmber
-              }
-            Surface(
-              shape = RoundedCornerShape(50),
-              color = badgeAccent.copy(alpha = 0.16f),
-              contentColor = badgeAccent,
-              border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.42f)),
-              modifier =
-                Modifier
-                  .clip(RoundedCornerShape(50))
-                  .clickable(onClick = onOpenPremium)
-                  .testTag("home_premium_pill"),
-            ) {
-              Text(
-                text =
-                  when {
-                    isPermanentVip -> "VIP"
-                    isPremiumActive -> "PRO"
-                    else -> "GO PRO"
-                  },
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = badgeAccent,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-              )
-            }
+            Text(
+              text = strings.greetingSubtitle,
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           }
-          Spacer(Modifier.height(2.dp))
-          Text(
-            text = strings.greetingSubtitle,
-            style = DrxTypographyTokens.caption,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+          Spacer(Modifier.width(6.dp))
+          HeaderActionButton(
+            icon = Icons.Default.Notifications,
+            contentDescription = strings.gameNotificationsTitle,
+            badgeDot = unreadGameNotifsCount > 0,
+            onClick = { onNavigateTool(ToolRoutes.GAME_NOTIFICATIONS) },
+            modifier = Modifier.testTag("home_notifs_button"),
+          )
+          Spacer(Modifier.width(6.dp))
+          HeaderActionButton(
+            icon = Icons.Default.Person,
+            contentDescription = strings.navProfile,
+            onClick = onNavigateProfile,
+            modifier = Modifier.testTag("home_header_profile_btn"),
+          )
+          Spacer(Modifier.width(6.dp))
+          HeaderActionButton(
+            icon = Icons.Default.Settings,
+            contentDescription = strings.settingsTitle,
+            onClick = onNavigateSettings,
+            modifier = Modifier.testTag("home_settings_button"),
           )
         }
-        Spacer(Modifier.width(8.dp))
-        HeaderActionButton(
-          icon = Icons.Default.Notifications,
-          contentDescription = strings.gameNotificationsTitle,
-          badgeDot = unreadGameNotifsCount > 0,
-          onClick = { onNavigateTool(ToolRoutes.GAME_NOTIFICATIONS) },
-          modifier = Modifier.testTag("home_notifs_button"),
-        )
-        Spacer(Modifier.width(8.dp))
-        HeaderActionButton(
-          icon = Icons.Default.Settings,
-          contentDescription = strings.settingsTitle,
-          onClick = onNavigateSettings,
-          modifier = Modifier.testTag("home_settings_button"),
-        )
       }
     }
 
-    // Remote Maintenance Banner (when active via DRX Control / Discord Owner Bot)
+    // Contextual Maintenance / Smart Alerts / Update Offer (shown only when active)
     if (prefs.remoteMaintenanceEnabled) {
       item {
         DrxMaintenanceBanner(
@@ -316,105 +378,6 @@ fun DashboardScreen(
       }
     }
 
-    // Live Announcements + Game Health Overview Strip
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        val annAccent = if (unreadRemoteCount > 0) drxColors.neonCyan else drxColors.electricBlue
-        DrxGlassCard(
-          accentColor = annAccent,
-          highlighted = unreadRemoteCount > 0,
-          cornerRadius = 20.dp,
-          contentPadding = PaddingValues(12.dp),
-          onClick = { onNavigateTool(MainRoutes.ANNOUNCEMENT_CENTER) },
-          modifier = Modifier.weight(1f).testTag("home_live_announcements_card"),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-              Icon(
-                imageVector = Icons.Default.Campaign,
-                contentDescription = null,
-                tint = annAccent,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(Modifier.width(6.dp))
-              Text(
-                text = if (isIndo) "Pengumuman" else "Live Feed",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            if (unreadRemoteCount > 0) {
-              DrxStatusPill(text = "$unreadRemoteCount", color = drxColors.neonCyan)
-            }
-          }
-          Spacer(Modifier.height(6.dp))
-          Text(
-            text =
-              latestRemoteHeadline?.title?.ifBlank { null }
-                ?: if (isIndo) "Buka Pusat Pengumuman DRX" else "Open DRX Announcements",
-            style = DrxTypographyTokens.caption,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-
-        val healthColor =
-          when (gameHealthScore.badge) {
-            GameHealthBadge.EXCELLENT -> drxColors.optimalGreen
-            GameHealthBadge.GOOD -> drxColors.neonCyan
-            GameHealthBadge.NORMAL -> drxColors.warningAmber
-            GameHealthBadge.NEEDS_ATTENTION -> drxColors.alertCrimson
-          }
-        DrxGlassCard(
-          accentColor = healthColor,
-          cornerRadius = 20.dp,
-          contentPadding = PaddingValues(12.dp),
-          onClick = { onNavigateTool(ToolRoutes.SESSION_INTELLIGENCE) },
-          modifier = Modifier.weight(1f).testTag("home_game_health_card"),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-              Icon(
-                imageVector = Icons.Default.VerifiedUser,
-                contentDescription = null,
-                tint = healthColor,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(Modifier.width(6.dp))
-              Text(
-                text = "Health",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-              )
-            }
-            DrxStatusPill(text = "${gameHealthScore.score}", color = healthColor)
-          }
-          Spacer(Modifier.height(6.dp))
-          Text(
-            text = if (isIndo) gameHealthScore.badge.labelId else gameHealthScore.badge.labelEn,
-            style = DrxTypographyTokens.caption,
-            color = healthColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-      }
-    }
-
-    // DRX Smart Alerts Strip (Real telemetry warnings & actionable shortcuts)
     if (smartAlerts.isNotEmpty()) {
       item {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -467,419 +430,6 @@ fun DashboardScreen(
       }
     }
 
-    // Active Session Strip
-    if (activeSession != null) {
-      item {
-        DrxGlassCard(
-          accentColor = drxColors.optimalGreen,
-          highlighted = true,
-          cornerRadius = 24.dp,
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              DrxStatusPill(text = strings.activeSessionBanner, color = drxColors.optimalGreen)
-              Spacer(Modifier.height(6.dp))
-              Text(
-                text = activeSession.gameName,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              var nowSessionMs by remember(activeSession.sessionId) {
-                mutableLongStateOf(System.currentTimeMillis())
-              }
-              LaunchedEffect(activeSession.sessionId) {
-                while (true) {
-                  nowSessionMs = System.currentTimeMillis()
-                  delay(1000L)
-                }
-              }
-              val elapsedMs = (nowSessionMs - activeSession.startedAtMs).coerceAtLeast(0L)
-              Text(
-                text = "${TimeAndSizeFormatters.formatDurationCompact(elapsedMs, isIndo)} • ${strings.profileName(activeSession.profileUsed)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            Spacer(Modifier.width(12.dp))
-            DrxPrimaryButton(
-              label = strings.stopSaveSession,
-              icon = Icons.Default.Stop,
-              accentColor = drxColors.optimalGreen,
-              onClick = { viewModel.stopAndSaveActiveSession() },
-              modifier = Modifier.testTag("stop_session_button"),
-            )
-          }
-        }
-      }
-    }
-
-    if (autoFpsState.isActive) {
-      item {
-        DrxGlassCard(
-          accentColor = drxColors.neonCyan,
-          highlighted = true,
-          cornerRadius = 22.dp,
-          onClick = { onNavigateTool(ToolRoutes.BOOSTER) },
-          modifier = Modifier.testTag("home_auto_fps_active_card"),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DrxStatusPill(
-                  text = "${strings.autoFpsActiveLabel} • ${autoFpsState.effectiveTargetFps} FPS",
-                  color = drxColors.optimalGreen,
-                )
-                DrxStatusPill(text = strings.autoFpsAntiCheatBadge, color = drxColors.neonCyan)
-              }
-              Spacer(Modifier.height(6.dp))
-              Text(
-                text = autoFpsState.activeGameName.ifBlank { strings.autoFpsBoosterTitle },
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              if (autoFpsState.activeActions.isNotEmpty()) {
-                Text(
-                  text = autoFpsState.activeActions.first(),
-                  style = DrxTypographyTokens.caption,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // 2. PERFORMANCE CENTER (Interactive Ring + Profile Capsule + Smart Boost)
-    item {
-      val heroPulse =
-        rememberDrxConditionalPulseAlpha(
-          isPulsing = prefs.gamingModeActive,
-          animationsEnabled = prefs.animationsEnabled,
-        )
-      DrxStaggeredEntrance(index = 0, animationsEnabled = prefs.animationsEnabled) {
-        val heroShape = RoundedCornerShape(28.dp)
-        val ringAccent =
-          when {
-            tempC >= 42f -> drxColors.alertCrimson
-            tempC >= 37f -> drxColors.warningAmber
-            else -> drxColors.neonCyan
-          }
-        Box(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .clip(heroShape)
-              .background(
-                Brush.verticalGradient(
-                  listOf(drxColors.elevatedSurface.copy(alpha = 0.94f), drxColors.cardSurface.copy(alpha = 0.96f))
-                )
-              )
-              .drawBehind {
-                drawCircle(
-                  brush =
-                    Brush.radialGradient(
-                      colors = listOf(drxColors.electricBlue.copy(alpha = 0.22f), Color.Transparent),
-                      center = Offset(size.width * 0.22f, size.height * 0.36f),
-                      radius = size.width * 0.56f,
-                    ),
-                  radius = size.width * 0.56f,
-                  center = Offset(size.width * 0.22f, size.height * 0.36f),
-                )
-              }
-              .border(
-                1.dp,
-                Brush.verticalGradient(listOf(drxColors.iceBlue.copy(alpha = 0.28f), drxColors.glassBorder)),
-                heroShape,
-              )
-              .padding(18.dp)
-        ) {
-          Column(modifier = Modifier.fillMaxWidth()) {
-            // Status pills row
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = strings.heroEyebrow,
-                style = MaterialTheme.typography.labelMedium,
-                color = drxColors.iceBlue,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-              )
-              Spacer(Modifier.width(8.dp))
-              Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                val (perfText, perfColor) =
-                  when (perfState) {
-                    DevicePerformanceState.READY -> strings.perfStateReady to drxColors.optimalGreen
-                    DevicePerformanceState.MONITORING -> strings.perfStateMonitoring to drxColors.neonCyan
-                    DevicePerformanceState.THERMAL_WARNING -> strings.perfStateThermalWarning to drxColors.alertCrimson
-                    DevicePerformanceState.LIMITED_MONITORING -> strings.perfStateLimitedMonitoring to drxColors.warningAmber
-                    DevicePerformanceState.DEVICE_IDLE -> strings.perfStateDeviceIdle to MaterialTheme.colorScheme.onSurfaceVariant
-                  }
-                DrxStatusPill(
-                  text = perfText,
-                  color = perfColor,
-                  modifier = Modifier.testTag("home_perf_status_pill"),
-                )
-                DrxStatusPill(
-                  text = if (prefs.gamingModeActive) strings.gamingModeActive else strings.gamingModeStandby,
-                  color = if (prefs.gamingModeActive) drxColors.optimalGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier =
-                    Modifier
-                      .alpha(heroPulse)
-                      .clip(RoundedCornerShape(50))
-                      .clickable { viewModel.setGamingModeActive(!prefs.gamingModeActive) }
-                      .testTag("gaming_mode_pill"),
-                )
-              }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Ring + Live Cockpit Summary side-by-side
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Box(
-                modifier =
-                  Modifier
-                    .clip(CircleShape)
-                    .clickable { onNavigateTool(ToolRoutes.MONITOR) }
-                    .testTag("home_perf_ring"),
-              ) {
-                DrxAetherPerformanceRing(
-                  scorePercent = readinessPct,
-                  accentColor = ringAccent,
-                  animationsEnabled = prefs.animationsEnabled,
-                  ringSize = 114.dp,
-                ) {
-                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                      text = "$animReadiness%",
-                      style = DrxTypographyTokens.statNumberCompact.copy(fontSize = 24.sp),
-                      color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                      text = if (isMonitoringActive) "${uiFpsInt} FPS" else "PAUSED",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = if (isMonitoringActive) drxColors.iceBlue else drxColors.warningAmber,
-                    )
-                  }
-                }
-              }
-
-              Spacer(Modifier.width(14.dp))
-
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = strings.heroHeadline,
-                  style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                  color = MaterialTheme.colorScheme.onBackground,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                  text = strings.heroDescription,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  MiniHeroChip(
-                    label = "${refreshHzInt} Hz",
-                    accent = drxColors.neonCyan,
-                  )
-                  MiniHeroChip(
-                    label = "${String.format(Locale.US, "%.0f", tempC)}°C",
-                    accent = ringAccent,
-                  )
-                  MiniHeroChip(
-                    label = "${ramPct.safeRoundToInt()}% RAM",
-                    accent = drxColors.electricBlue,
-                  )
-                }
-              }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Segmented Profile Capsule
-            val coreProfiles =
-              listOf(
-                GamingProfile.PERFORMANCE,
-                GamingProfile.BALANCED,
-                GamingProfile.BATTERY_SAVER,
-              )
-            Surface(
-              shape = RoundedCornerShape(50),
-              color = drxColors.secondaryBg.copy(alpha = 0.85f),
-              contentColor = MaterialTheme.colorScheme.onSurface,
-              border = BorderStroke(1.dp, drxColors.glassBorder),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                coreProfiles.forEach { profile ->
-                  val selected = prefs.activeProfile == profile
-                  Surface(
-                    modifier =
-                      Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable { viewModel.selectProfile(profile, activity, applyNow = false) }
-                        .testTag("profile_pill_${profile.id}"),
-                    shape = RoundedCornerShape(50),
-                    color =
-                      if (selected) drxColors.electricBlue.copy(alpha = 0.24f)
-                      else Color.Transparent,
-                    contentColor = if (selected) drxColors.iceBlue else MaterialTheme.colorScheme.onSurfaceVariant,
-                    border =
-                      if (selected) BorderStroke(1.dp, drxColors.neonCyan.copy(alpha = 0.45f))
-                      else null,
-                  ) {
-                    Box(
-                      contentAlignment = Alignment.Center,
-                      modifier = Modifier.padding(horizontal = 6.dp),
-                    ) {
-                      Text(
-                        text = strings.profileName(profile),
-                        style =
-                          MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                          ),
-                        color =
-                          if (selected) drxColors.iceBlue
-                          else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    }
-                  }
-                }
-              }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            DrxBoostNowButton(
-              label = if (isBoosting) strings.boostingLabel else strings.boostNowBtn,
-              isBoosting = isBoosting,
-              animationsEnabled = prefs.animationsEnabled,
-              onClick = { viewModel.performSmartBoost(activity) },
-              modifier = Modifier.testTag("game_boost_button"),
-            )
-
-            Spacer(Modifier.height(8.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              DrxStatusPill(
-                text = strings.gameSafetyGuardBadge,
-                color = drxColors.optimalGreen,
-                modifier = Modifier.testTag("home_safe_mode_badge"),
-              )
-              Text(
-                text =
-                  if (honestFps.isUiMeasurementActive) {
-                    "UI: ${honestFps.drxUiFps?.safeRoundToInt() ?: uiFpsInt} FPS • ${refreshHzInt}Hz • Game: ${honestFps.externalGameFpsText}"
-                  } else {
-                    "Display ${refreshHzInt}Hz • Game: ${honestFps.externalGameFpsText}"
-                  },
-                style = DrxTypographyTokens.caption,
-                color = drxColors.iceBlue,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp),
-              )
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              DrxSecondaryButton(
-                label = strings.perfEngineTitle,
-                icon = Icons.Default.Bolt,
-                onClick = { onNavigateTool(ToolRoutes.PERFORMANCE_ENGINE) },
-                modifier = Modifier.weight(1f).testTag("home_open_perf_engine_btn"),
-              )
-              DrxSecondaryButton(
-                label = strings.themeStudioTitle,
-                icon = Icons.Default.Palette,
-                onClick = onOpenCustomization,
-                modifier = Modifier.weight(1f).testTag("home_open_theme_studio_btn"),
-              )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-              text = strings.boostHonestSummary,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-    }
-
-    // Boost Feedback & Auto-Profile Banners
-    item {
-      AnimatedVisibility(
-        visible = boostReport != null,
-        enter = fadeIn(),
-        exit = fadeOut(),
-      ) {
-        boostReport?.let { report ->
-          DrxNotificationBanner(
-            title = strings.boostCompletedTitle,
-            body =
-              "RAM Free: ${report.ramAfterAvailMb}/${report.totalRamMb} MB • ${String.format(Locale.US, "%.1f°C", report.batteryTempC)}\n" +
-                report.actionsApplied.joinToString(" • "),
-            accentColor = drxColors.neonCyan,
-            icon = Icons.Outlined.Bolt,
-            onDismiss = { viewModel.dismissBoostReport() },
-          )
-        }
-      }
-      if (!autoProfileBanner.isNullOrBlank()) {
-        Spacer(Modifier.height(8.dp))
-        DrxNotificationBanner(
-          title = strings.profileAutomationTitle,
-          body = autoProfileBanner.orEmpty(),
-          accentColor = drxColors.optimalGreen,
-          icon = Icons.Outlined.Bolt,
-          onDismiss = { viewModel.dismissAutoAppliedBanner() },
-          modifier = Modifier.testTag("home_auto_profile_banner"),
-        )
-      }
-    }
-
-    // Automatic App Update Available Banner
     val availableTarget = updateUiState?.selectedManifest
     val hasUpdateFetchError =
       updateUiState?.errorKind != null && updateUiState.errorKind != OtaFetchErrorKind.NONE
@@ -1007,7 +557,484 @@ fun DashboardScreen(
       }
     }
 
-    // 3. LIVE HARDWARE TELEMETRY MATRIX
+    // SECTION B: GAMING OVERVIEW (Readiness Cockpit + Boost/Profile + Registered Games/Playtime/HUD Status)
+    if (activeSession != null) {
+      item {
+        DrxGlassCard(
+          accentColor = drxColors.optimalGreen,
+          highlighted = true,
+          cornerRadius = 24.dp,
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              DrxStatusPill(text = strings.activeSessionBanner, color = drxColors.optimalGreen)
+              Spacer(Modifier.height(6.dp))
+              Text(
+                text = activeSession.gameName,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              var nowSessionMs by remember(activeSession.sessionId) {
+                mutableLongStateOf(System.currentTimeMillis())
+              }
+              LaunchedEffect(activeSession.sessionId) {
+                while (true) {
+                  nowSessionMs = System.currentTimeMillis()
+                  delay(1000L)
+                }
+              }
+              val elapsedMs = (nowSessionMs - activeSession.startedAtMs).coerceAtLeast(0L)
+              Text(
+                text = "${TimeAndSizeFormatters.formatDurationCompact(elapsedMs, isIndo)} • ${strings.profileName(activeSession.profileUsed)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Spacer(Modifier.width(12.dp))
+            DrxPrimaryButton(
+              label = strings.stopSaveSession,
+              icon = Icons.Default.Stop,
+              accentColor = drxColors.optimalGreen,
+              onClick = { viewModel.stopAndSaveActiveSession() },
+              modifier = Modifier.testTag("stop_session_button"),
+            )
+          }
+        }
+      }
+    }
+
+    if (autoFpsState.isActive) {
+      item {
+        DrxGlassCard(
+          accentColor = drxColors.neonCyan,
+          highlighted = true,
+          cornerRadius = 22.dp,
+          onClick = { onNavigateTool(ToolRoutes.BOOSTER) },
+          modifier = Modifier.testTag("home_auto_fps_active_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DrxStatusPill(
+                  text = "${strings.autoFpsActiveLabel} • ${autoFpsState.effectiveTargetFps} FPS",
+                  color = drxColors.optimalGreen,
+                )
+                DrxStatusPill(text = strings.autoFpsAntiCheatBadge, color = drxColors.neonCyan)
+              }
+              Spacer(Modifier.height(6.dp))
+              Text(
+                text = autoFpsState.activeGameName.ifBlank { strings.autoFpsBoosterTitle },
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (autoFpsState.activeActions.isNotEmpty()) {
+                Text(
+                  text = autoFpsState.activeActions.first(),
+                  style = DrxTypographyTokens.caption,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    item {
+      val heroPulse =
+        rememberDrxConditionalPulseAlpha(
+          isPulsing = prefs.gamingModeActive,
+          animationsEnabled = prefs.animationsEnabled,
+        )
+      DrxStaggeredEntrance(index = 0, animationsEnabled = prefs.animationsEnabled) {
+        val heroShape = RoundedCornerShape(28.dp)
+        val ringAccent =
+          when {
+            tempC >= 42f -> drxColors.alertCrimson
+            tempC >= 37f -> drxColors.warningAmber
+            else -> drxColors.neonCyan
+          }
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clip(heroShape)
+              .background(
+                Brush.verticalGradient(
+                  listOf(drxColors.elevatedSurface.copy(alpha = 0.94f), drxColors.cardSurface.copy(alpha = 0.96f))
+                )
+              )
+              .drawBehind {
+                drawCircle(
+                  brush =
+                    Brush.radialGradient(
+                      colors = listOf(drxColors.electricBlue.copy(alpha = 0.22f), Color.Transparent),
+                      center = Offset(size.width * 0.22f, size.height * 0.36f),
+                      radius = size.width * 0.56f,
+                    ),
+                  radius = size.width * 0.56f,
+                  center = Offset(size.width * 0.22f, size.height * 0.36f),
+                )
+              }
+              .border(
+                1.dp,
+                Brush.verticalGradient(listOf(drxColors.iceBlue.copy(alpha = 0.28f), drxColors.glassBorder)),
+                heroShape,
+              )
+              .padding(18.dp)
+              .testTag("home_gaming_overview_hero")
+        ) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = strings.heroEyebrow,
+                style = MaterialTheme.typography.labelMedium,
+                color = drxColors.iceBlue,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+              )
+              Spacer(Modifier.width(8.dp))
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                val (perfText, perfColor) =
+                  when (perfState) {
+                    DevicePerformanceState.READY -> strings.perfStateReady to drxColors.optimalGreen
+                    DevicePerformanceState.MONITORING -> strings.perfStateMonitoring to drxColors.neonCyan
+                    DevicePerformanceState.THERMAL_WARNING -> strings.perfStateThermalWarning to drxColors.alertCrimson
+                    DevicePerformanceState.LIMITED_MONITORING -> strings.perfStateLimitedMonitoring to drxColors.warningAmber
+                    DevicePerformanceState.DEVICE_IDLE -> strings.perfStateDeviceIdle to MaterialTheme.colorScheme.onSurfaceVariant
+                  }
+                DrxStatusPill(
+                  text = perfText,
+                  color = perfColor,
+                  modifier = Modifier.testTag("home_perf_status_pill"),
+                )
+                DrxStatusPill(
+                  text = if (prefs.gamingModeActive) strings.gamingModeActive else strings.gamingModeStandby,
+                  color = if (prefs.gamingModeActive) drxColors.optimalGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier =
+                    Modifier
+                      .alpha(heroPulse)
+                      .clip(RoundedCornerShape(50))
+                      .clickable { viewModel.setGamingModeActive(!prefs.gamingModeActive) }
+                      .testTag("gaming_mode_pill"),
+                )
+              }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Box(
+                modifier =
+                  Modifier
+                    .clip(CircleShape)
+                    .clickable { onNavigateTool(ToolRoutes.MONITOR) }
+                    .testTag("home_perf_ring"),
+              ) {
+                DrxAetherPerformanceRing(
+                  scorePercent = readinessPct,
+                  accentColor = ringAccent,
+                  animationsEnabled = prefs.animationsEnabled,
+                  ringSize = 112.dp,
+                ) {
+                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                      text = "$animReadiness%",
+                      style = DrxTypographyTokens.statNumberCompact.copy(fontSize = 24.sp),
+                      color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                      text = if (isMonitoringActive) "${uiFpsInt} FPS" else "PAUSED",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (isMonitoringActive) drxColors.iceBlue else drxColors.warningAmber,
+                    )
+                  }
+                }
+              }
+
+              Spacer(Modifier.width(14.dp))
+
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = strings.heroHeadline,
+                  style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onBackground,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                  text = strings.heroDescription,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  MiniHeroChip(label = "${refreshHzInt} Hz", accent = drxColors.neonCyan)
+                  MiniHeroChip(label = "${String.format(Locale.US, "%.0f", tempC)}°C", accent = ringAccent)
+                  MiniHeroChip(label = "${ramPct.safeRoundToInt()}% RAM", accent = drxColors.electricBlue)
+                }
+              }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            val coreProfiles =
+              listOf(
+                GamingProfile.PERFORMANCE,
+                GamingProfile.BALANCED,
+                GamingProfile.BATTERY_SAVER,
+              )
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = drxColors.secondaryBg.copy(alpha = 0.85f),
+              contentColor = MaterialTheme.colorScheme.onSurface,
+              border = BorderStroke(1.dp, drxColors.glassBorder),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                coreProfiles.forEach { profile ->
+                  val selected = prefs.activeProfile == profile
+                  Surface(
+                    modifier =
+                      Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { viewModel.selectProfile(profile, activity, applyNow = false) }
+                        .testTag("profile_pill_${profile.id}"),
+                    shape = RoundedCornerShape(50),
+                    color =
+                      if (selected) drxColors.electricBlue.copy(alpha = 0.24f)
+                      else Color.Transparent,
+                    contentColor = if (selected) drxColors.iceBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                    border =
+                      if (selected) BorderStroke(1.dp, drxColors.neonCyan.copy(alpha = 0.45f))
+                      else null,
+                  ) {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier.padding(horizontal = 6.dp),
+                    ) {
+                      Text(
+                        text = strings.profileName(profile),
+                        style =
+                          MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                          ),
+                        color =
+                          if (selected) drxColors.iceBlue
+                          else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            DrxBoostNowButton(
+              label = if (isBoosting) strings.boostingLabel else strings.boostNowBtn,
+              isBoosting = isBoosting,
+              animationsEnabled = prefs.animationsEnabled,
+              onClick = { viewModel.performSmartBoost(activity) },
+              modifier = Modifier.testTag("game_boost_button"),
+            )
+
+            Spacer(Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              DrxStatusPill(
+                text = strings.gameSafetyGuardBadge,
+                color = drxColors.optimalGreen,
+                modifier = Modifier.testTag("home_safe_mode_badge"),
+              )
+              Text(
+                text =
+                  if (honestFps.isUiMeasurementActive) {
+                    "UI: ${honestFps.drxUiFps?.safeRoundToInt() ?: uiFpsInt} FPS • ${refreshHzInt}Hz • Game: ${honestFps.externalGameFpsText}"
+                  } else {
+                    "Display ${refreshHzInt}Hz • Game: ${honestFps.externalGameFpsText}"
+                  },
+                style = DrxTypographyTokens.caption,
+                color = drxColors.iceBlue,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp),
+              )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = strings.boostHonestSummary,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+
+    // Gaming Overview Summary & Quick Floating HUD Switch
+    item {
+      val totalPlayMs = globalStats?.totalPlaytimeMs ?: games.sumOf { it.totalPlayTimeMs }
+      val lastPlayedName = globalStats?.lastPlayedGameName ?: recentSessions.firstOrNull()?.gameName
+      val hudRunning = FloatingSidebarService.isRunning
+      DrxGlassCard(
+        accentColor = if (hudRunning) drxColors.optimalGreen else drxColors.electricBlue,
+        cornerRadius = 22.dp,
+        modifier = Modifier.testTag("home_gaming_summary_card"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OverviewStatChip(
+            label = if (isIndo) "Game Terdaftar" else "Registered Games",
+            value = "${games.size}",
+            accent = drxColors.neonCyan,
+            modifier = Modifier.weight(1f),
+          )
+          OverviewStatChip(
+            label = if (isIndo) "Total Playtime" else "Total Playtime",
+            value = TimeAndSizeFormatters.formatDurationReadable(totalPlayMs, isIndo),
+            accent = drxColors.electricBlue,
+            modifier = Modifier.weight(1f),
+          )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (isIndo) "Terakhir Dimainkan" else "Last Played",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = lastPlayedName ?: (if (isIndo) "Belum ada sesi" else "No session yet"),
+              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Spacer(Modifier.width(10.dp))
+          val hudAccent = if (hudRunning) drxColors.optimalGreen else drxColors.warningAmber
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = hudAccent.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, hudAccent.copy(alpha = 0.36f)),
+            modifier =
+              Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .clickable {
+                  if (hudRunning) {
+                    viewModel.setFloatingSidebar(false)
+                  } else if (viewModel.tweaksManager.canDrawOverlays()) {
+                    viewModel.setFloatingSidebar(true)
+                  } else {
+                    onNavigateTool(ToolRoutes.SIDEBAR)
+                  }
+                }
+                .testTag("home_floating_hud_toggle_btn"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Default.PictureInPictureAlt,
+                contentDescription = "Floating HUD",
+                tint = hudAccent,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text =
+                  when {
+                    hudRunning -> "HUD ON"
+                    overlaySnapshot.isOverlayPermissionGranted || viewModel.tweaksManager.canDrawOverlays() ->
+                      if (isIndo) "Aktifkan HUD" else "Start HUD"
+                    else -> if (isIndo) "Atur HUD" else "Setup HUD"
+                  },
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = hudAccent,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    if (boostReport != null || !autoProfileBanner.isNullOrBlank()) {
+      item {
+        AnimatedVisibility(
+          visible = boostReport != null,
+          enter = fadeIn(),
+          exit = fadeOut(),
+        ) {
+          boostReport?.let { report ->
+            DrxNotificationBanner(
+              title = strings.boostCompletedTitle,
+              body =
+                "RAM Free: ${report.ramAfterAvailMb}/${report.totalRamMb} MB • ${String.format(Locale.US, "%.1f°C", report.batteryTempC)}\n" +
+                  report.actionsApplied.joinToString(" • "),
+              accentColor = drxColors.neonCyan,
+              icon = Icons.Outlined.Bolt,
+              onDismiss = { viewModel.dismissBoostReport() },
+            )
+          }
+        }
+        if (!autoProfileBanner.isNullOrBlank()) {
+          Spacer(Modifier.height(8.dp))
+          DrxNotificationBanner(
+            title = strings.profileAutomationTitle,
+            body = autoProfileBanner.orEmpty(),
+            accentColor = drxColors.optimalGreen,
+            icon = Icons.Outlined.Bolt,
+            onDismiss = { viewModel.dismissAutoAppliedBanner() },
+            modifier = Modifier.testTag("home_auto_profile_banner"),
+          )
+        }
+      }
+    }
+
+    // SECTION C: PERFORMANCE OVERVIEW (Live Hardware Telemetry Matrix)
     item {
       val cpuValueText =
         telemetry.cpuInfo.usagePercent?.let { "${it.safeRoundToInt()}%" }
@@ -1030,7 +1057,6 @@ fun DashboardScreen(
           tempC >= 37f -> drxColors.warningAmber
           else -> drxColors.neonCyan
         }
-
       val netSub =
         telemetry.networkSnapshot.linkSpeedMbps?.let { "$it Mbps" }
           ?: telemetry.networkSnapshot.networkSubType
@@ -1153,63 +1179,7 @@ fun DashboardScreen(
       }
     }
 
-    // 4. QUICK OVERLAY & HUD PROFILE
-    item {
-      DrxStaggeredEntrance(index = 1, animationsEnabled = prefs.animationsEnabled) {
-        DrxGlassCard(
-          accentColor = drxColors.neonCyan,
-          cornerRadius = 24.dp,
-          modifier = Modifier.testTag("home_quick_profile_card"),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = strings.quickProfileTitle,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-              )
-              Text(
-                text = "${prefs.quickOverlayProfile.pollingIntervalMs}ms • HUD ${prefs.quickOverlayProfile.hudMode.name}",
-                style = DrxTypographyTokens.caption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            DrxStatusPill(
-              text = if (isIndo) prefs.quickOverlayProfile.labelId else prefs.quickOverlayProfile.labelEn,
-              color = drxColors.neonCyan,
-            )
-          }
-          Spacer(Modifier.height(10.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            QuickOverlayProfile.entries.forEach { qp ->
-              val shortLbl =
-                when (qp) {
-                  QuickOverlayProfile.BALANCED -> if (isIndo) "Seimbang" else "Balanced"
-                  QuickOverlayProfile.PERFORMANCE_MONITORING -> "Perf Mon"
-                  QuickOverlayProfile.BATTERY_SAVER -> if (isIndo) "Hemat" else "Bat Saver"
-                  QuickOverlayProfile.MINIMAL_OVERLAY -> "Minimal"
-                }
-              DrxFilterPill(
-                label = shortLbl,
-                selected = prefs.quickOverlayProfile == qp,
-                onClick = { viewModel.applyQuickOverlayProfile(qp) },
-                modifier = Modifier.weight(1f).testTag("quick_profile_${qp.id}"),
-              )
-            }
-          }
-        }
-      }
-    }
-
-    // 5. MY GAMES COMPACT LAUNCHER CARDS (Playtime + Last Played + Launch)
+    // SECTION D: MY GAMES (App Icon, Name, Playtime, Last Played, Installed Badge, Play + Detail)
     item {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DrxSectionHeader(
@@ -1263,13 +1233,15 @@ fun DashboardScreen(
           LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(games.take(10), key = { it.packageName }) { game ->
               val iconBmp = remember(game.packageName) { viewModel.loadAppIcon(game.packageName) }
-              val gameProf =
-                GamingProfile.entries.find { it.id == game.profileName } ?: GamingProfile.BALANCED
+              val isInstalledNow =
+                remember(game.packageName) {
+                  viewModel.tweaksManager.isPackageInstalled(game.packageName)
+                }
               val playtimeLabel =
                 if (game.totalPlayTimeMs > 0L) {
                   TimeAndSizeFormatters.formatDurationReadable(game.totalPlayTimeMs, isIndo)
                 } else {
-                  strings.profileName(gameProf)
+                  if (isIndo) "Belum dimainkan" else "No playtime yet"
                 }
               val lastPlayedLabel =
                 if (game.lastPlayedAt > 0L) {
@@ -1278,7 +1250,7 @@ fun DashboardScreen(
                   strings.lastPlayedNever
                 }
               DrxGlassCard(
-                modifier = Modifier.width(194.dp),
+                modifier = Modifier.width(218.dp),
                 highlighted = game.isFavorite,
                 cornerRadius = 24.dp,
                 contentPadding = PaddingValues(14.dp),
@@ -1307,33 +1279,55 @@ fun DashboardScreen(
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                      text = playtimeLabel,
-                      style = DrxTypographyTokens.caption,
-                      color = drxColors.neonCyan,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                      text = lastPlayedLabel,
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
+                    Spacer(Modifier.height(2.dp))
+                    DrxStatusPill(
+                      text =
+                        if (isInstalledNow) (if (isIndo) "Terpasang" else "Installed")
+                        else (if (isIndo) "Terdaftar" else "Tracked"),
+                      color = if (isInstalledNow) drxColors.optimalGreen else drxColors.warningAmber,
                     )
                   }
                 }
-                Spacer(Modifier.height(12.dp))
-                DrxPrimaryButton(
-                  label = strings.playBtn,
-                  icon = Icons.Default.PlayArrow,
-                  onClick = { viewModel.requestLaunchWithPreGameCheck(game, activity) },
-                  modifier =
-                    Modifier
-                      .fillMaxWidth()
-                      .height(48.dp)
-                      .testTag("home_play_${game.packageName}"),
+                Spacer(Modifier.height(8.dp))
+                Text(
+                  text = playtimeLabel,
+                  style = DrxTypographyTokens.caption,
+                  color = drxColors.neonCyan,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
+                Text(
+                  text = lastPlayedLabel,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  DrxPrimaryButton(
+                    label = strings.playBtn,
+                    icon = Icons.Default.PlayArrow,
+                    onClick = { viewModel.requestLaunchWithPreGameCheck(game, activity) },
+                    modifier =
+                      Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("home_play_${game.packageName}"),
+                  )
+                  DrxSecondaryButton(
+                    label = if (isIndo) "Detail" else "Detail",
+                    onClick = { onOpenGameStats(game.packageName) },
+                    modifier =
+                      Modifier
+                        .weight(0.85f)
+                        .height(44.dp)
+                        .testTag("home_detail_${game.packageName}"),
+                  )
+                }
               }
             }
           }
@@ -1341,11 +1335,11 @@ fun DashboardScreen(
       }
     }
 
-    // 6. QUICK CONTROL (6 Frosted Interactive Control Tiles)
+    // SECTION E: DRX SMART TOOLS (Clean 3-Column Grid without Theme Studio Button)
     item {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DrxSectionHeader(
-          title = strings.quickToolsSection,
+          title = if (isIndo) "DRX Smart Tools" else "DRX Smart Tools",
           actionLabel = strings.viewAllBtn,
           onAction = onNavigateTools,
         )
@@ -1357,7 +1351,7 @@ fun DashboardScreen(
           QuickToolTile(
             label = "Floating HUD",
             icon = Icons.Default.PictureInPictureAlt,
-            active = prefs.floatingSidebarEnabled,
+            active = prefs.floatingSidebarEnabled || FloatingSidebarService.isRunning,
             onClick = { onNavigateTool(ToolRoutes.SIDEBAR) },
             modifier = Modifier.weight(1f).testTag("home_quick_sidebar_tile"),
           )
@@ -1407,25 +1401,25 @@ fun DashboardScreen(
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           QuickToolTile(
-            label = if (isIndo) "Asisten" else "Assistant",
-            icon = Icons.Default.AutoAwesome,
+            label = if (isIndo) "Game Analyzer" else "Game Analyzer",
+            icon = Icons.Default.Assessment,
             active = false,
-            onClick = { onNavigateTool(ToolRoutes.GAMING_ASSISTANT) },
-            modifier = Modifier.weight(1f).testTag("home_quick_assistant_tile"),
+            onClick = { onNavigateTool(ToolRoutes.SESSION_INTELLIGENCE) },
+            modifier = Modifier.weight(1f).testTag("home_quick_analyzer_tile"),
           )
           QuickToolTile(
-            label = if (isIndo) "Keamanan" else "Security",
-            icon = Icons.Default.Security,
-            active = false,
-            onClick = { onNavigateTool(ToolRoutes.SECURITY_PRIVACY) },
-            modifier = Modifier.weight(1f).testTag("home_quick_security_tile"),
+            label = if (isIndo) "Network Mon" else "Network Mon",
+            icon = Icons.Default.Wifi,
+            active = telemetry.networkSnapshot.isConnected,
+            onClick = { onNavigateTool(ToolRoutes.NETWORK) },
+            modifier = Modifier.weight(1f).testTag("home_quick_network_tile"),
           )
           QuickToolTile(
-            label = if (isIndo) "Info Live" else "Live Info",
-            icon = Icons.Default.Campaign,
-            active = unreadRemoteCount > 0,
-            onClick = { onNavigateTool(MainRoutes.ANNOUNCEMENT_CENTER) },
-            modifier = Modifier.weight(1f).testTag("home_quick_announcements_tile"),
+            label = if (isIndo) "Storage" else "Storage",
+            icon = Icons.Default.Storage,
+            active = false,
+            onClick = { onNavigateTool(ToolRoutes.STORAGE_INSPECTOR) },
+            modifier = Modifier.weight(1f).testTag("home_quick_storage_tile"),
           )
         }
         Row(
@@ -1433,18 +1427,18 @@ fun DashboardScreen(
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           QuickToolTile(
-            label = "FPS Engine",
-            icon = Icons.Default.Bolt,
-            active = prefs.fpsStabilityMode.id == "performance",
-            onClick = { onNavigateTool(ToolRoutes.PERFORMANCE_ENGINE) },
-            modifier = Modifier.weight(1f).testTag("home_quick_perf_engine_tile"),
+            label = if (isIndo) "Asisten" else "Assistant",
+            icon = Icons.Default.AutoAwesome,
+            active = false,
+            onClick = { onNavigateTool(ToolRoutes.GAMING_ASSISTANT) },
+            modifier = Modifier.weight(1f).testTag("home_quick_assistant_tile"),
           )
           QuickToolTile(
-            label = "Theme Studio",
-            icon = Icons.Default.Palette,
-            active = prefs.themePreset.isSketchOutline,
-            onClick = onOpenCustomization,
-            modifier = Modifier.weight(1f).testTag("home_quick_theme_studio_tile"),
+            label = if (isIndo) "Info Live" else "Live Info",
+            icon = Icons.Default.Campaign,
+            active = unreadRemoteCount > 0,
+            onClick = { onNavigateTool(MainRoutes.ANNOUNCEMENT_CENTER) },
+            modifier = Modifier.weight(1f).testTag("home_quick_announcements_tile"),
           )
           QuickToolTile(
             label = "DRXBOT",
@@ -1457,136 +1451,340 @@ fun DashboardScreen(
       }
     }
 
-    // 7. RECENT ACTIVITY & LIVE CAPTURE STRIP
-    if (globalStats != null && (globalStats.totalPlaytimeMs > 0L || globalStats.lastPlayedGameName != null)) {
+    // Live Recording Banner (only shown while countdown/recording is actively running)
+    val isCountingDown = recState.countdownRemainingSec > 0 && !recState.isRecording
+    if (isCountingDown || recState.isRecording) {
       item {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          DrxSectionHeader(
-            title = if (isIndo) "Aktivitas Terbaru" else "Recent Activity",
-            actionLabel = strings.activityCenterTitle,
-            onAction = { onNavigateTool(ToolRoutes.ACTIVITY_CENTER) },
-          )
+        val recColor = if (isCountingDown || recState.isPaused) drxColors.warningAmber else drxColors.alertCrimson
+        DrxGlassCard(
+          accentColor = recColor,
+          highlighted = true,
+          cornerRadius = 22.dp,
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text =
+                  if (isCountingDown) {
+                    if (isIndo) "Rekam Layar dimulai dalam ${recState.countdownRemainingSec} dtk"
+                    else "Screen Recording in ${recState.countdownRemainingSec}s"
+                  } else {
+                    "REC ${ScreenRecorderService.formatDuration(recState.elapsedSeconds)} • ${TimeAndSizeFormatters.formatBytesAuto(recState.liveFileSizeBytes)}"
+                  },
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              )
+            }
+            DrxStatusPill(
+              text = if (isCountingDown) "IN ${recState.countdownRemainingSec}s" else if (recState.isPaused) "PAUSED" else "LIVE",
+              color = recColor,
+            )
+          }
+          Spacer(Modifier.height(10.dp))
+          if (isCountingDown) {
+            DrxDangerButton(
+              label = if (isIndo) "Batalkan Hitung Mundur" else "Cancel Countdown",
+              icon = Icons.Default.Stop,
+              onClick = { ScreenRecorderService.stopRecording(context) },
+              modifier = Modifier.fillMaxWidth().height(48.dp),
+            )
+          } else {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              DrxSecondaryButton(
+                label = if (recState.isPaused) "Resume" else "Pause",
+                icon = if (recState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                onClick = {
+                  if (recState.isPaused) ScreenRecorderService.resumeRecording(context)
+                  else ScreenRecorderService.pauseRecording(context)
+                },
+                modifier = Modifier.weight(1f).height(48.dp),
+              )
+              DrxDangerButton(
+                label = "Stop",
+                icon = Icons.Default.Stop,
+                onClick = { ScreenRecorderService.stopRecording(context) },
+                modifier = Modifier.weight(1f).height(48.dp),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // SECTION F: RECENT ACTIVITY (Last Game, Health Score, Crash Count, Latest Capture + 7-Day Chart)
+    item {
+      val latestSession = recentSessions.firstOrNull()
+      val lastGameName =
+        latestSession?.gameName
+          ?: globalStats?.lastPlayedGameName
+          ?: if (isIndo) "Belum ada sesi tercatat" else "No recorded session yet"
+      val lastSessionSub =
+        when {
+          latestSession != null ->
+            "${TimeAndSizeFormatters.formatDurationReadable(latestSession.durationMs, isIndo)} • ${TimeAndSizeFormatters.formatDateTimeWithZone(latestSession.endedAt, isIndo)}"
+          globalStats?.lastPlayedAtMs != null ->
+            "${TimeAndSizeFormatters.formatDurationReadable(globalStats.totalPlaytimeMs, isIndo)} • ${TimeAndSizeFormatters.formatDateTimeWithZone(globalStats.lastPlayedAtMs, isIndo)}"
+          else ->
+            if (isIndo) "Mainkan game dari DRX untuk mencatat statistik sesi" else "Launch a game from DRX to record session stats"
+        }
+      val healthColor =
+        when (gameHealthScore.badge) {
+          GameHealthBadge.EXCELLENT -> drxColors.optimalGreen
+          GameHealthBadge.GOOD -> drxColors.neonCyan
+          GameHealthBadge.NORMAL -> drxColors.warningAmber
+          GameHealthBadge.NEEDS_ATTENTION -> drxColors.alertCrimson
+        }
+      val crashCount = crashReports.size
+      val mediaStatusText =
+        latestMediaItem?.let { item ->
+          "${item.displayName} • ${TimeAndSizeFormatters.formatBytesAuto(item.sizeBytes)}"
+        } ?: if (isIndo) "Belum ada screenshot / rekaman terbaru" else "No recent screenshot / recording yet"
+
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        DrxSectionHeader(
+          title = if (isIndo) "Aktivitas Terbaru" else "Recent Activity",
+          actionLabel = strings.activityCenterTitle,
+          onAction = { onNavigateTool(ToolRoutes.ACTIVITY_CENTER) },
+        )
+
+        DrxGlassCard(
+          accentColor = drxColors.neonCyan,
+          cornerRadius = 24.dp,
+          onClick = {
+            val pkg = latestSession?.gamePackageName ?: globalStats?.lastPlayedPkg
+            if (pkg != null) onOpenGameStats(pkg) else onNavigateTool(ToolRoutes.ACTIVITY_CENTER)
+          },
+          modifier = Modifier.testTag("home_last_played_stats_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(
+              modifier =
+                Modifier
+                  .size(40.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(drxColors.neonCyan.copy(alpha = 0.14f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Default.History,
+                contentDescription = null,
+                tint = drxColors.neonCyan,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = strings.lastPlayedGameLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = drxColors.neonCyan,
+              )
+              Text(
+                text = lastGameName,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = lastSessionSub,
+                style = DrxTypographyTokens.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+              contentDescription = strings.viewGameStatsBtn,
+              tint = drxColors.electricBlue,
+            )
+          }
+
+          Spacer(Modifier.height(12.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Surface(
+              shape = RoundedCornerShape(16.dp),
+              color = drxColors.secondaryBg.copy(alpha = 0.8f),
+              border = BorderStroke(1.dp, healthColor.copy(alpha = 0.35f)),
+              modifier =
+                Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(16.dp))
+                  .clickable { onNavigateTool(ToolRoutes.SESSION_INTELLIGENCE) }
+                  .testTag("home_recent_health_pill"),
+            ) {
+              Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Default.VerifiedUser,
+                  contentDescription = null,
+                  tint = healthColor,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Column {
+                  Text(
+                    text = "Game Health: ${gameHealthScore.score}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = healthColor,
+                    maxLines = 1,
+                  )
+                  Text(
+                    text = if (isIndo) gameHealthScore.badge.labelId else gameHealthScore.badge.labelEn,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
+
+            val crashAccent = if (crashCount > 0) drxColors.alertCrimson else drxColors.optimalGreen
+            Surface(
+              shape = RoundedCornerShape(16.dp),
+              color = drxColors.secondaryBg.copy(alpha = 0.8f),
+              border = BorderStroke(1.dp, crashAccent.copy(alpha = 0.35f)),
+              modifier =
+                Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(16.dp))
+                  .clickable { onNavigateTool(ToolRoutes.DIAGNOSTIC_REPORT) }
+                  .testTag("home_recent_crash_pill"),
+            ) {
+              Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Default.BugReport,
+                  contentDescription = null,
+                  tint = crashAccent,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Column {
+                  Text(
+                    text = if (isIndo) "Riwayat Crash: $crashCount" else "Crash Logs: $crashCount",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = crashAccent,
+                    maxLines = 1,
+                  )
+                  Text(
+                    text = if (crashCount == 0) (if (isIndo) "Stabil" else "Clean") else (if (isIndo) "Lihat detail" else "Inspect"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
+          }
+
+          Spacer(Modifier.height(8.dp))
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = drxColors.secondaryBg.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, drxColors.glassBorder),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onNavigateTool(ToolRoutes.MEDIA_GALLERY) }
+                .testTag("home_recent_media_row"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Default.PhotoLibrary,
+                contentDescription = null,
+                tint = drxColors.electricBlue,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = mediaStatusText,
+                style = DrxTypographyTokens.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+              )
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+        }
+
+        if (globalStats != null && globalStats.weeklyChart.isNotEmpty()) {
+          val buckets = globalStats.weeklyChart.takeLast(7)
+          val maxDurationMs = buckets.maxOfOrNull { it.durationMs }?.coerceAtLeast(1L) ?: 1L
           DrxGlassCard(
-            accentColor = drxColors.neonCyan,
-            cornerRadius = 24.dp,
-            onClick = {
-              val pkg = globalStats.lastPlayedPkg
-              if (pkg != null) onOpenGameStats(pkg) else onNavigateTool(ToolRoutes.ACTIVITY_CENTER)
-            },
-            modifier = Modifier.testTag("home_last_played_stats_card"),
+            accentColor = drxColors.electricBlue,
+            cornerRadius = 22.dp,
+            onClick = { onNavigateTool(ToolRoutes.STATS) },
+            modifier = Modifier.testTag("home_weekly_chart_card"),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Box(
-                  modifier =
-                    Modifier
-                      .size(40.dp)
-                      .clip(RoundedCornerShape(12.dp))
-                      .background(drxColors.neonCyan.copy(alpha = 0.14f)),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    tint = drxColors.neonCyan,
-                    modifier = Modifier.size(20.dp),
-                  )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = strings.lastPlayedGameLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = drxColors.neonCyan,
-                  )
-                  Text(
-                    text = globalStats.lastPlayedGameName ?: strings.globalStatsTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  val playTimeTxt =
-                    TimeAndSizeFormatters.formatDurationReadable(globalStats.totalPlaytimeMs, isIndo)
-                  val lastTxt =
-                    globalStats.lastPlayedAtMs?.let {
-                      TimeAndSizeFormatters.formatDateTimeWithZone(it, isIndo)
-                    } ?: strings.lastPlayedNever
-                  Text(
-                    text = "$playTimeTxt • $lastTxt",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-              }
-              Spacer(Modifier.width(8.dp))
-              Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = strings.viewGameStatsBtn,
-                tint = drxColors.electricBlue,
+              Text(
+                text = if (isIndo) "Aktivitas Bermain 7 Hari" else "7-Day Gaming Activity",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              )
+              DrxStatusPill(
+                text = TimeAndSizeFormatters.formatDurationCompact(buckets.sumOf { it.durationMs }, isIndo),
+                color = drxColors.electricBlue,
               )
             }
-          }
-
-          if (globalStats.weeklyChart.isNotEmpty()) {
-            val buckets = globalStats.weeklyChart.takeLast(7)
-            val maxDurationMs = buckets.maxOfOrNull { it.durationMs }?.coerceAtLeast(1L) ?: 1L
-            DrxGlassCard(
-              accentColor = drxColors.electricBlue,
-              cornerRadius = 22.dp,
-              onClick = { onNavigateTool(ToolRoutes.STATS) },
-              modifier = Modifier.testTag("home_weekly_chart_card"),
+            Spacer(Modifier.height(10.dp))
+            Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+              val count = buckets.size.coerceAtLeast(1)
+              val gap = 10.dp.toPx()
+              val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(6f)
+              buckets.forEachIndexed { idx, bucket ->
+                val ratio = (bucket.durationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0.08f, 1f)
+                val barH = (size.height * ratio).coerceAtLeast(4.dp.toPx())
+                val x = idx * (barW + gap)
+                val y = size.height - barH
+                drawRoundRect(
+                  color = if (bucket.durationMs > 0L) drxColors.neonCyan else drxColors.glassBorder,
+                  topLeft = Offset(x, y),
+                  size = Size(barW, barH),
+                  cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                )
+              }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
+              buckets.forEach { bucket ->
                 Text(
-                  text = if (isIndo) "Aktivitas Bermain 7 Hari" else "7-Day Gaming Activity",
-                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                  text = bucket.dayLabel.take(3),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
                 )
-                DrxStatusPill(
-                  text = TimeAndSizeFormatters.formatDurationCompact(buckets.sumOf { it.durationMs }, isIndo),
-                  color = drxColors.electricBlue,
-                )
-              }
-              Spacer(Modifier.height(10.dp))
-              Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
-                val count = buckets.size.coerceAtLeast(1)
-                val gap = 10.dp.toPx()
-                val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(6f)
-                buckets.forEachIndexed { idx, bucket ->
-                  val ratio = (bucket.durationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0.08f, 1f)
-                  val barH = (size.height * ratio).coerceAtLeast(4.dp.toPx())
-                  val x = idx * (barW + gap)
-                  val y = size.height - barH
-                  drawRoundRect(
-                    color = if (bucket.durationMs > 0L) drxColors.neonCyan else drxColors.glassBorder,
-                    topLeft = Offset(x, y),
-                    size = Size(barW, barH),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                  )
-                }
-              }
-              Spacer(Modifier.height(6.dp))
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                buckets.forEach { bucket ->
-                  Text(
-                    text = bucket.dayLabel.take(3),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                  )
-                }
               }
             }
           }
@@ -1653,112 +1851,40 @@ fun DashboardScreen(
         }
       }
     }
+  }
+}
 
-    // Live Recorder Strip
-    item {
-      val isCountingDown = recState.countdownRemainingSec > 0 && !recState.isRecording
-      val recPulse =
-        rememberDrxConditionalPulseAlpha(
-          isPulsing = (recState.isRecording && !recState.isPaused) || isCountingDown,
-          animationsEnabled = prefs.animationsEnabled,
-        )
-      val recColor =
-        when {
-          isCountingDown -> drxColors.warningAmber
-          recState.isRecording && recState.isPaused -> drxColors.warningAmber
-          recState.isRecording -> drxColors.alertCrimson
-          else -> drxColors.neonCyan
-        }
-      DrxGlassCard(
-        accentColor = recColor,
-        highlighted = recState.isRecording || isCountingDown,
-        cornerRadius = 24.dp,
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text("DRX Pro Recorder", style = MaterialTheme.typography.titleMedium)
-            Text(
-              text =
-                when {
-                  isCountingDown ->
-                    if (isIndo) "Mulai merekam dalam ${recState.countdownRemainingSec} detik..."
-                    else "Starting recording in ${recState.countdownRemainingSec}s..."
-                  recState.isRecording ->
-                    "${if (recState.isPaused) "PAUSED" else "REC"} ${ScreenRecorderService.formatDuration(recState.elapsedSeconds)} • ${TimeAndSizeFormatters.formatBytesAuto(recState.liveFileSizeBytes)}"
-                  else ->
-                    if (isIndo) "Rekam layar MP4 & buka galeri media" else "Record MP4 gameplay & open media gallery"
-                },
-              style = DrxTypographyTokens.caption,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          DrxStatusPill(
-            text =
-              when {
-                isCountingDown -> "IN ${recState.countdownRemainingSec}s"
-                recState.isRecording && recState.isPaused -> "PAUSED"
-                recState.isRecording -> "LIVE"
-                else -> "${recState.resolutionPreset.let { if (it == 0) "Orig" else "${it}p" }} • ${recState.targetFps}fps"
-              },
-            color = recColor,
-            modifier = Modifier.alpha(recPulse),
-          )
-        }
-        Spacer(Modifier.height(10.dp))
-        if (isCountingDown) {
-          DrxDangerButton(
-            label = if (isIndo) "Batalkan Hitung Mundur (${recState.countdownRemainingSec}s)" else "Cancel Countdown (${recState.countdownRemainingSec}s)",
-            icon = Icons.Default.Stop,
-            onClick = { ScreenRecorderService.stopRecording(context) },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-          )
-        } else if (recState.isRecording) {
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DrxSecondaryButton(
-              label = if (recState.isPaused) "Resume" else "Pause",
-              icon = if (recState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-              onClick = {
-                if (recState.isPaused) ScreenRecorderService.resumeRecording(context)
-                else ScreenRecorderService.pauseRecording(context)
-              },
-              modifier = Modifier.weight(1f).height(48.dp),
-            )
-            DrxDangerButton(
-              label = "Stop",
-              icon = Icons.Default.Stop,
-              onClick = { ScreenRecorderService.stopRecording(context) },
-              modifier = Modifier.weight(1f).height(48.dp),
-            )
-          }
-        } else {
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DrxPrimaryButton(
-              label = if (isIndo) "Rekam Layar" else "Record",
-              icon = Icons.Default.FiberManualRecord,
-              onClick = {
-                context.startActivity(
-                  Intent(context, ScreenRecordConsentActivity::class.java).apply {
-                    putExtra(ScreenRecordConsentActivity.EXTRA_CAPTURE_MODE, ScreenRecordConsentActivity.MODE_RECORD)
-                    putExtra(ScreenRecordConsentActivity.EXTRA_COUNTDOWN_SEC, prefs.recorderCountdownSec)
-                  }
-                )
-              },
-              modifier = Modifier.weight(1f).height(48.dp).testTag("home_quick_record_button"),
-            )
-            DrxSecondaryButton(
-              label = if (isIndo) "Galeri Media" else "Media Gallery",
-              icon = Icons.Default.PhotoLibrary,
-              onClick = { onNavigateTool(ToolRoutes.MEDIA_GALLERY) },
-              modifier = Modifier.weight(1f).height(48.dp).testTag("home_quick_gallery_button"),
-            )
-          }
-        }
-      }
-    }
+@Composable
+private fun OverviewStatChip(
+  label: String,
+  value: String,
+  accent: Color,
+  modifier: Modifier = Modifier,
+) {
+  val drxColors = LocalDrxColors.current
+  Column(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(16.dp))
+        .background(drxColors.secondaryBg.copy(alpha = 0.8f))
+        .border(1.dp, drxColors.glassBorder, RoundedCornerShape(16.dp))
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Spacer(Modifier.height(2.dp))
+    Text(
+      text = value,
+      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+      color = accent,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
   }
 }
 
@@ -1850,7 +1976,7 @@ private fun HeaderActionButton(
     color = drxColors.elevatedSurface.copy(alpha = 0.85f),
     contentColor = MaterialTheme.colorScheme.onBackground,
     border = BorderStroke(1.dp, drxColors.glassBorderBright.copy(alpha = 0.25f)),
-    modifier = modifier.minimumInteractiveComponentSize().size(46.dp),
+    modifier = modifier.minimumInteractiveComponentSize().size(44.dp),
   ) {
     Box(contentAlignment = Alignment.Center) {
       Icon(
@@ -1864,7 +1990,7 @@ private fun HeaderActionButton(
           modifier =
             Modifier
               .align(Alignment.TopEnd)
-              .padding(top = 9.dp, end = 9.dp)
+              .padding(top = 8.dp, end = 8.dp)
               .size(8.dp)
               .clip(CircleShape)
               .background(drxColors.neonCyan)

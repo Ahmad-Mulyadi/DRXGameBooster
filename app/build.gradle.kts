@@ -17,8 +17,8 @@ android {
     applicationId = "com.derrex.gameturbo"
     minSdk = 24
     targetSdk = 36
-    versionCode = 16
-    versionName = "1.52.5"
+    versionCode = 17
+    versionName = "1.53.0"
     buildConfigField("String", "BUILD_DATE", "\"${LocalDate.now()}\"")
     val defaultUpdateUrl =
       (System.getenv("DRX_UPDATE_MANIFEST_URL")

@@ -76,6 +76,10 @@ data class ControlIsland2Callbacks(
   val onOpenUsageAccessSettings: () -> Unit = {},
   val onAdjustMediaVolumeDelta: (Int) -> Unit = {},
   val onToggleMuteMediaVolume: () -> Unit = {},
+  val onAdjustBrightnessDelta: (Int) -> Unit = {},
+  val onToggleAutoRotation: () -> Unit = {},
+  val onToggleDnd: () -> Unit = {},
+  val onOpenNotificationAccessSettings: () -> Unit = {},
 )
 
 data class HudThemePalette(
@@ -145,6 +149,9 @@ class ControlIsland2Bindings(
   val autoHideToggleBtn: TextView,
   val volumeReadoutText: TextView,
   val volumeMuteBtn: TextView,
+  val brightnessReadoutText: TextView,
+  val autoRotateToggleBtn: TextView,
+  val dndToggleBtn: TextView,
 ) {
   data class MetricBarRefs(
     val row: LinearLayout,
@@ -910,6 +917,73 @@ object DrxControlIsland2Builder {
     volumeCard.addView(volumeRow)
     toolsCol.addView(volumeCard)
 
+    val displayControlCard = createCardBox(context, palette)
+    val brightRow = LinearLayout(context).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(0, 0, 0, dp(context, 6))
+    }
+    val brightnessReadoutText =
+      TextView(context).apply {
+        text = "BRT: --%"
+        setTextColor(palette.textPrimaryHex.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        fontFeatureSettings = "tnum"
+        typeface = DrxOverlayFonts.manropeSemiBold(context)
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply { marginEnd = dp(context, 8) }
+      }
+    val brtDownBtn =
+      createCompactActionBtn(context, "Brt -", palette.secondaryBgHex, palette) {
+        callbacks.onAdjustBrightnessDelta(-15)
+      }
+    val brtUpBtn =
+      createCompactActionBtn(context, "Brt +", palette.secondaryBgHex, palette) {
+        callbacks.onAdjustBrightnessDelta(15)
+      }.apply {
+        (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+      }
+    brightRow.addView(brightnessReadoutText)
+    brightRow.addView(brtDownBtn)
+    brightRow.addView(brtUpBtn)
+    displayControlCard.addView(brightRow)
+
+    val quickSwitchRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    val autoRotateToggleBtn =
+      createCompactActionBtn(
+        context,
+        if (tweaksManager.isSystemAutoRotationEnabled()) "Rot: Auto" else "Rot: Lock",
+        if (tweaksManager.isSystemAutoRotationEnabled()) palette.primaryHex else palette.secondaryBgHex,
+        palette,
+        callbacks.onToggleAutoRotation,
+      )
+    val dndToggleBtn =
+      createCompactActionBtn(
+        context,
+        if (tweaksManager.isDndEnabled()) "DND: ON" else "DND: OFF",
+        if (tweaksManager.isDndEnabled()) palette.primaryHex else palette.secondaryBgHex,
+        palette,
+        callbacks.onToggleDnd,
+      )
+    val notifAccessBtn =
+      createCompactActionBtn(
+        context,
+        if (isIndo) "Izin Notif" else "Notif Access",
+        palette.secondaryBgHex,
+        palette,
+        callbacks.onOpenNotificationAccessSettings,
+      ).apply {
+        (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+      }
+    quickSwitchRow.addView(autoRotateToggleBtn)
+    quickSwitchRow.addView(dndToggleBtn)
+    quickSwitchRow.addView(notifAccessBtn)
+    displayControlCard.addView(quickSwitchRow)
+    toolsCol.addView(displayControlCard)
+
     val footerCard = createCardBox(context, palette)
     val footerRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     val timerReadoutView =
@@ -1257,6 +1331,9 @@ object DrxControlIsland2Builder {
       autoHideToggleBtn = autoHideToggleBtn,
       volumeReadoutText = volumeReadoutText,
       volumeMuteBtn = volumeMuteBtn,
+      brightnessReadoutText = brightnessReadoutText,
+      autoRotateToggleBtn = autoRotateToggleBtn,
+      dndToggleBtn = dndToggleBtn,
     )
   }
 
@@ -1298,6 +1375,9 @@ object DrxControlIsland2Builder {
     isIndo: Boolean,
     sessionSnapshot: SmartFloatingSessionSnapshot = SmartFloatingSessionManager.current(),
     mediaVolumePercent: Int = -1,
+    brightnessPercent: Int = -1,
+    autoRotateEnabled: Boolean = true,
+    dndEnabled: Boolean = false,
   ) {
     val monActive = prefs.deviceMonitoringActive
     val palette = bindings.palette
@@ -1309,12 +1389,15 @@ object DrxControlIsland2Builder {
       bindings.sessionSubtitleView.text = "PERFORMANCE CONTROL CENTER"
     }
 
+    val displayPhase = sessionSnapshot.resolveDisplayPhase()
     val statusColorHex =
       when {
         isRecording -> COLOR_RED
-        sessionSnapshot.state == SmartFloatingSessionState.TEMPORARILY_BACKGROUND -> COLOR_AMBER
+        displayPhase == SessionDisplayPhase.GAME_SESSION_ENDING -> COLOR_RED
+        displayPhase == SessionDisplayPhase.GAME_TEMPORARILY_BACKGROUND ||
+          displayPhase == SessionDisplayPhase.UNKNOWN -> COLOR_AMBER
         !monActive -> COLOR_AMBER
-        sessionSnapshot.state == SmartFloatingSessionState.GAME_ACTIVE || prefs.gamingModeActive -> COLOR_GREEN
+        displayPhase == SessionDisplayPhase.GAME_ACTIVE || prefs.gamingModeActive -> COLOR_GREEN
         else -> palette.accentHex
       }
     (bindings.statusDot.background as? GradientDrawable)?.setColor(statusColorHex.toColorInt())
@@ -1322,7 +1405,8 @@ object DrxControlIsland2Builder {
       text =
         when {
           isRecording -> "REC ${ScreenRecorderService.formatDuration(recElapsedSeconds)}"
-          sessionSnapshot.hasLiveSession -> sessionSnapshot.formatStatusBanner(isIndo = isIndo)
+          sessionSnapshot.hasLiveSession || sessionSnapshot.state == SmartFloatingSessionState.SESSION_ENDED ->
+            sessionSnapshot.formatDisplayPhaseBanner(isIndo = isIndo)
           !monActive -> "PAUSED"
           else -> "MONITORING"
         }
@@ -1454,6 +1538,11 @@ object DrxControlIsland2Builder {
         else "VOL: $mediaVolumePercent%"
       bindings.volumeMuteBtn.text = if (mediaVolumePercent == 0) "Unmute" else "Mute"
     }
+    if (brightnessPercent >= 0) {
+      bindings.brightnessReadoutText.text = "BRT: $brightnessPercent%"
+    }
+    bindings.autoRotateToggleBtn.text = if (autoRotateEnabled) "Rot: Auto" else "Rot: Lock"
+    bindings.dndToggleBtn.text = if (dndEnabled) "DND: ON" else "DND: OFF"
   }
 
   private fun classifyLoad(pct: Int?): Pair<String, String> =
@@ -1480,12 +1569,28 @@ object DrxControlIsland2Builder {
     tweaksManager: SystemTweaksManager,
     isIndo: Boolean,
     activeGamePkg: String? = null,
+    shortcuts: List<FloatingAppShortcut> = emptyList(),
+    onLaunchShortcut: (FloatingAppShortcut) -> Unit = {},
+    onManagePinnedApps: () -> Unit = {},
     onLaunchGame: (GameEntity) -> Unit,
     onOpenLibrary: () -> Unit,
   ) {
     val container = bindings.gamesListContainer
     val palette = bindings.palette
     container.removeAllViews()
+
+    if (shortcuts.isNotEmpty()) {
+      appendFloatingAppsLauncherCard(
+        context = context,
+        container = container,
+        shortcuts = shortcuts,
+        tweaksManager = tweaksManager,
+        isIndo = isIndo,
+        palette = palette,
+        onLaunchShortcut = onLaunchShortcut,
+        onManagePinnedApps = onManagePinnedApps,
+      )
+    }
 
     val recent = games.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }.take(5)
     val favorites = games.filter { it.isFavorite }.sortedBy { it.appName.lowercase() }.take(6)
@@ -1561,6 +1666,158 @@ object DrxControlIsland2Builder {
         setOnClickListener { onOpenLibrary() }
       }
     container.addView(openLibBtn)
+  }
+
+  private fun appendFloatingAppsLauncherCard(
+    context: Context,
+    container: LinearLayout,
+    shortcuts: List<FloatingAppShortcut>,
+    tweaksManager: SystemTweaksManager,
+    isIndo: Boolean,
+    palette: HudThemePalette,
+    onLaunchShortcut: (FloatingAppShortcut) -> Unit,
+    onManagePinnedApps: () -> Unit,
+  ) {
+    val freeformCapable = tweaksManager.isFreeformWindowSupported()
+    val card = createCardBox(context, palette)
+    val headerRow =
+      LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, dp(context, 4))
+      }
+    headerRow.addView(
+      TextView(context).apply {
+        text = if (isIndo) "Peluncur Aplikasi Mengambang" else "Floating App Launcher"
+        setTextColor(palette.accentHex.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = DrxOverlayFonts.manropeSemiBold(context)
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+      }
+    )
+    headerRow.addView(
+      createStatusChip(
+        context = context,
+        text = if (freeformCapable) "Freeform Ready" else (if (isIndo) "Multi/Normal" else "Multi/Normal"),
+        hex = if (freeformCapable) COLOR_GREEN else COLOR_CYAN,
+      )
+    )
+    card.addView(headerRow)
+
+    card.addView(
+      TextView(context).apply {
+        text =
+          if (freeformCapable) {
+            if (isIndo) "Perangkat mendukung Freeform Window. Aplikasi pihak ketiga akan dibuka mengambang jika diizinkan sistem."
+            else "Device supports Freeform Window. Third-party apps launch floating when permitted by the OS."
+          } else {
+            if (isIndo) "Catatan: Catatan/Kalkulator/Timer memakai Mini-Window DRX. Aplikasi luar (WhatsApp, dll.) dibuka normal/split-screen jika Freeform tidak didukung."
+            else "Note: Notes/Calc/Timer use DRX Mini-Window. External apps (WhatsApp, etc.) open normally or via split-screen when Freeform is unsupported."
+          }
+        setTextColor(palette.textMutedHex.toColorInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+        typeface = DrxOverlayFonts.interRegular(context)
+        setPadding(0, 0, 0, dp(context, 6))
+      }
+    )
+
+    val launchables = shortcuts.filter { it.key != "drx_tools" }
+    val rows = launchables.chunked(2)
+    rows.forEachIndexed { idx, pair ->
+      val row =
+        LinearLayout(context).apply {
+          orientation = LinearLayout.HORIZONTAL
+          if (idx < rows.lastIndex) setPadding(0, 0, 0, dp(context, 5))
+        }
+      pair.forEachIndexed { colIdx, item ->
+        val isAvailable = item.isBuiltInMiniWindow || !item.packageName.isNullOrBlank()
+        val modeTag =
+          when {
+            item.isBuiltInMiniWindow -> "Mini"
+            !isAvailable -> "N/A"
+            item.supportsFreeform -> "Freeform"
+            else -> if (isIndo) "Buka" else "Open"
+          }
+        val chip =
+          LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            alpha = if (isAvailable) 1f else 0.55f
+            background =
+              GradientDrawable().apply {
+                setColor(palette.secondaryBgHex.toColorInt())
+                setStroke(1, (if (item.isBuiltInMiniWindow) palette.accentHex else palette.borderHex).toColorInt())
+                cornerRadius = dp(context, 10).toFloat()
+              }
+            setPadding(dp(context, 7), dp(context, 6), dp(context, 7), dp(context, 6))
+            layoutParams =
+              LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (colIdx == 0 && pair.size > 1) marginEnd = dp(context, 5)
+              }
+            setOnClickListener { onLaunchShortcut(item) }
+          }
+        val iconView =
+          ImageView(context).apply {
+            val drawable = item.packageName?.let { tweaksManager.loadAppIconDrawable(it) }
+            if (drawable != null) setImageDrawable(drawable)
+            else setImageResource(if (item.isBuiltInMiniWindow) R.drawable.ic_hud_notes else R.drawable.ic_rail_apps)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = item.defaultLabel
+            layoutParams =
+              LinearLayout.LayoutParams(dp(context, 20), dp(context, 20)).apply {
+                marginEnd = dp(context, 6)
+              }
+          }
+        val txtCol =
+          LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+          }
+        txtCol.addView(
+          TextView(context).apply {
+            text = item.defaultLabel
+            setTextColor(palette.textPrimaryHex.toColorInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            typeface = DrxOverlayFonts.interSemiBold(context)
+          }
+        )
+        txtCol.addView(
+          TextView(context).apply {
+            text = modeTag
+            setTextColor((if (item.isBuiltInMiniWindow || item.supportsFreeform) palette.accentHex else palette.textMutedHex).toColorInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+            maxLines = 1
+            typeface = DrxOverlayFonts.interMedium(context)
+          }
+        )
+        chip.addView(iconView)
+        chip.addView(txtCol)
+        row.addView(chip)
+      }
+      if (pair.size == 1) {
+        row.addView(View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+      }
+      card.addView(row)
+    }
+
+    val manageBtn =
+      createCompactActionBtn(
+        context,
+        if (isIndo) "Atur Aplikasi Favorit" else "Manage Favorite Apps",
+        palette.primaryHex,
+        palette,
+        onManagePinnedApps,
+      ).apply {
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(context, 36),
+          ).apply { topMargin = dp(context, 6) }
+      }
+    card.addView(manageBtn)
+    container.addView(card)
   }
 
   private fun appendGameSection(
@@ -1691,10 +1948,10 @@ object DrxControlIsland2Builder {
     return listOf(
       DockEntry("whatsapp", "WA", "WhatsApp", COLOR_GREEN, R.drawable.ic_sidebar_apps, find("whatsapp")),
       DockEntry("telegram", "TG", "Telegram", COLOR_CYAN, R.drawable.ic_sidebar_apps, find("telegram")),
-      DockEntry("files", "FILE", "File Manager", COLOR_BLUE, R.drawable.ic_sidebar_tools, find("files")),
+      DockEntry("youtube", "YT", "YouTube", COLOR_RED, R.drawable.ic_sidebar_apps, find("youtube")),
+      DockEntry("calculator", "CALC", "Calculator", COLOR_BLUE, R.drawable.ic_sidebar_tools, find("calculator")),
       DockEntry("notes", "NOTE", "Quick Notes", COLOR_CYAN, R.drawable.ic_sidebar_tools, find("notes")),
       DockEntry("browser", "WEB", "Browser", COLOR_BLUE, R.drawable.ic_sidebar_apps, find("browser")),
-      DockEntry("gallery", "IMG", "Gallery", COLOR_CYAN, R.drawable.ic_sidebar_monitor, find("gallery")),
       DockEntry("screenshot", "SHOT", "Screenshot", COLOR_BLUE, R.drawable.ic_sidebar_record, null),
       DockEntry("drx_tools", "DRX", "DRX Tools", COLOR_CYAN, R.drawable.drx_logo, find("drx_tools")),
     )

@@ -21,6 +21,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.db.AnnouncementHistoryEntity
+import com.example.data.db.CrashReportEntity
 import com.example.data.db.DrxDatabase
 import com.example.data.db.DrxRepository
 import com.example.data.db.GameEntity
@@ -216,6 +217,13 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
 
   val announcementHistory: StateFlow<List<AnnouncementHistoryEntity>> =
     repository.announcementHistory.stateIn(
+      viewModelScope,
+      SharingStarted.WhileSubscribed(5000),
+      emptyList(),
+    )
+
+  val crashReports: StateFlow<List<CrashReportEntity>> =
+    repository.crashReports.stateIn(
       viewModelScope,
       SharingStarted.WhileSubscribed(5000),
       emptyList(),

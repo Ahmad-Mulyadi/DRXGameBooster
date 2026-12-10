@@ -9,7 +9,8 @@ object DrxUpdateHeroRegistry {
   fun drawableForVersion(versionNumber: String): Int {
     val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
     return when {
-      clean.startsWith("1.52.5") || clean.startsWith("1.51.3") -> R.drawable.img_update_hero_v151_3
+      clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
+        R.drawable.img_update_hero_v151_3
       clean.startsWith("1.50.0") -> R.drawable.img_drx_v150_update_hero
       else -> R.drawable.img_drx_update_hero
     }
@@ -18,7 +19,8 @@ object DrxUpdateHeroRegistry {
   fun assetPathForVersion(versionNumber: String): String {
     val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
     return when {
-      clean.startsWith("1.52.5") || clean.startsWith("1.51.3") -> "update/v1.51.3-update-hero.webp"
+      clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
+        "update/v1.51.3-update-hero.webp"
       else -> ""
     }
   }
@@ -47,6 +49,33 @@ object DrxUpdateCatalog {
 
   val entries: List<AppUpdateEntry> =
     listOf(
+      AppUpdateEntry(
+        versionNumber = "1.53.0",
+        releaseDate = "2026-12-10",
+        title = "Floating HUD Control Center Rework, Freeform App Launcher & Clean 6-Section Dashboard",
+        badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.FIXED),
+        newFeatures =
+          listOf(
+            "Merombak Floating HUD menjadi DRX Game Space Control Center 6 tab yang adaptif di orientasi portrait maupun landscape, lengkap dengan kontrol cepat kecerahan layar, volume media, rotasi layar, Do Not Disturb, izin notifikasi, dan session timer.",
+            "Menghadirkan Peluncur Aplikasi Mengambang di Floating HUD untuk WhatsApp, Telegram, Browser, Kalkulator, Notes, Music Player, Gallery, File Manager, YouTube, dan aplikasi favorit tersemat menggunakan Android Freeform Window jika didukung sistem, dengan fallback multi-window/normal yang transparan tanpa simulasi palsu.",
+          ),
+        improvements =
+          listOf(
+            "Menyusun ulang Home Dashboard menjadi 6 bagian bersih dan fokus (Header, Gaming Overview, Performance Overview, My Games, DRX Smart Tools, Recent Activity) serta menghapus tombol penggantian tema duplikat dari Dashboard utama (Theme Studio tetap tersedia di Tools & Settings).",
+            "Menampilkan 5 fase status sesi Floating HUD secara konsisten (GAME ACTIVE, GAME TEMPORARILY BACKGROUND, GAME SESSION ENDING, GAME SESSION FINISHED, UNKNOWN) dengan penjagaan anti-putus saat transisi singkat atau layar mati.",
+          ),
+        bugFixes =
+          listOf(
+            "Memperbaiki batas posisi mini-window dan Floating HUD agar otomatis menyesuaikan layar saat perangkat diputar (orientation reclamping).",
+            "Memastikan tidak ada klaim palsu ketika perangkat/ROM Android belum mendukung mode jendela mengambang paksa untuk aplikasi pihak ketiga seperti WhatsApp.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Menghentikan animasi pulsa FPS ring otomatis saat panel HUD diminimalkan, disembunyikan, atau tab non-Performance dibuka untuk menjaga hemat baterai.",
+          ),
+        additionalNotes =
+          "Versi v1.53.0 (versionCode 17) mempertahankan seluruh fitur premium, Room v12 Game Profile Automation, Gemini DRXBOT, dan kompatibilitas penuh tanpa root.",
+      ),
       AppUpdateEntry(
         versionNumber = "1.52.5",
         releaseDate = "2026-12-07",

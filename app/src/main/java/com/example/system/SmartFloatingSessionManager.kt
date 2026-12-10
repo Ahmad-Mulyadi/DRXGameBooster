@@ -13,6 +13,15 @@ enum class SmartFloatingSessionState {
   SESSION_ENDED,
 }
 
+enum class SessionDisplayPhase {
+  INACTIVE,
+  GAME_ACTIVE,
+  GAME_TEMPORARILY_BACKGROUND,
+  GAME_SESSION_ENDING,
+  GAME_SESSION_FINISHED,
+  UNKNOWN,
+}
+
 enum class ForegroundCategory {
   GAME,
   LAUNCHER,
@@ -73,6 +82,61 @@ data class SmartFloatingSessionSnapshot(
     return (graceDurationMs - (nowElapsedMs - pauseStartedElapsedMs)).coerceIn(0L, graceDurationMs)
   }
 
+  fun resolveDisplayPhase(nowElapsedMs: Long = SystemClock.elapsedRealtime()): SessionDisplayPhase {
+    return when (state) {
+      SmartFloatingSessionState.INACTIVE -> SessionDisplayPhase.INACTIVE
+      SmartFloatingSessionState.SESSION_ENDED -> SessionDisplayPhase.GAME_SESSION_FINISHED
+      SmartFloatingSessionState.GAME_ACTIVE ->
+        if (lastForegroundCategory == ForegroundCategory.UNKNOWN) SessionDisplayPhase.UNKNOWN
+        else SessionDisplayPhase.GAME_ACTIVE
+      SmartFloatingSessionState.TEMPORARILY_BACKGROUND -> {
+        if (lastForegroundCategory == ForegroundCategory.UNKNOWN) {
+          SessionDisplayPhase.UNKNOWN
+        } else {
+          val remMs = computeGraceRemainingMs(nowElapsedMs)
+          if (remMs <= SmartFloatingSessionEngine.SESSION_ENDING_THRESHOLD_MS) {
+            SessionDisplayPhase.GAME_SESSION_ENDING
+          } else {
+            SessionDisplayPhase.GAME_TEMPORARILY_BACKGROUND
+          }
+        }
+      }
+    }
+  }
+
+  fun formatDisplayPhaseBanner(
+    nowElapsedMs: Long = SystemClock.elapsedRealtime(),
+    isIndo: Boolean = false,
+  ): String {
+    return when (resolveDisplayPhase(nowElapsedMs)) {
+      SessionDisplayPhase.GAME_ACTIVE -> formatStatusBanner(nowElapsedMs, isIndo)
+      SessionDisplayPhase.GAME_TEMPORARILY_BACKGROUND -> {
+        val remSec = ((computeGraceRemainingMs(nowElapsedMs) + 999L) / 1000L).coerceAtLeast(0L)
+        val mm = remSec / 60L
+        val ss = remSec % 60L
+        if (isIndo) {
+          String.format(Locale.US, "GAME DI LATAR BELAKANG — %02d:%02d", mm, ss)
+        } else {
+          String.format(Locale.US, "GAME TEMPORARILY BACKGROUND — %02d:%02d", mm, ss)
+        }
+      }
+      SessionDisplayPhase.GAME_SESSION_ENDING -> {
+        val remSec = ((computeGraceRemainingMs(nowElapsedMs) + 999L) / 1000L).coerceAtLeast(0L)
+        if (isIndo) {
+          String.format(Locale.US, "SESI SEGERA BERAKHIR — %02ddtk", remSec)
+        } else {
+          String.format(Locale.US, "GAME SESSION ENDING — %02ds", remSec)
+        }
+      }
+      SessionDisplayPhase.GAME_SESSION_FINISHED ->
+        if (isIndo) "SESI GAME SELESAI" else "GAME SESSION FINISHED"
+      SessionDisplayPhase.UNKNOWN ->
+        if (isIndo) "TIDAK DIKETAHUI — MENAHAN SESI" else "UNKNOWN — HOLDING SESSION"
+      SessionDisplayPhase.INACTIVE ->
+        if (isIndo) "TIDAK AKTIF" else "INACTIVE"
+    }
+  }
+
   fun formatStatusBanner(nowElapsedMs: Long = SystemClock.elapsedRealtime(), isIndo: Boolean = false): String {
     return when (state) {
       SmartFloatingSessionState.GAME_ACTIVE -> {
@@ -100,6 +164,7 @@ data class SmartFloatingSessionSnapshot(
 
 object SmartFloatingSessionEngine {
   const val DEFAULT_GRACE_DURATION_MS: Long = 90_000L
+  const val SESSION_ENDING_THRESHOLD_MS: Long = 15_000L
   private const val LAUNCH_INITIAL_GRACE_MS: Long = 6_000L
 
   fun startSession(

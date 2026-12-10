@@ -1,34 +1,16 @@
 {
   "files": {
     "DRX-GAME-TURBO-PRO-DEBUG.apk": {
-      "sha256": "5207ad3c7b40d66a7ae9343b7c464e2e4b03f6d45fcb3ad70bd834d43477bafc",
-      "fileSize": 44817132,
-      "versionCode": 16,
-      "versionName": "1.52.5",
+      "sha256": "0ee8441af36723b4858c4b3aed615dbe4758f6ee060bf3a4210096add259a261",
+      "fileSize": 44841655,
+      "versionCode": 17,
+      "versionName": "1.53.0",
       "appId": "com.derrex.gameturbo",
       "signingCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
-      "lastSeenUtc": "2026-12-09"
-    },
-    "DRX-GAME-TURBO-PRO-v1.25.5.apk": {
-      "sha256": "a4271c4d37db38725605da18fb29d1257e606693b90ddb251653297ccd97211d",
-      "fileSize": 25408820,
-      "versionCode": 8,
-      "versionName": "1.25.5",
-      "appId": "com.derrex.gameturbo",
-      "signingCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
-      "lastSeenUtc": "2026-12-09"
-    },
-    "DRX-GAME-TURBO-PRO.apk": {
-      "sha256": "a4271c4d37db38725605da18fb29d1257e606693b90ddb251653297ccd97211d",
-      "fileSize": 25408820,
-      "versionCode": 8,
-      "versionName": "1.25.5",
-      "appId": "com.derrex.gameturbo",
-      "signingCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
-      "lastSeenUtc": "2026-12-09"
+      "lastSeenUtc": "2026-12-10"
     }
   },
-  "highestPublishedVersionCode": 16,
+  "highestPublishedVersionCode": 17,
   "primaryCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
-  "updatedAtUtc": "2026-12-09T08:41:32Z"
+  "updatedAtUtc": "2026-12-10T22:13:42Z"
 }

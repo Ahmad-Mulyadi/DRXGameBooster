@@ -1,0 +1,49 @@
+DRX GAME TURBO PRO — APK BUILD & DISTRIBUTION REPORT
+Generated UTC: 2026-12-11 03:50:46 UTC
+Application ID: com.derrex.gameturbo
+Version: 1.53.1 (versionCode=18)
+Build Variant: Debug (Android Debug Signing)
+APK Size (bytes): 44842404
+APK SHA-256: 25ee812a26a24c0e03739f11685053c4b2e8351f0705cc57c08c3a030c03ff3d
+Zipalign: PASS (4-byte & 16KB page alignment verified)
+
+=== EXPORTED FILES ===
+- app/build/outputs/apk/debug/app-debug.apk (44842404 bytes, sha256=25ee812a26a24c0e03739f11685053c4b2e8351f0705cc57c08c3a030c03ff3d)
+- src/apk/DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk (44842404 bytes, sha256=25ee812a26a24c0e03739f11685053c4b2e8351f0705cc57c08c3a030c03ff3d)
+- releases/DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk (44842404 bytes, sha256=25ee812a26a24c0e03739f11685053c4b2e8351f0705cc57c08c3a030c03ff3d)
+- src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk (44842404 bytes, sha256=25ee812a26a24c0e03739f11685053c4b2e8351f0705cc57c08c3a030c03ff3d)
+- releases/DRX-GAME-TURBO-PRO-DEBUG.apk (44842404 bytes, sha256=25ee812a26a24c0e03739f11685053c4b2e8351f0705cc57c08c3a030c03ff3d)
+- .build-outputs/app-debug.apk (44842404 bytes, sha256=25ee812a26a24c0e03739f11685053c4b2e8351f0705cc57c08c3a030c03ff3d)
+
+=== AAPT2 BADGING ===
+package: name='com.derrex.gameturbo' versionCode='18' versionName='1.53.1' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+targetSdkVersion:'36'
+application-label:'DRXGameBooster'
+native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'
+
+=== APKSIGNER VERIFICATION ===
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Signer #1 certificate DN: CN=Android Debug, O=Android, C=US
+Signer #1 certificate SHA-256 digest: 37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c
+Signer #1 certificate SHA-1 digest: 1ebb5697af6317821dfbb7adab7bda76ebaf837b
+Signer #1 certificate MD5 digest: a1f154603d1e3860cfbc21384320e1bc
+
+=== NATIVE LIBRARIES ===
+lib/arm64-v8a/libandroidx.graphics.path.so
+lib/arm64-v8a/libdatastore_shared_counter.so
+lib/armeabi-v7a/libandroidx.graphics.path.so
+lib/armeabi-v7a/libdatastore_shared_counter.so
+lib/x86_64/libandroidx.graphics.path.so
+lib/x86_64/libdatastore_shared_counter.so
+lib/x86/libandroidx.graphics.path.so
+lib/x86/libdatastore_shared_counter.so
+
+=== DOWNLOAD INSTRUCTIONS (AI STUDIO) ===
+1. Use Settings -> Generate APK, or Export project as ZIP / Push to GitHub.
+2. If using Export project as ZIP, extract the archive and open src/apk/DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk or releases/DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk.
+3. Binary .apk entries appear red in the AI Studio code editor because the web editor cannot preview binary archives.

@@ -7,8 +7,8 @@
     },
     "validate-apk": {
       "status": "PASSED",
-      "detail": "DRX-GAME-TURBO-PRO-DEBUG.apk valid in src/apk/ & releases/ (44842404 bytes, chmod 0644); Release APK not present (signing not configured)",
-      "updatedAtUtc": "2026-12-11 03:36:04 UTC"
+      "detail": "DRX-GAME-TURBO-PRO-DEBUG.apk & v1.53.1-DEBUG valid in src/apk/ & releases/ (44842404 bytes, chmod 0644); Release APK not present (signing not configured)",
+      "updatedAtUtc": "2026-12-11 03:50:47 UTC"
     },
     "release-apk": {
       "status": "FAILED",
@@ -36,5 +36,5 @@
       "updatedAtUtc": "2026-12-10 23:29:27 UTC"
     }
   },
-  "updatedAtUtc": "2026-12-11 03:40:48 UTC"
+  "updatedAtUtc": "2026-12-11 03:50:47 UTC"
 }

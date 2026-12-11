@@ -5,9 +5,9 @@
   "applicationId": "com.derrex.gameturbo",
   "versionName": "1.53.1",
   "versionCode": 18,
-  "apkAsset": "DRX-GAME-TURBO-PRO-DEBUG.apk",
-  "apkFileName": "DRX-GAME-TURBO-PRO-DEBUG.apk",
-  "localFileName": "DRX-GAME-TURBO-PRO-DEBUG.apk",
+  "apkAsset": "DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk",
+  "apkFileName": "DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk",
+  "localFileName": "DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk",
   "apkType": "debug",
   "releaseType": "debug",
   "apkUrl": "",
@@ -28,9 +28,9 @@
   "isMandatorySuggested": false,
   "distributionConfigured": false,
   "updateEligible": true,
-  "detectedChangeStatus": "UNCHANGED",
+  "detectedChangeStatus": "CHANGED",
   "developerWarning": "",
-  "generatedAtUtc": "2026-12-11T03:36:00Z",
+  "generatedAtUtc": "2026-12-11T03:50:34Z",
   "artifacts": [
     {
       "appName": "DRX GAME TURBO PRO",
@@ -62,6 +62,38 @@
       "isMandatorySuggested": false,
       "updateEligible": true,
       "detectedChangeStatus": "UNCHANGED",
+      "developerWarning": ""
+    },
+    {
+      "appName": "DRX GAME TURBO PRO",
+      "appId": "com.derrex.gameturbo",
+      "packageName": "com.derrex.gameturbo",
+      "applicationId": "com.derrex.gameturbo",
+      "versionName": "1.53.1",
+      "versionCode": 18,
+      "releaseDate": "2026-12-11",
+      "releaseNotes": "Build Failure Repair, Privacy Cleanup & Android Keystore Security Hardening: Menambahkan DrxKeystoreCryptoManager berbasis AndroidKeyStore AES-256-GCM untuk mengenkripsi data konfigurasi sensitif di DataStore secara lokal dengan migrasi transparan.",
+      "changelog": [
+        "Build Failure Repair, Privacy Cleanup & Android Keystore Security Hardening: Menambahkan DrxKeystoreCryptoManager berbasis AndroidKeyStore AES-256-GCM untuk mengenkripsi data konfigurasi sensitif di DataStore secara lokal dengan migrasi transparan."
+      ],
+      "apkType": "debug",
+      "releaseType": "debug",
+      "apkAsset": "DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk",
+      "apkFileName": "DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk",
+      "localFileName": "DRX-GAME-TURBO-PRO-v1.53.1-DEBUG.apk",
+      "apkUrl": "",
+      "downloadUrl": "",
+      "fileSize": 44842404,
+      "fileSizeBytes": 44842404,
+      "sha256": "25ee812a26a24c0e03739f11685053c4b2e8351f0705cc57c08c3a030c03ff3d",
+      "signingCertSha256": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
+      "signingCertificateFingerprint": "37744d29b11d9c94c255800d024040b8548f6cc8945e606ec8a594781f292e8c",
+      "minimumSupportedVersion": 24,
+      "minSdkVersion": 24,
+      "minAndroidApi": 24,
+      "isMandatorySuggested": false,
+      "updateEligible": true,
+      "detectedChangeStatus": "NEW",
       "developerWarning": ""
     }
   ]

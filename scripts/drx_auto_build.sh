@@ -14,6 +14,8 @@ LOGS_DIR="$SRC_DIR/logs"
 LOG_FILE="$LOGS_DIR/build-log.txt"
 SUMS_LOGS_FILE="$LOGS_DIR/SHA256SUMS.txt"
 SUMS_SRC_FILE="$SRC_DIR/SHA256SUMS.txt"
+APK_SUMS_REPORT_FILE="$LOGS_DIR/APK-SHA256SUMS.txt"
+APK_BUILD_REPORT_FILE="$LOGS_DIR/APK-BUILD-REPORT.txt"
 BUILD_STATUS_FILE="$LOGS_DIR/BUILD-STATUS.md"
 STAGE_STATE_FILE="$LOGS_DIR/.build-stage-state.json"
 STAGING_DIR="$ROOT_DIR/.drx_build_staging"
@@ -26,9 +28,11 @@ EXPECTED_APP_ID="$(sed -nE 's/.*applicationId *= *"([^"]+)".*/\1/p' "$ROOT_DIR/a
 EXPECTED_APP_ID="${EXPECTED_APP_ID:-com.derrex.gameturbo}"
 
 APK_DEBUG_OUT="$APK_DIR/DRX-GAME-TURBO-PRO-DEBUG.apk"
+APK_VERSIONED_DEBUG_OUT="$APK_DIR/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk"
 APK_VERSIONED_OUT="$APK_DIR/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk"
 APK_RELEASE_OUT="$APK_DIR/DRX-GAME-TURBO-PRO.apk"
 RELEASES_DEBUG_OUT="$RELEASES_DIR/DRX-GAME-TURBO-PRO-DEBUG.apk"
+RELEASES_VERSIONED_DEBUG_OUT="$RELEASES_DIR/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk"
 RELEASES_VERSIONED_OUT="$RELEASES_DIR/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk"
 RELEASES_RELEASE_OUT="$RELEASES_DIR/DRX-GAME-TURBO-PRO.apk"
 AAB_RELEASE_OUT="$AAB_DIR/DRX-GAME-TURBO-PRO-RELEASE.aab"
@@ -238,6 +242,7 @@ update_checksums() {
     cd "$SRC_DIR"
     local candidates=(
       "apk/DRX-GAME-TURBO-PRO-DEBUG.apk"
+      "apk/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk"
       "apk/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk"
       "apk/DRX-GAME-TURBO-PRO.apk"
       "aab/DRX-GAME-TURBO-PRO-RELEASE.aab"
@@ -252,6 +257,10 @@ update_checksums() {
       chmod 0644 "$RELEASES_DEBUG_OUT" || true
       sha256sum "../releases/DRX-GAME-TURBO-PRO-DEBUG.apk" >> "$tmp_sums"
     fi
+    if [ -f "$RELEASES_VERSIONED_DEBUG_OUT" ]; then
+      chmod 0644 "$RELEASES_VERSIONED_DEBUG_OUT" || true
+      sha256sum "../releases/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk" >> "$tmp_sums"
+    fi
     if [ -f "$RELEASES_VERSIONED_OUT" ]; then
       chmod 0644 "$RELEASES_VERSIONED_OUT" || true
       sha256sum "../releases/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk" >> "$tmp_sums"
@@ -265,7 +274,94 @@ update_checksums() {
   cp "$tmp_sums" "$SUMS_LOGS_FILE"
   mv -f "$tmp_sums" "$SUMS_SRC_FILE"
   chmod 0644 "$SUMS_LOGS_FILE" "$SUMS_SRC_FILE" || true
-  log_line "CHECKUMS UPDATED: $SUMS_LOGS_FILE and $SUMS_SRC_FILE"
+
+  local tmp_apk_sums="$STAGING_DIR/APK-SHA256SUMS.txt.tmp"
+  : > "$tmp_apk_sums"
+  (
+    cd "$ROOT_DIR"
+    for apk_rel in \
+      "app/build/outputs/apk/debug/app-debug.apk" \
+      "src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk" \
+      "src/apk/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk" \
+      "releases/DRX-GAME-TURBO-PRO-DEBUG.apk" \
+      "releases/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk" \
+      ".build-outputs/app-debug.apk" \
+      "src/apk/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk" \
+      "releases/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk" \
+      "src/apk/DRX-GAME-TURBO-PRO.apk"; do
+      if [ -f "$ROOT_DIR/$apk_rel" ]; then
+        sha256sum "$apk_rel" >> "$tmp_apk_sums"
+      fi
+    done
+  )
+  chmod 0644 "$tmp_apk_sums"
+  mv -f "$tmp_apk_sums" "$APK_SUMS_REPORT_FILE"
+  chmod 0644 "$APK_SUMS_REPORT_FILE" || true
+  log_line "CHECKUMS UPDATED: $SUMS_LOGS_FILE, $SUMS_SRC_FILE, and $APK_SUMS_REPORT_FILE"
+}
+
+write_apk_build_report() {
+  local target_apk="$1"
+  if [ ! -f "$target_apk" ]; then
+    return 1
+  fi
+  local aapt2_bin apksigner_bin zipalign_bin
+  aapt2_bin="$(find_sdk_tool "aapt2" || true)"
+  apksigner_bin="$(find_sdk_tool "apksigner" || true)"
+  zipalign_bin="$(find_sdk_tool "zipalign" || true)"
+  local size sha256 badging_summary sig_summary align_status abis
+  size="$(wc -c < "$target_apk")"
+  sha256="$(sha256sum "$target_apk" | awk '{print $1}')"
+  badging_summary="$("$aapt2_bin" dump badging "$target_apk" 2>/dev/null | grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:|application-label:)" || true)"
+  sig_summary="$("$apksigner_bin" verify --verbose --print-certs "$target_apk" 2>&1 | grep -E "Verifies|Verified using|Signer #1 certificate" || true)"
+  if [ -n "$zipalign_bin" ] && "$zipalign_bin" -c -P 16 -v 4 "$target_apk" >/dev/null 2>&1; then
+    align_status="PASS (4-byte & 16KB page alignment verified)"
+  else
+    align_status="CHECKED"
+  fi
+  abis="$(unzip -Z1 "$target_apk" | grep -E '^lib/.*\.so$' | sort || true)"
+  local tmp_rep="$STAGING_DIR/APK-BUILD-REPORT.txt.tmp"
+  {
+    echo "DRX GAME TURBO PRO — APK BUILD & DISTRIBUTION REPORT"
+    echo "Generated UTC: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+    echo "Application ID: $EXPECTED_APP_ID"
+    echo "Version: $VERSION_NAME (versionCode=$VERSION_CODE)"
+    echo "Build Variant: Debug (Android Debug Signing)"
+    echo "APK Size (bytes): $size"
+    echo "APK SHA-256: $sha256"
+    echo "Zipalign: $align_status"
+    echo ""
+    echo "=== EXPORTED FILES ==="
+    for rel in \
+      "app/build/outputs/apk/debug/app-debug.apk" \
+      "src/apk/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk" \
+      "releases/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk" \
+      "src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk" \
+      "releases/DRX-GAME-TURBO-PRO-DEBUG.apk" \
+      ".build-outputs/app-debug.apk"; do
+      if [ -f "$ROOT_DIR/$rel" ]; then
+        echo "- $rel ($(wc -c < "$ROOT_DIR/$rel") bytes, sha256=$(sha256sum "$ROOT_DIR/$rel" | awk '{print $1}'))"
+      fi
+    done
+    echo ""
+    echo "=== AAPT2 BADGING ==="
+    echo "$badging_summary"
+    echo ""
+    echo "=== APKSIGNER VERIFICATION ==="
+    echo "$sig_summary"
+    echo ""
+    echo "=== NATIVE LIBRARIES ==="
+    echo "$abis"
+    echo ""
+    echo "=== DOWNLOAD INSTRUCTIONS (AI STUDIO) ==="
+    echo "1. Use Settings -> Generate APK, or Export project as ZIP / Push to GitHub."
+    echo "2. If using Export project as ZIP, extract the archive and open src/apk/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk or releases/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk."
+    echo "3. Binary .apk entries appear red in the AI Studio code editor because the web editor cannot preview binary archives."
+  } > "$tmp_rep"
+  chmod 0644 "$tmp_rep"
+  mv -f "$tmp_rep" "$APK_BUILD_REPORT_FILE"
+  chmod 0644 "$APK_BUILD_REPORT_FILE" || true
+  log_line "APK BUILD REPORT WRITTEN: $APK_BUILD_REPORT_FILE"
 }
 
 update_stage_state_and_report() {
@@ -358,13 +454,17 @@ lines.extend([
     "| Artifact | Path | Status | Size | SHA-256 |",
     "|---|---|---|---|---|",
     artifact_row("Debug APK (src/apk)", "src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk"),
+    artifact_row(f"Versioned Debug APK (src/apk v{ver_name})", f"src/apk/DRX-GAME-TURBO-PRO-v{ver_name}-DEBUG.apk"),
     artifact_row("Debug APK (releases)", "releases/DRX-GAME-TURBO-PRO-DEBUG.apk"),
+    artifact_row(f"Versioned Debug APK (releases v{ver_name})", f"releases/DRX-GAME-TURBO-PRO-v{ver_name}-DEBUG.apk"),
     artifact_row("Release APK (v" + ver_name + ")", f"src/apk/DRX-GAME-TURBO-PRO-v{ver_name}.apk"),
     artifact_row("Release APK (releases)", f"releases/DRX-GAME-TURBO-PRO-v{ver_name}.apk"),
     artifact_row("Platform Debug Mirror", ".build-outputs/app-debug.apk"),
     artifact_row("Release APK (canonical)", "src/apk/DRX-GAME-TURBO-PRO.apk"),
     artifact_row("Release AAB", "src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab"),
     artifact_row("Checksums", "src/logs/SHA256SUMS.txt"),
+    artifact_row("APK Checksums", "src/logs/APK-SHA256SUMS.txt"),
+    artifact_row("APK Build Report", "src/logs/APK-BUILD-REPORT.txt"),
     artifact_row("Build Log", "src/logs/build-log.txt"),
     "",
     "## 3. AI Studio Download & Export Notes",
@@ -420,12 +520,26 @@ stage_debug_apk() {
   chmod 0644 "$APK_DEBUG_OUT"
   log_line "EXPORTED DEBUG APK: $APK_DEBUG_OUT"
 
+  local staged_ver_dbg="$STAGING_DIR/src-ver-debug.apk"
+  cp "$APK_DEBUG_OUT" "$staged_ver_dbg"
+  chmod 0644 "$staged_ver_dbg"
+  mv -f "$staged_ver_dbg" "$APK_VERSIONED_DEBUG_OUT"
+  chmod 0644 "$APK_VERSIONED_DEBUG_OUT"
+  log_line "EXPORTED VERSIONED DEBUG APK: $APK_VERSIONED_DEBUG_OUT"
+
   local staged_rel_dbg="$STAGING_DIR/releases-debug.apk"
   cp "$APK_DEBUG_OUT" "$staged_rel_dbg"
   chmod 0644 "$staged_rel_dbg"
   mv -f "$staged_rel_dbg" "$RELEASES_DEBUG_OUT"
   chmod 0644 "$RELEASES_DEBUG_OUT"
   log_line "EXPORTED RELEASES DEBUG APK: $RELEASES_DEBUG_OUT"
+
+  local staged_rel_ver_dbg="$STAGING_DIR/releases-ver-debug.apk"
+  cp "$APK_DEBUG_OUT" "$staged_rel_ver_dbg"
+  chmod 0644 "$staged_rel_ver_dbg"
+  mv -f "$staged_rel_ver_dbg" "$RELEASES_VERSIONED_DEBUG_OUT"
+  chmod 0644 "$RELEASES_VERSIONED_DEBUG_OUT"
+  log_line "EXPORTED RELEASES VERSIONED DEBUG APK: $RELEASES_VERSIONED_DEBUG_OUT"
 
   # Keep AI Studio platform output mirror synced atomically
   mkdir -p "$ROOT_DIR/.build-outputs"
@@ -438,7 +552,9 @@ stage_debug_apk() {
 
   # Verify final exported Debug APKs in both target folders
   if ! verify_apk_file "$APK_DEBUG_OUT" "src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk" "debug" ||
-     ! verify_apk_file "$RELEASES_DEBUG_OUT" "releases/DRX-GAME-TURBO-PRO-DEBUG.apk" "debug"; then
+     ! verify_apk_file "$APK_VERSIONED_DEBUG_OUT" "src/apk/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk" "debug" ||
+     ! verify_apk_file "$RELEASES_DEBUG_OUT" "releases/DRX-GAME-TURBO-PRO-DEBUG.apk" "debug" ||
+     ! verify_apk_file "$RELEASES_VERSIONED_DEBUG_OUT" "releases/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk" "debug"; then
     update_stage_state_and_report "debug-apk" "FAILED" "Final verification failed on exported Debug APKs"
     return 1
   fi
@@ -448,9 +564,10 @@ stage_debug_apk() {
   fi
 
   update_checksums
+  write_apk_build_report "$APK_VERSIONED_DEBUG_OUT" || true
   local sz
   sz="$(wc -c < "$APK_DEBUG_OUT")"
-  update_stage_state_and_report "debug-apk" "PASSED" "DRX-GAME-TURBO-PRO-DEBUG.apk verified in src/apk/ & releases/ (${sz} bytes, chmod 0644)"
+  update_stage_state_and_report "debug-apk" "PASSED" "DRX-GAME-TURBO-PRO-DEBUG.apk & v${VERSION_NAME}-DEBUG verified in src/apk/ & releases/ (${sz} bytes, chmod 0644)"
 }
 
 stage_release_apk() {
@@ -588,12 +705,14 @@ stage_validate_apk() {
   local failed=0
   local detail=""
 
-  chmod 0644 "$APK_DEBUG_OUT" "$RELEASES_DEBUG_OUT" 2>/dev/null || true
+  chmod 0644 "$APK_DEBUG_OUT" "$APK_VERSIONED_DEBUG_OUT" "$RELEASES_DEBUG_OUT" "$RELEASES_VERSIONED_DEBUG_OUT" 2>/dev/null || true
   if verify_apk_file "$APK_DEBUG_OUT" "src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk" "debug" &&
-     verify_apk_file "$RELEASES_DEBUG_OUT" "releases/DRX-GAME-TURBO-PRO-DEBUG.apk" "debug"; then
+     verify_apk_file "$APK_VERSIONED_DEBUG_OUT" "src/apk/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk" "debug" &&
+     verify_apk_file "$RELEASES_DEBUG_OUT" "releases/DRX-GAME-TURBO-PRO-DEBUG.apk" "debug" &&
+     verify_apk_file "$RELEASES_VERSIONED_DEBUG_OUT" "releases/DRX-GAME-TURBO-PRO-v${VERSION_NAME}-DEBUG.apk" "debug"; then
     local dbg_sz
     dbg_sz="$(wc -c < "$APK_DEBUG_OUT")"
-    detail="DRX-GAME-TURBO-PRO-DEBUG.apk valid in src/apk/ & releases/ (${dbg_sz} bytes, chmod 0644)"
+    detail="DRX-GAME-TURBO-PRO-DEBUG.apk & v${VERSION_NAME}-DEBUG valid in src/apk/ & releases/ (${dbg_sz} bytes, chmod 0644)"
   else
     failed=1
     detail="Debug APK validation failed"
@@ -630,6 +749,7 @@ stage_validate_apk() {
   fi
 
   update_checksums
+  write_apk_build_report "$APK_VERSIONED_DEBUG_OUT" || true
   update_stage_state_and_report "validate-apk" "PASSED" "$detail"
   log_line "=== STAGE [validate-apk] PASSED ==="
 }

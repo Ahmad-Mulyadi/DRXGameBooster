@@ -82,16 +82,15 @@ object DrxControlRemoteRepository {
   fun isValidControlBaseUrl(url: String): Boolean {
     val trimmed = url.trim().trimEnd('/')
     if (trimmed.isBlank()) return false
-    if (trimmed.startsWith("https://", ignoreCase = true) && trimmed.length > 10) return true
-    if (trimmed.startsWith("http://", ignoreCase = true)) {
-      val host = trimmed.removePrefix("http://").substringBefore("/").substringBefore(":")
-      return host == "10.0.2.2" ||
-        host == "localhost" ||
-        host == "127.0.0.1" ||
-        host.startsWith("192.168.") ||
-        host.startsWith("10.")
+    val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase(java.util.Locale.US).orEmpty()
+    val host = uri.host?.lowercase(java.util.Locale.US).orEmpty()
+    if (host.isBlank()) return false
+    return when (scheme) {
+      "https" -> true
+      "http" -> host == "10.0.2.2" || host == "localhost" || host == "127.0.0.1"
+      else -> false
     }
-    return false
   }
 
   fun isSafeHttpsImageUrl(url: String): Boolean {

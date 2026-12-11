@@ -31,15 +31,14 @@ service cloud.firestore {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
 
-    function isPermanentVipUser() {
-      return isSignedIn()
-        && ('email' in request.auth.token)
-        && ('email_verified' in request.auth.token)
-        && request.auth.token.email == 'yadi242009@gmail.com'
-        && request.auth.token.email_verified == true;
+    function isExistingPermanentVip() {
+      return existing().tier == 'PERMANENT_VIP'
+        && existing().premiumUnlocked == true
+        && existing().permanent == true
+        && existing().unlockSource == 'VIP_EMAIL';
     }
 
-    function isValidPremiumAccount(data) {
+    function isValidFreeOrPaidAccount(data) {
       return data.userId is string
         && data.userId == request.auth.uid
         && data.userId.size() <= 128
@@ -58,16 +57,10 @@ service cloud.firestore {
         && data.expiryEpochMs is int
         && data.expiryEpochMs >= 0
         && (
-          (data.tier == 'PERMANENT_VIP'
-            && data.premiumUnlocked == true
-            && data.permanent == true
-            && data.unlockSource == 'VIP_EMAIL'
-            && isPermanentVipUser())
-          || (data.tier == 'FREE'
+          (data.tier == 'FREE'
             && data.premiumUnlocked == false
             && data.permanent == false
-            && data.unlockSource == 'NONE'
-            && !isPermanentVipUser())
+            && data.unlockSource == 'NONE')
           || (data.tier in ['PRO_MONTHLY', 'PRO_YEARLY', 'PRO_LIFETIME']
             && data.premiumUnlocked == true
             && data.permanent == false
@@ -80,14 +73,10 @@ service cloud.firestore {
         && data.userId == request.auth.uid
         && data.userId.size() <= 128
         && isNonEmptyString(data.orderRef, 80)
-        && data.planId in ['PRO_MONTHLY', 'PRO_YEARLY', 'PRO_LIFETIME', 'PERMANENT_VIP']
-        && data.unlockMethod in ['VIP_EMAIL', 'GOOGLE_PLAY_PASS', 'PROMO_CODE', 'TRIAL_UNLOCK']
+        && data.planId in ['PRO_MONTHLY', 'PRO_YEARLY', 'PRO_LIFETIME']
+        && data.unlockMethod in ['GOOGLE_PLAY_PASS', 'PROMO_CODE', 'TRIAL_UNLOCK']
         && isNonEmptyString(data.amountLabel, 40)
-        && data.status in ['ACTIVE', 'COMPLETED', 'VERIFIED']
-        && (
-          (data.planId != 'PERMANENT_VIP' && data.unlockMethod != 'VIP_EMAIL')
-          || (data.planId == 'PERMANENT_VIP' && data.unlockMethod == 'VIP_EMAIL' && isPermanentVipUser())
-        );
+        && data.status in ['ACTIVE', 'COMPLETED', 'VERIFIED'];
     }
 
     // Authenticated Google user profile & DRX Premium entitlement
@@ -127,7 +116,7 @@ service cloud.firestore {
         && incoming().createdAt <= request.time
         && incoming().updatedAt is timestamp
         && incoming().updatedAt <= request.time
-        && isValidPremiumAccount(incoming());
+        && isValidFreeOrPaidAccount(incoming());
 
       allow update: if isSignedIn()
         && request.auth.uid == userId
@@ -137,17 +126,31 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt is timestamp
         && incoming().updatedAt <= request.time
-        && isValidPremiumAccount(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName',
-          'tier',
-          'premiumUnlocked',
-          'permanent',
-          'unlockSource',
-          'activePlanLabel',
-          'expiryEpochMs',
-          'updatedAt'
-        ]);
+        && (
+          (
+            !isExistingPermanentVip()
+            && isValidFreeOrPaidAccount(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'tier',
+              'premiumUnlocked',
+              'permanent',
+              'unlockSource',
+              'activePlanLabel',
+              'expiryEpochMs',
+              'updatedAt'
+            ])
+          )
+          || (
+            isExistingPermanentVip()
+            && incoming().displayName is string
+            && incoming().displayName.size() <= 120
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'updatedAt'
+            ])
+          )
+        );
 
       allow delete: if false;
 

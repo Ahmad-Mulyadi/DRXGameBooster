@@ -17,8 +17,8 @@ android {
     applicationId = "com.derrex.gameturbo"
     minSdk = 24
     targetSdk = 36
-    versionCode = 17
-    versionName = "1.53.0"
+    versionCode = 18
+    versionName = "1.53.1"
     buildConfigField("String", "BUILD_DATE", "\"${LocalDate.now()}\"")
     val defaultUpdateUrl =
       (System.getenv("DRX_UPDATE_MANIFEST_URL")
@@ -214,4 +214,9 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
+  constraints {
+    implementation("androidx.fragment:fragment:1.5.7") {
+      because("Align compile classpath with runtime classpath 1.5.7 for ActivityResultContracts lint check")
+    }
+  }
 }

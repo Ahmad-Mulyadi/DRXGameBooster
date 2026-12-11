@@ -400,7 +400,7 @@ class DrxV150FeaturesTests {
     val mainVm = obtainMainVm(app)
     val updateVm = obtainUpdateVm(app)
 
-    assertEquals("1.53.0", DrxUpdateCatalog.latestVersion)
+    assertEquals("1.53.1", DrxUpdateCatalog.latestVersion)
     val feed =
       InfoLiveFeedBuilder.buildFeed(
         isIndo = false,
@@ -414,6 +414,7 @@ class DrxV150FeaturesTests {
         statesByKey = emptyMap(),
         readUpdateVersions = emptySet(),
       )
+    assertTrue(feed.any { it.key == "changelog_1.53.1" })
     assertTrue(feed.any { it.key == "changelog_1.53.0" })
     assertTrue(feed.any { it.key == "changelog_1.52.5" })
     assertTrue(feed.any { it.key == "changelog_1.51.3" })

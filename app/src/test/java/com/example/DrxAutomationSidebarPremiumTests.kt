@@ -16,7 +16,6 @@ import com.example.data.db.DrxDatabase
 import com.example.data.db.GameProfileAutomationEntity
 import com.example.data.model.DrxPremiumCatalog
 import com.example.data.model.LanguageMode
-import com.example.data.model.PERMANENT_VIP_EMAIL
 import com.example.data.model.PremiumAccountProfile
 import com.example.data.model.PremiumTier
 import com.example.data.model.PremiumUnlockSource
@@ -248,17 +247,13 @@ class DrxAutomationSidebarPremiumTests {
   }
 
   @Test
-  fun `premium catalog grants permanent vip to verified yadi email only`() {
-    assertTrue(DrxPremiumCatalog.isPermanentVipEmail(PERMANENT_VIP_EMAIL))
-    assertTrue(DrxPremiumCatalog.isPermanentVipEmail(" YADI242009@GMAIL.COM "))
-    assertFalse(DrxPremiumCatalog.isPermanentVipEmail("othergamer@gmail.com"))
-
+  fun `premium profile validates server-granted permanent vip and subscription expiry cleanly`() {
     val vipProfile =
       PremiumAccountProfile(
         id = "uid_vip",
         userId = "uid_vip",
-        email = PERMANENT_VIP_EMAIL,
-        displayName = "Yadi VIP",
+        email = "",
+        displayName = "VIP Member",
         tier = PremiumTier.PERMANENT_VIP.name,
         premiumUnlocked = true,
         permanent = true,
@@ -271,11 +266,23 @@ class DrxAutomationSidebarPremiumTests {
     val forgedNonVipSource = vipProfile.copy(unlockSource = PremiumUnlockSource.PROMO_CODE.name)
     assertFalse(forgedNonVipSource.hasPermanentVipStatus())
 
+    val freeUser =
+      PremiumAccountProfile(
+        id = "uid_free",
+        userId = "uid_free",
+        tier = PremiumTier.FREE.name,
+        premiumUnlocked = false,
+        permanent = false,
+        unlockSource = PremiumUnlockSource.NONE.name,
+      )
+    assertFalse(freeUser.hasPermanentVipStatus())
+    assertFalse(freeUser.hasActivePremiumAccess())
+
     val expiredMonthly =
       PremiumAccountProfile(
         id = "uid_user",
         userId = "uid_user",
-        email = "gamer@example.com",
+        email = "",
         tier = PremiumTier.PRO_MONTHLY.name,
         premiumUnlocked = true,
         permanent = false,

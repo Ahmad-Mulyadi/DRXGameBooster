@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CloudOff
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilterChip
@@ -696,7 +696,7 @@ fun AnnouncementCenterScreen(
           Spacer(Modifier.height(10.dp))
           DrxPrimaryButton(
             label = if (sendingFeedback) (if (isIndo) "Mengirim..." else "Sending...") else (if (isIndo) "Kirim Masukan" else "Submit Feedback"),
-            icon = Icons.Default.Send,
+            icon = Icons.AutoMirrored.Filled.Send,
             enabled = !sendingFeedback && feedbackMessage.trim().length >= 3,
             onClick = {
               sendingFeedback = true

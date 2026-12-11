@@ -96,18 +96,18 @@ class DrxPremiumViewModel(
 
   private fun buildFallbackProfileForUid(uid: String): PremiumAccountProfile {
     val user = FirebaseAuth.getInstance().currentUser
-    val email = user?.email.orEmpty()
-    val isVip = DrxPremiumCatalog.isPermanentVipEmail(email) && user?.isEmailVerified == true
+    val displayName =
+      user?.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "DRX Gamer"
     return PremiumAccountProfile(
       id = uid,
       userId = uid,
-      email = email,
-      displayName = user?.displayName ?: email.substringBefore("@"),
-      tier = if (isVip) "PERMANENT_VIP" else "FREE",
-      premiumUnlocked = isVip,
-      permanent = isVip,
-      unlockSource = if (isVip) "VIP_EMAIL" else "NONE",
-      activePlanLabel = if (isVip) "DRX Permanent VIP" else "Free Tier",
+      email = "",
+      displayName = displayName,
+      tier = "FREE",
+      premiumUnlocked = false,
+      permanent = false,
+      unlockSource = "NONE",
+      activePlanLabel = "Free Tier",
     )
   }
 
@@ -131,16 +131,8 @@ class DrxPremiumViewModel(
       scope = viewModelScope,
       onAuthSuccess = {
         _isAuthBusy.value = false
-        val email = FirebaseAuth.getInstance().currentUser?.email
-        val isVip = DrxPremiumCatalog.isPermanentVipEmail(email)
         _feedbackBanner.value =
-          if (isVip) {
-            (if (isIndo) "Login VIP berhasil! Premium permanen aktif untuk $email."
-            else "VIP sign-in succeeded! Permanent Premium unlocked for $email.") to false
-          } else {
-            (if (isIndo) "Berhasil masuk dengan Google ($email)."
-            else "Signed in with Google ($email).") to false
-          }
+          (if (isIndo) "Berhasil masuk dengan akun Google." else "Signed in with Google account.") to false
       },
       onAuthError = { msg ->
         _isAuthBusy.value = false

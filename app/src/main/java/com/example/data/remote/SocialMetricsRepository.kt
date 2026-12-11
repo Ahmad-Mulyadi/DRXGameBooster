@@ -205,9 +205,8 @@ class SocialMetricsRepository(
   private val okHttpClient: OkHttpClient by lazy {
     val logging =
       HttpLoggingInterceptor().apply {
-        level =
-          if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC
-          else HttpLoggingInterceptor.Level.NONE
+        // Never log full URLs or query strings that could contain API keys
+        level = HttpLoggingInterceptor.Level.NONE
         redactHeader("Authorization")
       }
     OkHttpClient.Builder()
@@ -268,7 +267,7 @@ class SocialMetricsRepository(
       }
 
       val cleanProxy = proxyBaseUrl.trim()
-      if (cleanProxy.startsWith("http://") || cleanProxy.startsWith("https://")) {
+      if (isAllowedProxyUrl(cleanProxy)) {
         val proxyState = fetchFromSecureProxy(cleanProxy, now)
         if (proxyState != null) {
           return@withContext proxyState
@@ -455,6 +454,20 @@ class SocialMetricsRepository(
 
   companion object {
     const val DEFAULT_YOUTUBE_CHANNEL_ID = "UC_SpQ8wUthJ-pGAx0mbjItw"
+
+    fun isAllowedProxyUrl(rawUrl: String): Boolean {
+      val trimmed = rawUrl.trim()
+      if (trimmed.isBlank()) return false
+      val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+      val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+      val host = uri.host?.lowercase(Locale.US).orEmpty()
+      if (host.isBlank()) return false
+      return when (scheme) {
+        "https" -> true
+        "http" -> host == "127.0.0.1" || host == "localhost" || host == "10.0.2.2"
+        else -> false
+      }
+    }
 
     fun resolveYouTubeQueryTarget(rawChannelInput: String): Pair<String?, String?> {
       val trimmed = rawChannelInput.trim()

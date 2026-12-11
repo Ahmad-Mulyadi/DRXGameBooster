@@ -85,12 +85,12 @@ class DrxNotificationAndUpdateTests {
   }
 
   @Test
-  fun `version 1_53_0 build config and update catalog are synchronized`() {
-    assertEquals("1.53.0", BuildConfig.VERSION_NAME)
-    assertEquals(17, BuildConfig.VERSION_CODE)
+  fun `version 1_53_1 build config and update catalog are synchronized`() {
+    assertEquals("1.53.1", BuildConfig.VERSION_NAME)
+    assertEquals(18, BuildConfig.VERSION_CODE)
     assertEquals("com.derrex.gameturbo", BuildConfig.APPLICATION_ID)
-    assertEquals("1.53.0", DrxUpdateCatalog.latestVersion)
-    assertEquals("1.53.0", DrxUpdateCatalog.entries.first().versionNumber)
+    assertEquals("1.53.1", DrxUpdateCatalog.latestVersion)
+    assertEquals("1.53.1", DrxUpdateCatalog.entries.first().versionNumber)
   }
 
   @Test
@@ -399,7 +399,7 @@ class DrxNotificationAndUpdateTests {
     val manager = DrxUpdateManager(context)
     val bundled = manager.loadBundledManifests()
     assertTrue(bundled.isNotEmpty())
-    assertEquals("1.53.0", bundled.first().versionName)
+    assertEquals("1.53.1", bundled.first().versionName)
 
     val invalidFile = File(context.cacheDir, "invalid_update.apk")
     val incompleteZip = File(context.cacheDir, "incomplete_update.apk")

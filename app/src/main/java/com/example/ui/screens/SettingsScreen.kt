@@ -750,9 +750,9 @@ fun SettingsScreen(
             title = strings.premiumTitle,
             subtitle =
               when {
-                isPermanentVip -> "${strings.premiumVipBadge} • ${signedInEmail.orEmpty()}"
-                isPremiumActive -> "${strings.premiumActiveBadge} • ${signedInEmail.orEmpty()}"
-                !signedInEmail.isNullOrBlank() -> signedInEmail
+                isPermanentVip -> strings.premiumVipBadge
+                isPremiumActive -> strings.premiumActiveBadge
+                !signedInEmail.isNullOrBlank() -> if (isIndo) "Akun Google Terhubung" else "Google Account Linked"
                 else -> strings.premiumGoogleRequiredTitle
               },
             accent = if (isPermanentVip || isPremiumActive) drxColors.optimalGreen else drxColors.neonCyan,

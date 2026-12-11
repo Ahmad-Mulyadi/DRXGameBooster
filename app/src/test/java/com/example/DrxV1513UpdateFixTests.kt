@@ -265,7 +265,7 @@ class DrxV1513UpdateFixTests {
         "appName": "DRX GAME TURBO PRO",
         "packageName": "com.derrex.gameturbo",
         "versionName": "1.54.0",
-        "versionCode": 18,
+        "versionCode": 19,
         "apkType": "debug",
         "downloadUrl": "",
         "releaseNotes": "Catatan pengujian debug tanpa aset APK"

@@ -6,8 +6,6 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
-const val PERMANENT_VIP_EMAIL = "yadi242009@gmail.com"
-
 enum class PremiumTier(val labelEn: String, val labelId: String) {
   FREE("Free Tier", "Gratis"),
   PRO_MONTHLY("DRX Pro Monthly", "DRX Pro Bulanan"),
@@ -117,9 +115,6 @@ sealed interface PremiumUiState {
 
 object DrxPremiumCatalog {
   private val validPromoCodes = setOf("DRXPRO2026", "DERREXVIP", "DRXTURBO", "NANAYPRO")
-
-  fun isPermanentVipEmail(email: String?): Boolean =
-    email?.trim().equals(PERMANENT_VIP_EMAIL, ignoreCase = true)
 
   fun isValidPromoCode(code: String): Boolean =
     validPromoCodes.contains(code.trim().uppercase())

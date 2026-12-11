@@ -366,7 +366,7 @@ fun DrxRootShell(
     }
   }
   val currentAuthUid = currentAuthUser?.uid
-  val signedInEmail = currentAuthUser?.email
+  val signedInEmail = if (currentAuthUser != null) "linked" else null
   val premiumViewModel: DrxPremiumViewModel =
     key(currentAuthUid ?: "signed_out") {
       viewModel(

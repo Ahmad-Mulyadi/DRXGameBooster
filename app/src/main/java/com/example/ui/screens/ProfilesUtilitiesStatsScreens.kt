@@ -54,6 +54,7 @@ import com.example.data.db.GameSessionEntity
 import com.example.data.model.AppUsageSummary
 import com.example.data.model.GamingProfile
 import com.example.data.model.GlobalGamingStatistics
+import com.example.data.model.LanguageMode
 import com.example.data.model.StatsTimeFilter
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
@@ -252,9 +253,9 @@ fun ProfileHubScreen(
             Text(
               text =
                 when {
-                  isPermanentVip -> "${strings.premiumVipBadge} • ${signedInEmail.orEmpty()}"
-                  isPremiumActive -> "${strings.premiumActiveBadge} • ${signedInEmail.orEmpty()}"
-                  !signedInEmail.isNullOrBlank() -> signedInEmail
+                  isPermanentVip -> strings.premiumVipBadge
+                  isPremiumActive -> strings.premiumActiveBadge
+                  !signedInEmail.isNullOrBlank() -> if (prefs.language == LanguageMode.INDONESIAN) "Akun Google Terhubung" else "Google Account Linked"
                   else -> strings.premiumGoogleRequiredTitle
                 },
               style = MaterialTheme.typography.bodySmall,

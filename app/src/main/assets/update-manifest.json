@@ -3,17 +3,17 @@
   "packageName": "com.derrex.gameturbo",
   "applicationId": "com.derrex.gameturbo",
   "appId": "com.derrex.gameturbo",
-  "versionName": "1.53.0",
-  "versionCode": 17,
-  "releaseType": "major",
+  "versionName": "1.53.1",
+  "versionCode": 18,
+  "releaseType": "patch",
   "apkType": "release",
   "releaseDate": "2026-12-10",
-  "title": "DRXGameBooster v1.53.0 — Floating HUD Rework & Dashboard Upgrade",
-  "apkAsset": "DRXGameTurbo-v1.53.0.apk",
-  "apkFileName": "DRXGameTurbo-v1.53.0.apk",
-  "localFileName": "DRXGameTurbo-v1.53.0.apk",
-  "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.53.0/DRXGameTurbo-v1.53.0.apk",
-  "downloadUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.53.0/DRXGameTurbo-v1.53.0.apk",
+  "title": "DRXGameBooster v1.53.1 — Build Repair, Privacy Cleanup & Security Hardening",
+  "apkAsset": "DRXGameTurbo-v1.53.1.apk",
+  "apkFileName": "DRXGameTurbo-v1.53.1.apk",
+  "localFileName": "DRXGameTurbo-v1.53.1.apk",
+  "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.53.1/DRXGameTurbo-v1.53.1.apk",
+  "downloadUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.53.1/DRXGameTurbo-v1.53.1.apk",
   "fileSize": 0,
   "fileSizeBytes": 0,
   "sha256": "",
@@ -28,10 +28,10 @@
   "forceUpdate": false,
   "isMandatorySuggested": false,
   "changelog": [
-    "Rework total Floating HUD: Control Center 6 tab adaptif portrait/landscape dengan kontrol volume, kecerahan, rotasi layar, DND, timer sesi, dan live monitor FPS/CPU/RAM/suhu",
-    "Peluncur Aplikasi Mengambang jujur (WhatsApp, Telegram, Browser, Kalkulator, Notes, Musik, Galeri, File Manager, YouTube, dan aplikasi tersemat) dengan Freeform Window jika didukung OS atau multi-window/fallback transparan",
-    "Pelacakan 5 fase sesi game cerdas (GAME ACTIVE, TEMPORARILY BACKGROUND, SESSION ENDING, SESSION FINISHED, UNKNOWN) dengan auto-close aman 90 detik",
-    "Perombakan Dashboard menjadi 6 bagian bersih (Header, Gaming Overview, Performance Overview, My Games, DRX Smart Tools, Recent Activity) dan penghapusan tombol tema duplikat"
+    "Menghapus seluruh email pribadi hardcoded dan mencegah kebocoran email mentah pada UI maupun Logcat",
+    "Enkripsi preferensi sensitif lokal dengan AndroidKeyStore AES-256-GCM serta pengecualian backup cloud",
+    "Pengetatan HTTPS-everywhere (network_security_config.xml) dan penonaktifan logging query parameter HTTP",
+    "Perbaikan skrip build otomatis agar memeriksa keystore rilis sebelum menjalankan R8 sehingga tidak timeout"
   ],
-  "releaseNotes": "Rework total Floating HUD: Control Center 6 tab adaptif portrait/landscape dengan kontrol volume, kecerahan, rotasi layar, DND, timer sesi, dan live monitor FPS/CPU/RAM/suhu\nPeluncur Aplikasi Mengambang jujur (WhatsApp, Telegram, Browser, Kalkulator, Notes, Musik, Galeri, File Manager, YouTube, dan aplikasi tersemat) dengan Freeform Window jika didukung OS atau multi-window/fallback transparan\nPelacakan 5 fase sesi game cerdas (GAME ACTIVE, TEMPORARILY BACKGROUND, SESSION ENDING, SESSION FINISHED, UNKNOWN) dengan auto-close aman 90 detik\nPerombakan Dashboard menjadi 6 bagian bersih (Header, Gaming Overview, Performance Overview, My Games, DRX Smart Tools, Recent Activity) dan penghapusan tombol tema duplikat"
+  "releaseNotes": "Menghapus seluruh email pribadi hardcoded dan mencegah kebocoran email mentah pada UI maupun Logcat\nEnkripsi preferensi sensitif lokal dengan AndroidKeyStore AES-256-GCM serta pengecualian backup cloud\nPengetatan HTTPS-everywhere (network_security_config.xml) dan penonaktifan logging query parameter HTTP\nPerbaikan skrip build otomatis agar memeriksa keystore rilis sebelum menjalankan R8 sehingga tidak timeout"
 }

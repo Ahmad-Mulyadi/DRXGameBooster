@@ -324,8 +324,11 @@ object UpdatePolicyEngine {
       val currentDl = m.downloadUrl.trim()
       val resolved =
         when {
-          currentDl.startsWith("https://", ignoreCase = true) ||
-            currentDl.startsWith("http://", ignoreCase = true) -> currentDl
+          currentDl.startsWith("https://", ignoreCase = true) -> currentDl
+          currentDl.startsWith("http://", ignoreCase = true) -> {
+            val host = runCatching { URI(currentDl).host.orEmpty() }.getOrDefault("")
+            if (DrxOtaConfig.isLoopbackTestHost(host)) currentDl else ""
+          }
           currentDl.isNotBlank() -> runCatching { baseUri.resolve(currentDl).toString() }.getOrDefault(currentDl)
           m.localFileName.isNotBlank() -> runCatching { baseUri.resolve(m.localFileName).toString() }.getOrDefault("")
           else -> ""

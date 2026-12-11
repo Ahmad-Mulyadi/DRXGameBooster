@@ -8,6 +8,7 @@ MODE="${1:-help}"
 
 SRC_DIR="$ROOT_DIR/src"
 APK_DIR="$SRC_DIR/apk"
+RELEASES_DIR="$ROOT_DIR/releases"
 AAB_DIR="$SRC_DIR/aab"
 LOGS_DIR="$SRC_DIR/logs"
 LOG_FILE="$LOGS_DIR/build-log.txt"
@@ -25,12 +26,16 @@ EXPECTED_APP_ID="$(sed -nE 's/.*applicationId *= *"([^"]+)".*/\1/p' "$ROOT_DIR/a
 EXPECTED_APP_ID="${EXPECTED_APP_ID:-com.derrex.gameturbo}"
 
 APK_DEBUG_OUT="$APK_DIR/DRX-GAME-TURBO-PRO-DEBUG.apk"
+APK_VERSIONED_OUT="$APK_DIR/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk"
 APK_RELEASE_OUT="$APK_DIR/DRX-GAME-TURBO-PRO.apk"
+RELEASES_DEBUG_OUT="$RELEASES_DIR/DRX-GAME-TURBO-PRO-DEBUG.apk"
+RELEASES_VERSIONED_OUT="$RELEASES_DIR/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk"
+RELEASES_RELEASE_OUT="$RELEASES_DIR/DRX-GAME-TURBO-PRO.apk"
 AAB_RELEASE_OUT="$AAB_DIR/DRX-GAME-TURBO-PRO-RELEASE.aab"
 PLATFORM_DEBUG_OUT="$ROOT_DIR/.build-outputs/app-debug.apk"
 
-mkdir -p "$APK_DIR" "$AAB_DIR" "$LOGS_DIR"
-chmod 0755 "$SRC_DIR" "$APK_DIR" "$AAB_DIR" "$LOGS_DIR" || true
+mkdir -p "$APK_DIR" "$RELEASES_DIR" "$AAB_DIR" "$LOGS_DIR"
+chmod 0755 "$SRC_DIR" "$APK_DIR" "$RELEASES_DIR" "$AAB_DIR" "$LOGS_DIR" || true
 rm -rf "$STAGING_DIR"
 mkdir -p "$STAGING_DIR"
 
@@ -90,9 +95,13 @@ run_gradle_stage() {
   local label="$1"
   local task="$2"
   local rc=0
-  log_line "=== STAGE [$label] STARTED: gradle $task --no-daemon --stacktrace --console=plain ==="
+  local gradle_bin="gradle"
+  if [ -x "$ROOT_DIR/gradlew" ]; then
+    gradle_bin="$ROOT_DIR/gradlew"
+  fi
+  log_line "=== STAGE [$label] STARTED: $gradle_bin $task --no-daemon --stacktrace --console=plain ==="
   set +e
-  gradle "$task" --no-daemon --stacktrace --console=plain 2>&1 | tee -a "$TMP_LOG"
+  "$gradle_bin" "$task" --no-daemon --stacktrace --console=plain 2>&1 | tee -a "$TMP_LOG"
   rc=${PIPESTATUS[0]}
   set -e
   if [ "$rc" -eq 0 ]; then
@@ -229,6 +238,7 @@ update_checksums() {
     cd "$SRC_DIR"
     local candidates=(
       "apk/DRX-GAME-TURBO-PRO-DEBUG.apk"
+      "apk/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk"
       "apk/DRX-GAME-TURBO-PRO.apk"
       "aab/DRX-GAME-TURBO-PRO-RELEASE.aab"
     )
@@ -340,6 +350,7 @@ lines.extend([
     "| Artifact | Path | Status | Size | SHA-256 |",
     "|---|---|---|---|---|",
     artifact_row("Debug APK", "src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk"),
+    artifact_row("Versioned APK", f"src/apk/DRX-GAME-TURBO-PRO-v{ver_name}.apk"),
     artifact_row("Platform Debug Mirror", ".build-outputs/app-debug.apk"),
     artifact_row("Release APK", "src/apk/DRX-GAME-TURBO-PRO.apk"),
     artifact_row("Release AAB", "src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab"),
@@ -382,9 +393,28 @@ stage_debug_apk() {
     return 1
   fi
 
+  local staged_versioned="$STAGING_DIR/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk"
+  cp "$staged_debug" "$staged_versioned"
+  chmod 0644 "$staged_versioned"
+
   mv -f "$staged_debug" "$APK_DEBUG_OUT"
   chmod 0644 "$APK_DEBUG_OUT"
   log_line "EXPORTED DEBUG APK: $APK_DEBUG_OUT"
+
+  mv -f "$staged_versioned" "$APK_VERSIONED_OUT"
+  chmod 0644 "$APK_VERSIONED_OUT"
+  log_line "EXPORTED VERSIONED APK: $APK_VERSIONED_OUT"
+
+  # Mirror verified APKs into releases/ atomically
+  local staged_rel_dbg="$STAGING_DIR/releases-debug.apk"
+  local staged_rel_ver="$STAGING_DIR/releases-versioned.apk"
+  cp "$APK_DEBUG_OUT" "$staged_rel_dbg"
+  cp "$APK_VERSIONED_OUT" "$staged_rel_ver"
+  chmod 0644 "$staged_rel_dbg" "$staged_rel_ver"
+  mv -f "$staged_rel_dbg" "$RELEASES_DEBUG_OUT"
+  mv -f "$staged_rel_ver" "$RELEASES_VERSIONED_OUT"
+  chmod 0644 "$RELEASES_DEBUG_OUT" "$RELEASES_VERSIONED_OUT"
+  log_line "EXPORTED RELEASES APKs: $RELEASES_VERSIONED_OUT & $RELEASES_DEBUG_OUT"
 
   # Keep AI Studio platform output mirror synced atomically
   mkdir -p "$ROOT_DIR/.build-outputs"
@@ -401,25 +431,25 @@ stage_debug_apk() {
 
   update_checksums
   local sz
-  sz="$(wc -c < "$APK_DEBUG_OUT")"
-  update_stage_state_and_report "debug-apk" "PASSED" "DRX-GAME-TURBO-PRO-DEBUG.apk verified (${sz} bytes, chmod 0644)"
+  sz="$(wc -c < "$APK_VERSIONED_OUT")"
+  update_stage_state_and_report "debug-apk" "PASSED" "DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk & DEBUG verified (${sz} bytes, chmod 0644)"
 }
 
 stage_release_apk() {
   local has_key
   has_key="$(detect_release_signing)"
   if [ "$has_key" -ne 1 ]; then
-    log_line "INFO: Release signing credentials (my-upload-key.jks + STORE_PASSWORD + KEY_PASSWORD) are not configured."
+    local reason="Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; skipping :app:assembleRelease cleanly instead of stalling R8/signing"
+    log_line "RELEASE APK BLOCKED: $reason"
+    update_stage_state_and_report "release-apk" "FAILED" "$reason"
+    return 1
   fi
 
   local rc=0
   if ! run_gradle_stage "release-apk" ":app:assembleRelease"; then
     rc=$?
     local reason="Gradle :app:assembleRelease exited with code $rc"
-    if [ "$has_key" -ne 1 ]; then
-      reason="Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:assembleRelease failed cleanly without modifying Debug APK"
-    fi
-    log_line "RELEASE APK BLOCKED: $reason"
+    log_line "RELEASE APK FAILED: $reason"
     update_stage_state_and_report "release-apk" "FAILED" "$reason"
     return "$rc"
   fi
@@ -438,9 +468,22 @@ stage_release_apk() {
     return 1
   fi
 
+  local staged_versioned="$STAGING_DIR/DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk"
+  cp "$staged_rel" "$staged_versioned"
+  chmod 0644 "$staged_versioned"
+
   mv -f "$staged_rel" "$APK_RELEASE_OUT"
   chmod 0644 "$APK_RELEASE_OUT"
   log_line "EXPORTED RELEASE APK: $APK_RELEASE_OUT"
+
+  mv -f "$staged_versioned" "$APK_VERSIONED_OUT"
+  chmod 0644 "$APK_VERSIONED_OUT"
+  log_line "EXPORTED VERSIONED RELEASE APK: $APK_VERSIONED_OUT"
+
+  cp "$APK_RELEASE_OUT" "$RELEASES_RELEASE_OUT"
+  cp "$APK_VERSIONED_OUT" "$RELEASES_VERSIONED_OUT"
+  chmod 0644 "$RELEASES_RELEASE_OUT" "$RELEASES_VERSIONED_OUT"
+  log_line "EXPORTED RELEASES RELEASE APKs: $RELEASES_RELEASE_OUT & $RELEASES_VERSIONED_OUT"
 
   if [ -f "$ROOT_DIR/scripts/drx_apk_detector.py" ] && command -v python3 >/dev/null 2>&1; then
     python3 "$ROOT_DIR/scripts/drx_apk_detector.py" >> "$TMP_LOG" 2>&1 || log_line "WARNING: drx_apk_detector.py reported warnings."
@@ -449,24 +492,24 @@ stage_release_apk() {
   update_checksums
   local sz
   sz="$(wc -c < "$APK_RELEASE_OUT")"
-  update_stage_state_and_report "release-apk" "PASSED" "DRX-GAME-TURBO-PRO.apk verified (${sz} bytes, release-signed)"
+  update_stage_state_and_report "release-apk" "PASSED" "DRX-GAME-TURBO-PRO.apk & v${VERSION_NAME} verified (${sz} bytes, release-signed)"
 }
 
 stage_aab() {
   local has_key
   has_key="$(detect_release_signing)"
   if [ "$has_key" -ne 1 ]; then
-    log_line "INFO: Release signing credentials (my-upload-key.jks + STORE_PASSWORD + KEY_PASSWORD) are not configured."
+    local reason="Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; skipping :app:bundleRelease cleanly without affecting APK artifacts"
+    log_line "RELEASE AAB BLOCKED: $reason"
+    update_stage_state_and_report "aab" "FAILED" "$reason"
+    return 1
   fi
 
   local rc=0
   if ! run_gradle_stage "aab" ":app:bundleRelease"; then
     rc=$?
     local reason="Gradle :app:bundleRelease exited with code $rc"
-    if [ "$has_key" -ne 1 ]; then
-      reason="Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:bundleRelease failed cleanly without affecting APK artifacts"
-    fi
-    log_line "RELEASE AAB BLOCKED: $reason"
+    log_line "RELEASE AAB FAILED: $reason"
     update_stage_state_and_report "aab" "FAILED" "$reason"
     return "$rc"
   fi
@@ -520,14 +563,15 @@ stage_validate_apk() {
   local failed=0
   local detail=""
 
-  chmod 0644 "$APK_DEBUG_OUT" 2>/dev/null || true
-  if verify_apk_file "$APK_DEBUG_OUT" "DRX-GAME-TURBO-PRO-DEBUG.apk" "debug"; then
+  chmod 0644 "$APK_DEBUG_OUT" "$APK_VERSIONED_OUT" 2>/dev/null || true
+  if verify_apk_file "$APK_DEBUG_OUT" "DRX-GAME-TURBO-PRO-DEBUG.apk" "debug" &&
+     verify_apk_file "$APK_VERSIONED_OUT" "DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk" "any"; then
     local dbg_sz
-    dbg_sz="$(wc -c < "$APK_DEBUG_OUT")"
-    detail="Debug APK valid (${dbg_sz} bytes, chmod 0644)"
+    dbg_sz="$(wc -c < "$APK_VERSIONED_OUT")"
+    detail="DRX-GAME-TURBO-PRO-v${VERSION_NAME}.apk & DEBUG valid (${dbg_sz} bytes, chmod 0644)"
   else
     failed=1
-    detail="Debug APK validation failed"
+    detail="Debug / Versioned APK validation failed"
   fi
 
   if [ -f "$APK_RELEASE_OUT" ]; then

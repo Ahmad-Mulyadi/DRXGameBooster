@@ -118,9 +118,7 @@ class PremiumRepository(private val db: FirebaseFirestore) {
       val uid = user.uid
       val email = user.email.orEmpty().trim()
       val displayName =
-        user.displayName?.trim()?.takeIf { it.isNotEmpty() }
-          ?: email.substringBefore("@").ifBlank { "DRX Gamer" }
-      val isPermanentVip = DrxPremiumCatalog.isPermanentVipEmail(email) && user.isEmailVerified
+        user.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "DRX Gamer"
 
       val userRef = db.collection("users").document(uid)
       docPath = userRef.path
@@ -132,13 +130,11 @@ class PremiumRepository(private val db: FirebaseFirestore) {
             "userId" to uid,
             "email" to email,
             "displayName" to displayName.take(120),
-            "tier" to if (isPermanentVip) PremiumTier.PERMANENT_VIP.name else PremiumTier.FREE.name,
-            "premiumUnlocked" to isPermanentVip,
-            "permanent" to isPermanentVip,
-            "unlockSource" to
-              if (isPermanentVip) PremiumUnlockSource.VIP_EMAIL.name
-              else PremiumUnlockSource.NONE.name,
-            "activePlanLabel" to if (isPermanentVip) "DRX Permanent VIP" else "Free Tier",
+            "tier" to PremiumTier.FREE.name,
+            "premiumUnlocked" to false,
+            "permanent" to false,
+            "unlockSource" to PremiumUnlockSource.NONE.name,
+            "activePlanLabel" to "Free Tier",
             "expiryEpochMs" to 0L,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -150,20 +146,7 @@ class PremiumRepository(private val db: FirebaseFirestore) {
             PremiumAccountProfile::class.java,
             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
           )
-        if (isPermanentVip && existingProfile?.hasPermanentVipStatus() != true) {
-          val vipUpgradePayload =
-            mapOf(
-              "displayName" to displayName.take(120),
-              "tier" to PremiumTier.PERMANENT_VIP.name,
-              "premiumUnlocked" to true,
-              "permanent" to true,
-              "unlockSource" to PremiumUnlockSource.VIP_EMAIL.name,
-              "activePlanLabel" to "DRX Permanent VIP",
-              "expiryEpochMs" to 0L,
-              "updatedAt" to FieldValue.serverTimestamp(),
-            )
-          userRef.update(vipUpgradePayload).await()
-        } else if (existingProfile != null && existingProfile.displayName != displayName.take(120)) {
+        if (existingProfile != null && existingProfile.displayName != displayName.take(120)) {
           userRef.update(
             mapOf(
               "displayName" to displayName.take(120),
@@ -171,10 +154,6 @@ class PremiumRepository(private val db: FirebaseFirestore) {
             )
           ).await()
         }
-      }
-
-      if (isPermanentVip) {
-        ensurePermanentVipOrderRecord(uid)
       }
 
       val refreshedSnap = userRef.get().await()
@@ -188,13 +167,11 @@ class PremiumRepository(private val db: FirebaseFirestore) {
             userId = uid,
             email = email,
             displayName = displayName,
-            tier = if (isPermanentVip) PremiumTier.PERMANENT_VIP.name else PremiumTier.FREE.name,
-            premiumUnlocked = isPermanentVip,
-            permanent = isPermanentVip,
-            unlockSource =
-              if (isPermanentVip) PremiumUnlockSource.VIP_EMAIL.name
-              else PremiumUnlockSource.NONE.name,
-            activePlanLabel = if (isPermanentVip) "DRX Permanent VIP" else "Free Tier",
+            tier = PremiumTier.FREE.name,
+            premiumUnlocked = false,
+            permanent = false,
+            unlockSource = PremiumUnlockSource.NONE.name,
+            activePlanLabel = "Free Tier",
           )
       Result.success(profile)
     } catch (e: CancellationException) {
@@ -202,25 +179,6 @@ class PremiumRepository(private val db: FirebaseFirestore) {
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.WRITE, docPath)
       Result.failure(e)
-    }
-  }
-
-  private suspend fun ensurePermanentVipOrderRecord(uid: String) {
-    val vipOrderRef = db.collection("users").document(uid).collection("premium_orders").document("vip_permanent_yadi")
-    val snap = vipOrderRef.get().await()
-    if (!snap.exists()) {
-      val orderPayload =
-        mapOf(
-          "userId" to uid,
-          "orderRef" to "VIP-PERMANENT-YADI",
-          "planId" to PremiumTier.PERMANENT_VIP.name,
-          "unlockMethod" to PremiumUnlockSource.VIP_EMAIL.name,
-          "amountLabel" to "VIP Permanent",
-          "status" to "VERIFIED",
-          "createdAt" to FieldValue.serverTimestamp(),
-          "updatedAt" to FieldValue.serverTimestamp(),
-        )
-      vipOrderRef.set(orderPayload).await()
     }
   }
 
@@ -233,10 +191,6 @@ class PremiumRepository(private val db: FirebaseFirestore) {
     return try {
       val user = requireAuthenticatedUser()
       val uid = user.uid
-      if (DrxPremiumCatalog.isPermanentVipEmail(user.email) && user.isEmailVerified) {
-        syncSignedInUserProfile()
-        return Result.success(Unit)
-      }
       require(plan.tier in setOf(PremiumTier.PRO_MONTHLY, PremiumTier.PRO_YEARLY, PremiumTier.PRO_LIFETIME)) {
         "Invalid plan tier for purchase: ${plan.tier}"
       }
@@ -255,13 +209,15 @@ class PremiumRepository(private val db: FirebaseFirestore) {
       if (syncRes.isFailure) {
         return Result.failure(syncRes.exceptionOrNull() ?: IllegalStateException("Profile sync failed"))
       }
+      if (syncRes.getOrNull()?.hasPermanentVipStatus() == true) {
+        return Result.success(Unit)
+      }
 
       val nowMs = System.currentTimeMillis()
       val expiryEpochMs =
         if (plan.durationDays <= 0) 0L else nowMs + plan.durationDays.toLong() * 86_400_000L
       val displayName =
-        user.displayName?.trim()?.takeIf { it.isNotEmpty() }
-          ?: user.email?.substringBefore("@").orEmpty().ifBlank { "DRX Gamer" }
+        user.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "DRX Gamer"
       val orderId = "ord_${UUID.randomUUID().toString().replace("-", "").take(16)}"
       val orderRefString =
         customOrderRef?.trim()?.takeIf { it.isNotEmpty() }?.take(80)

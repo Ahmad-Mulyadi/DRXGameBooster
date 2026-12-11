@@ -9,7 +9,7 @@ object DrxUpdateHeroRegistry {
   fun drawableForVersion(versionNumber: String): Int {
     val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
     return when {
-      clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
+      clean.startsWith("1.53.1") || clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
         R.drawable.img_update_hero_v151_3
       clean.startsWith("1.50.0") -> R.drawable.img_drx_v150_update_hero
       else -> R.drawable.img_drx_update_hero
@@ -19,7 +19,7 @@ object DrxUpdateHeroRegistry {
   fun assetPathForVersion(versionNumber: String): String {
     val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
     return when {
-      clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
+      clean.startsWith("1.53.1") || clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
         "update/v1.51.3-update-hero.webp"
       else -> ""
     }
@@ -49,6 +49,32 @@ object DrxUpdateCatalog {
 
   val entries: List<AppUpdateEntry> =
     listOf(
+      AppUpdateEntry(
+        versionNumber = "1.53.1",
+        releaseDate = "2026-12-10",
+        title = "Build Failure Repair, Privacy Cleanup & Android Keystore Security Hardening",
+        badges = listOf(UpdateBadgeType.FIXED, UpdateBadgeType.SECURITY, UpdateBadgeType.IMPROVEMENT),
+        newFeatures =
+          listOf(
+            "Menambahkan DrxKeystoreCryptoManager berbasis AndroidKeyStore AES-256-GCM untuk mengenkripsi data konfigurasi sensitif di DataStore secara lokal dengan migrasi transparan.",
+          ),
+        improvements =
+          listOf(
+            "Menerapkan Network Security Config resmi (HTTPS-only dengan pengecualian loopback pengujian lokal) dan membatasi aturan backup agar DataStore sensitif tidak ikut tercadangkan ke cloud.",
+            "Memperbarui skrip build otomatis agar memeriksa kredensial penandatanganan Release sebelum menjalankan R8/assembleRelease sehingga proses build APK stabil dan tidak mengalami timeout.",
+          ),
+        bugFixes =
+          listOf(
+            "Menghapus seluruh alamat email pribadi yang sebelumnya tertanam di source code, UI, aturan Firestore, dan log aplikasi serta mengganti tampilan status akun menjadi non-PII.",
+            "Menonaktifkan pencatatan URL query HTTP di OkHttp interceptor sehingga parameter kunci API tidak pernah muncul di Logcat.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Menjaga ukuran dan kestabilan proses kompilasi serta verifikasi otomatis aapt2/apksigner untuk APK v1.53.1.",
+          ),
+        additionalNotes =
+          "Versi v1.53.1 (versionCode 18) adalah patch keamanan dan keandalan build yang mempertahankan seluruh fitur Floating HUD, Dashboard 6 bagian, Room Profile Automation, dan Gemini DRXBOT.",
+      ),
       AppUpdateEntry(
         versionNumber = "1.53.0",
         releaseDate = "2026-12-10",

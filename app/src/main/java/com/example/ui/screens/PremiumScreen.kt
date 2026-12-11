@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.DrxPremiumCatalog
 import com.example.data.model.LanguageMode
-import com.example.data.model.PERMANENT_VIP_EMAIL
 import com.example.data.model.PremiumAccountProfile
 import com.example.data.model.PremiumUiState
 import com.example.data.prefs.DrxUserPrefs
@@ -468,7 +467,7 @@ private fun AccountReadyHeader(
 ) {
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
-  val isVip = profile.hasPermanentVipStatus() || DrxPremiumCatalog.isPermanentVipEmail(profile.email)
+  val isVip = profile.hasPermanentVipStatus()
   val isPro = profile.hasActivePremiumAccess()
 
   Row(
@@ -477,7 +476,7 @@ private fun AccountReadyHeader(
   ) {
     Icon(
       imageVector = if (isVip) Icons.Default.VerifiedUser else Icons.Default.AccountCircle,
-      contentDescription = profile.displayName,
+      contentDescription = profile.displayName.ifBlank { "DRX Gamer" },
       tint =
         when {
           isVip -> drxColors.neonCyan
@@ -495,7 +494,12 @@ private fun AccountReadyHeader(
         overflow = TextOverflow.Ellipsis,
       )
       Text(
-        text = profile.email.ifBlank { PERMANENT_VIP_EMAIL },
+        text =
+          when {
+            isVip -> if (isIndo) "Akun VIP Terverifikasi" else "Verified VIP Account"
+            isPro -> if (isIndo) "Akun Google Pro Terhubung" else "Pro Google Account Linked"
+            else -> if (isIndo) "Akun Google Terhubung" else "Google Account Linked"
+          },
         style = DrxTypographyTokens.caption,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,

@@ -25,6 +25,7 @@ import com.example.data.model.QuickOverlayProfile
 import com.example.data.model.SoundPreset
 import com.example.data.model.StatDisplayDensity
 import com.example.data.model.TextScalePreset
+import com.example.system.DrxKeystoreCryptoManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -539,8 +540,8 @@ class DrxPreferences(private val context: Context) {
         autoPostSessionReportEnabled = p[Keys.AUTO_POST_SESSION_REPORT_ENABLED] ?: true,
         autoLowStorageAlertEnabled = p[Keys.AUTO_LOW_STORAGE_ALERT_ENABLED] ?: true,
         savedPreGameProfileId = p[Keys.SAVED_PRE_GAME_PROFILE_ID] ?: "",
-        controlApiBaseUrl = p[Keys.CONTROL_API_BASE_URL] ?: "",
-        deviceInstallationId = p[Keys.DEVICE_INSTALLATION_ID] ?: "",
+        controlApiBaseUrl = DrxKeystoreCryptoManager.decrypt(context, p[Keys.CONTROL_API_BASE_URL].orEmpty()),
+        deviceInstallationId = DrxKeystoreCryptoManager.decrypt(context, p[Keys.DEVICE_INSTALLATION_ID].orEmpty()),
         remoteMaintenanceEnabled = p[Keys.REMOTE_MAINTENANCE_ENABLED] ?: false,
         remoteMaintenanceTitle = p[Keys.REMOTE_MAINTENANCE_TITLE] ?: "",
         remoteMaintenanceDesc = p[Keys.REMOTE_MAINTENANCE_DESC] ?: "",
@@ -1147,19 +1148,30 @@ class DrxPreferences(private val context: Context) {
   }
 
   suspend fun ensureInstallationId(): String {
-    val current = context.drxDataStore.data.first()[Keys.DEVICE_INSTALLATION_ID].orEmpty()
-    if (current.isNotBlank()) return current
+    val rawStored = context.drxDataStore.data.first()[Keys.DEVICE_INSTALLATION_ID].orEmpty()
+    val decrypted = DrxKeystoreCryptoManager.decrypt(context, rawStored)
+    if (decrypted.isNotBlank()) {
+      if (!DrxKeystoreCryptoManager.isEncryptedValue(rawStored)) {
+        val migrated = DrxKeystoreCryptoManager.encrypt(context, decrypted)
+        context.drxDataStore.edit { p -> p[Keys.DEVICE_INSTALLATION_ID] = migrated }
+      }
+      return decrypted
+    }
     val generated = "drx-${UUID.randomUUID()}"
+    val encrypted = DrxKeystoreCryptoManager.encrypt(context, generated)
     context.drxDataStore.edit { p ->
       if (p[Keys.DEVICE_INSTALLATION_ID].isNullOrBlank()) {
-        p[Keys.DEVICE_INSTALLATION_ID] = generated
+        p[Keys.DEVICE_INSTALLATION_ID] = encrypted
       }
     }
-    return context.drxDataStore.data.first()[Keys.DEVICE_INSTALLATION_ID] ?: generated
+    val finalRaw = context.drxDataStore.data.first()[Keys.DEVICE_INSTALLATION_ID].orEmpty()
+    return DrxKeystoreCryptoManager.decrypt(context, finalRaw).ifBlank { generated }
   }
 
   suspend fun setControlApiBaseUrl(url: String) {
-    context.drxDataStore.edit { it[Keys.CONTROL_API_BASE_URL] = url.trim().trimEnd('/') }
+    val cleaned = url.trim().trimEnd('/')
+    val stored = if (cleaned.isBlank()) "" else DrxKeystoreCryptoManager.encrypt(context, cleaned)
+    context.drxDataStore.edit { it[Keys.CONTROL_API_BASE_URL] = stored }
   }
 
   suspend fun saveRemoteControlConfig(

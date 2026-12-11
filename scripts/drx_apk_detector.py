@@ -281,8 +281,9 @@ def scan_and_generate() -> Dict[str, Any]:
         vn = badging["versionName"] or ""
         min_sdk = int(badging["minimumSupportedVersion"] or 24)
         cert_sha = sig_info["signingCertSha256"]
+        cert_dn = sig_info.get("signingCertDn", "")
         sig_ok = bool(sig_info["signatureVerified"])
-        apk_type = "debug" if "debug" in fname.lower() else "release"
+        apk_type = "debug" if ("debug" in fname.lower() or "android debug" in cert_dn.lower()) else "release"
 
         prev_entry = prev_files.get(fname)
         if prev_entry is None:

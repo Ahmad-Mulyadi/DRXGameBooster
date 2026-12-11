@@ -207,16 +207,16 @@ class DrxV1525SmartStartupTests {
     assertFalse(upgradeState.updateOutcome.isMandatoryUpdate)
     assertEquals(17, upgradeState.updateOutcome.latestVersionCode)
 
-    // 3B: Installed build is newer than server (18 > 16) -> never ask for downgrade
+    // 3B: Installed build is newer than server (19 > 16) -> never ask for downgrade
     val engineNewer = DrxSmartStartupEngine(ioDispatcher = Dispatchers.IO)
     val newerState =
       engineNewer.startIfNeeded(
         baseHooks(
-          installedVersion = "1.54.0-dev" to 18,
+          installedVersion = "1.54.0-dev" to 19,
           updateSnapshot =
             StartupUpdateCheckSnapshot(
               installedVersionName = "1.54.0-dev",
-              installedVersionCode = 18,
+              installedVersionCode = 19,
               latestVersionName = "1.52.5",
               latestVersionCode = 16,
               isOnline = true,

@@ -81,7 +81,7 @@
     },
     "PremiumAccountProfile": {
       "title": "PremiumAccountProfile",
-      "description": "Authenticated Google user account & DRX Premium entitlement state (yadi242009@gmail.com holds permanent VIP)",
+      "description": "Authenticated Google user account & DRX Premium entitlement state (server-managed VIP entitlement)",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID matching document ID" },

@@ -2,18 +2,18 @@
   "stages": {
     "debug-apk": {
       "status": "PASSED",
-      "detail": "DRX-GAME-TURBO-PRO-DEBUG.apk verified (44841655 bytes, chmod 0644)",
-      "updatedAtUtc": "2026-12-10 22:13:42 UTC"
+      "detail": "DRX-GAME-TURBO-PRO-v1.53.1.apk & DEBUG verified (44842404 bytes, chmod 0644)",
+      "updatedAtUtc": "2026-12-11 01:31:14 UTC"
     },
     "validate-apk": {
       "status": "PASSED",
-      "detail": "Debug APK valid (44841655 bytes, chmod 0644); Release APK not present (signing not configured)",
-      "updatedAtUtc": "2026-12-10 22:13:45 UTC"
+      "detail": "DRX-GAME-TURBO-PRO-v1.53.1.apk & DEBUG valid (44842404 bytes, chmod 0644); Release APK not present (signing not configured)",
+      "updatedAtUtc": "2026-12-11 01:31:18 UTC"
     },
     "release-apk": {
       "status": "FAILED",
-      "detail": "Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:assembleRelease failed cleanly without modifying Debug APK",
-      "updatedAtUtc": "2026-12-10 22:12:44 UTC"
+      "detail": "Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; skipping :app:assembleRelease cleanly instead of stalling R8/signing",
+      "updatedAtUtc": "2026-12-10 23:17:57 UTC"
     },
     "aab": {
       "status": "FAILED",
@@ -28,13 +28,13 @@
     "test": {
       "status": "PASSED",
       "detail": ":app:testDebugUnitTest passed",
-      "updatedAtUtc": "2026-12-07 14:47:31 UTC"
+      "updatedAtUtc": "2026-12-10 23:32:20 UTC"
     },
     "lint": {
       "status": "PASSED",
       "detail": ":app:lintDebug completed with 0 errors",
-      "updatedAtUtc": "2026-12-07 13:02:56 UTC"
+      "updatedAtUtc": "2026-12-10 23:29:27 UTC"
     }
   },
-  "updatedAtUtc": "2026-12-10 22:13:45 UTC"
+  "updatedAtUtc": "2026-12-11 01:31:18 UTC"
 }

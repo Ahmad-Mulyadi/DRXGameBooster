@@ -10,8 +10,6 @@ let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_uid_123";
 const BOB_UID = "bob_uid_456";
-const VIP_UID = "yadi_vip_uid_789";
-const VIP_EMAIL = "yadi242009@gmail.com";
 
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
@@ -143,76 +141,17 @@ test("Authenticated Google user can create FREE account and upgrade to PRO_MONTH
   );
 });
 
-test("Verified yadi242009@gmail.com receives PERMANENT_VIP; unverified spoof or other users cannot claim PERMANENT_VIP", async () => {
+test("Clients cannot self-grant PERMANENT_VIP, inject extra keys, or tamper timestamps", async () => {
   const now = new Date(Date.now() - 1000);
-
-  // 1. Verified yadi242009@gmail.com succeeds
-  const vipDb = testEnv.authenticatedContext(VIP_UID, {
-    email: VIP_EMAIL,
-    email_verified: true,
-  }).firestore();
-
-  await assertSucceeds(
-    vipDb.collection("users").doc(VIP_UID).set({
-      userId: VIP_UID,
-      email: VIP_EMAIL,
-      displayName: "Yadi VIP",
-      tier: "PERMANENT_VIP",
-      premiumUnlocked: true,
-      permanent: true,
-      unlockSource: "VIP_EMAIL",
-      activePlanLabel: "DRX Permanent VIP",
-      expiryEpochMs: 0,
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  await assertSucceeds(
-    vipDb.collection("users").doc(VIP_UID).collection("premium_orders").doc("vip_grant_1").set({
-      userId: VIP_UID,
-      orderRef: "VIP-PERMANENT-YADI",
-      planId: "PERMANENT_VIP",
-      unlockMethod: "VIP_EMAIL",
-      amountLabel: "VIP Permanent",
-      status: "VERIFIED",
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  // 2. Spoofed unverified yadi242009@gmail.com MUST fail
-  const spoofDb = testEnv.authenticatedContext("spoof_uid", {
-    email: VIP_EMAIL,
-    email_verified: false,
-  }).firestore();
-
-  await assertFails(
-    spoofDb.collection("users").doc("spoof_uid").set({
-      userId: "spoof_uid",
-      email: VIP_EMAIL,
-      displayName: "Spoofer",
-      tier: "PERMANENT_VIP",
-      premiumUnlocked: true,
-      permanent: true,
-      unlockSource: "VIP_EMAIL",
-      activePlanLabel: "DRX Permanent VIP",
-      expiryEpochMs: 0,
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  // 3. Regular user cannot escalate to PERMANENT_VIP or inject ghost fields
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
-    email: "alice@gmail.com",
+    email: "alice@example.com",
     email_verified: true,
   }).firestore();
 
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      email: "alice@gmail.com",
+      email: "alice@example.com",
       displayName: "Alice",
       tier: "PERMANENT_VIP",
       premiumUnlocked: true,
@@ -226,10 +165,23 @@ test("Verified yadi242009@gmail.com receives PERMANENT_VIP; unverified spoof or 
   );
 
   await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("premium_orders").doc("vip_grant_1").set({
+      userId: ALICE_UID,
+      orderRef: "VIP-PERMANENT",
+      planId: "PERMANENT_VIP",
+      unlockMethod: "VIP_EMAIL",
+      amountLabel: "VIP Permanent",
+      status: "VERIFIED",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       id: ALICE_UID, // Forbidden @DocumentId key
       userId: ALICE_UID,
-      email: "alice@gmail.com",
+      email: "alice@example.com",
       displayName: "Alice",
       tier: "FREE",
       premiumUnlocked: false,
@@ -246,7 +198,7 @@ test("Verified yadi242009@gmail.com receives PERMANENT_VIP; unverified spoof or 
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      email: "alice@gmail.com",
+      email: "alice@example.com",
       displayName: "Alice",
       tier: "FREE",
       premiumUnlocked: false,

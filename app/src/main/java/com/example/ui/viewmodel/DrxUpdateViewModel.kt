@@ -633,14 +633,13 @@ class DrxUpdateViewModel @JvmOverloads constructor(
         overrideError == null
 
     val safePolicy =
-      if (installable && isOnline && best != null && best.versionCode > currentVc) {
+      if (installable && isOnline && best.versionCode > currentVc) {
         policy
       } else {
         UpdateOfferPolicyState.NONE
       }
 
     if (installable &&
-      best != null &&
       best.versionCode > currentVc &&
       best.versionCode != latestPrefs.lastNotifiedUpdateVersionCode
     ) {

@@ -2,31 +2,33 @@
 
 - **Application ID:** `com.derrex.gameturbo`
 - **Version:** `1.53.1` (`versionCode=18`)
-- **Last Updated:** `2026-12-11 01:31:18 UTC`
+- **Last Updated:** `2026-12-11 03:40:48 UTC`
 
 ## 1. Independent Stage Results
 
 | Stage | Status | Updated (UTC) | Details |
 |---|---|---|---|
-| Debug APK (`assembleDebug`) | **PASSED** | `2026-12-11 01:31:14 UTC` | DRX-GAME-TURBO-PRO-v1.53.1.apk & DEBUG verified (44842404 bytes, chmod 0644) |
-| Validate APK (`aapt2` + `apksigner` + ZIP) | **PASSED** | `2026-12-11 01:31:18 UTC` | DRX-GAME-TURBO-PRO-v1.53.1.apk & DEBUG valid (44842404 bytes, chmod 0644); Release APK not present (signing not configured) |
-| Release APK (`assembleRelease`) | **FAILED** | `2026-12-10 23:17:57 UTC` | Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; skipping :app:assembleRelease cleanly instead of stalling R8/signing |
+| Debug APK (`assembleDebug`) | **PASSED** | `2026-12-11 03:35:58 UTC` | DRX-GAME-TURBO-PRO-DEBUG.apk verified in src/apk/ & releases/ (44842404 bytes, chmod 0644) |
+| Validate APK (`aapt2` + `apksigner` + ZIP) | **PASSED** | `2026-12-11 03:36:04 UTC` | DRX-GAME-TURBO-PRO-DEBUG.apk valid in src/apk/ & releases/ (44842404 bytes, chmod 0644); Release APK not present (signing not configured) |
+| Release APK (`assembleRelease`) | **FAILED** | `2026-12-11 03:36:20 UTC` | Release APK membutuhkan signing key produksi yang valid (my-upload-key.jks atau KEYSTORE_PATH, STORE_PASSWORD, dan KEY_PASSWORD belum dikonfigurasi); proses release dihentikan tanpa memengaruhi Debug APK |
 | Release AAB (`bundleRelease`) | **FAILED** | `2026-11-29 09:10:10 UTC` | Release signing keystore/passwords (my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) not configured; :app:bundleRelease failed cleanly without affecting APK artifacts |
 | Validate AAB (ZIP + Manifest) | **FAILED** | `2026-11-29 09:10:19 UTC` | Release AAB not found at /app/applet/src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab (requires signed :app:bundleRelease) |
 | Android Lint (`lintDebug`) | **PASSED** | `2026-12-10 23:29:27 UTC` | :app:lintDebug completed with 0 errors |
-| Unit & Robolectric Tests (`testDebugUnitTest`) | **PASSED** | `2026-12-10 23:32:20 UTC` | :app:testDebugUnitTest passed |
+| Unit & Robolectric Tests (`testDebugUnitTest`) | **PASSED** | `2026-12-11 03:40:48 UTC` | :app:testDebugUnitTest passed |
 
 ## 2. Exported Artifacts & Permissions
 
 | Artifact | Path | Status | Size | SHA-256 |
 |---|---|---|---|---|
-| Debug APK | `src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk` | Present (`0o644`) | `44842404` bytes | `a97ceec1d9b1dae8...` |
-| Versioned APK | `src/apk/DRX-GAME-TURBO-PRO-v1.53.1.apk` | Present (`0o644`) | `44842404` bytes | `a97ceec1d9b1dae8...` |
-| Platform Debug Mirror | `.build-outputs/app-debug.apk` | Present (`0o644`) | `44842404` bytes | `a97ceec1d9b1dae8...` |
-| Release APK | `src/apk/DRX-GAME-TURBO-PRO.apk` | Missing | - | - |
+| Debug APK (src/apk) | `src/apk/DRX-GAME-TURBO-PRO-DEBUG.apk` | Present (`0o644`) | `44842404` bytes | `25ee812a26a24c0e...` |
+| Debug APK (releases) | `releases/DRX-GAME-TURBO-PRO-DEBUG.apk` | Present (`0o644`) | `44842404` bytes | `25ee812a26a24c0e...` |
+| Release APK (v1.53.1) | `src/apk/DRX-GAME-TURBO-PRO-v1.53.1.apk` | Missing | - | - |
+| Release APK (releases) | `releases/DRX-GAME-TURBO-PRO-v1.53.1.apk` | Missing | - | - |
+| Platform Debug Mirror | `.build-outputs/app-debug.apk` | Present (`0o644`) | `44842404` bytes | `25ee812a26a24c0e...` |
+| Release APK (canonical) | `src/apk/DRX-GAME-TURBO-PRO.apk` | Missing | - | - |
 | Release AAB | `src/aab/DRX-GAME-TURBO-PRO-RELEASE.aab` | Missing | - | - |
-| Checksums | `src/logs/SHA256SUMS.txt` | Present (`0o644`) | `287` bytes | `e7c2f7e1767a1b7c...` |
-| Build Log | `src/logs/build-log.txt` | Present (`0o644`) | `408014` bytes | `87e56dd9d80bc7fd...` |
+| Checksums | `src/logs/SHA256SUMS.txt` | Present (`0o644`) | `293` bytes | `4494db9054333c8c...` |
+| Build Log | `src/logs/build-log.txt` | Present (`0o644`) | `421135` bytes | `d088e1baf4c92779...` |
 
 ## 3. AI Studio Download & Export Notes
 

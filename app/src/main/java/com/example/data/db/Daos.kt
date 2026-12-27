@@ -437,3 +437,139 @@ interface PerformanceScanDao {
   suspend fun clearAll()
 }
 
+@Dao
+interface UninstallHistoryDao {
+  @Query("SELECT * FROM uninstall_history ORDER BY uninstalledAtMs DESC LIMIT 200")
+  fun observeAll(): Flow<List<UninstallHistoryEntity>>
+
+  @Query("SELECT * FROM uninstall_history ORDER BY uninstalledAtMs DESC LIMIT 200")
+  suspend fun getAllSnapshot(): List<UninstallHistoryEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(item: UninstallHistoryEntity): Long
+
+  @Query("DELETE FROM uninstall_history WHERE id = :id")
+  suspend fun deleteById(id: Long)
+
+  @Query("DELETE FROM uninstall_history")
+  suspend fun clearAll()
+}
+
+@Dao
+interface AiChatMessageDao {
+  @Query("SELECT * FROM ai_chat_messages ORDER BY createdAtMs ASC")
+  fun observeAll(): Flow<List<AiChatMessageEntity>>
+
+  @Query("SELECT * FROM ai_chat_messages WHERE conversationId = :conversationId ORDER BY createdAtMs ASC")
+  suspend fun getByConversation(conversationId: String): List<AiChatMessageEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(item: AiChatMessageEntity)
+
+  @Query("DELETE FROM ai_chat_messages WHERE conversationId = :conversationId")
+  suspend fun deleteConversation(conversationId: String)
+
+  @Query("DELETE FROM ai_chat_messages")
+  suspend fun clearAll()
+}
+
+@Dao
+interface AiGeneratedImageDao {
+  @Query("SELECT * FROM ai_generated_images ORDER BY createdAtMs DESC LIMIT 120")
+  fun observeAll(): Flow<List<AiGeneratedImageEntity>>
+
+  @Query("SELECT * FROM ai_generated_images ORDER BY createdAtMs DESC LIMIT 120")
+  suspend fun getAllSnapshot(): List<AiGeneratedImageEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(item: AiGeneratedImageEntity): Long
+
+  @Query("UPDATE ai_generated_images SET galleryUri = :galleryUri WHERE id = :id")
+  suspend fun updateGalleryUri(id: Long, galleryUri: String)
+
+  @Query("DELETE FROM ai_generated_images WHERE id = :id")
+  suspend fun deleteById(id: Long)
+
+  @Query("DELETE FROM ai_generated_images")
+  suspend fun clearAll()
+}
+
+@Dao
+interface StreakPetDao {
+  @Query("SELECT * FROM streak_pet_profile WHERE id = 1 LIMIT 1")
+  fun observeProfile(): Flow<StreakPetProfileEntity?>
+
+  @Query("SELECT * FROM streak_pet_profile WHERE id = 1 LIMIT 1")
+  suspend fun getProfileSnapshot(): StreakPetProfileEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertProfile(profile: StreakPetProfileEntity)
+
+  @Query("SELECT * FROM streak_pet_wardrobe")
+  fun observeWardrobe(): Flow<List<StreakPetWardrobeEntity>>
+
+  @Query("SELECT * FROM streak_pet_wardrobe")
+  suspend fun getWardrobeSnapshot(): List<StreakPetWardrobeEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertWardrobeItem(item: StreakPetWardrobeEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertWardrobeItems(items: List<StreakPetWardrobeEntity>)
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertWardrobeIgnore(items: List<StreakPetWardrobeEntity>)
+
+  @Query("SELECT * FROM streak_pet_loadouts")
+  fun observeLoadouts(): Flow<List<StreakPetLoadoutEntity>>
+
+  @Query("SELECT * FROM streak_pet_loadouts")
+  suspend fun getLoadoutsSnapshot(): List<StreakPetLoadoutEntity>
+
+  @Query("SELECT * FROM streak_pet_loadouts WHERE characterId = :characterId LIMIT 1")
+  suspend fun getLoadoutForCharacter(characterId: String): StreakPetLoadoutEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertLoadout(loadout: StreakPetLoadoutEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertLoadouts(items: List<StreakPetLoadoutEntity>)
+
+  @Query("SELECT * FROM streak_pet_session_ledger ORDER BY claimedAtMs DESC LIMIT 100")
+  fun observeSessionLedger(): Flow<List<StreakPetSessionLedgerEntity>>
+
+  @Query("SELECT * FROM streak_pet_session_ledger ORDER BY claimedAtMs DESC LIMIT 200")
+  suspend fun getSessionLedgerSnapshot(): List<StreakPetSessionLedgerEntity>
+
+  @Query("SELECT * FROM streak_pet_session_ledger WHERE sessionId = :sessionId LIMIT 1")
+  suspend fun getLedgerBySessionId(sessionId: String): StreakPetSessionLedgerEntity?
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertSessionLedgerIgnore(entry: StreakPetSessionLedgerEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertSessionLedgerList(entries: List<StreakPetSessionLedgerEntity>)
+
+  @Query("SELECT * FROM streak_pet_missions ORDER BY missionId ASC")
+  fun observeMissions(): Flow<List<StreakPetMissionEntity>>
+
+  @Query("SELECT * FROM streak_pet_missions")
+  suspend fun getMissionsSnapshot(): List<StreakPetMissionEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertMissions(items: List<StreakPetMissionEntity>)
+
+  @Query("SELECT * FROM streak_pet_achievements ORDER BY achievementId ASC")
+  fun observeAchievements(): Flow<List<StreakPetAchievementEntity>>
+
+  @Query("SELECT * FROM streak_pet_achievements")
+  suspend fun getAchievementsSnapshot(): List<StreakPetAchievementEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAchievements(items: List<StreakPetAchievementEntity>)
+
+  @Query("DELETE FROM streak_pet_session_ledger")
+  suspend fun clearSessionLedger()
+}
+
+

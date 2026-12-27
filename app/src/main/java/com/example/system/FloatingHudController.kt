@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import com.example.data.model.FloatingTriggerStyle
 import com.example.data.prefs.DrxUserPrefs
 
 enum class OverlayLifecycleState {
@@ -57,6 +58,7 @@ class FloatingHudController(
   private var lastShownReason: String? = null
   private var lastHiddenReason: String? = null
   private var currentEdgeSide: Int = -1
+  private var currentTriggerStyle: FloatingTriggerStyle? = null
   private var handleUnexpectedlyDetached: Boolean = false
   private var isRemovingHandleIntentionally: Boolean = false
 
@@ -76,7 +78,11 @@ class FloatingHudController(
     }
 
     val existing = handleView
-    if (existing != null && !handleUnexpectedlyDetached && currentEdgeSide == prefs.floatingEdgeSide) {
+    if (existing != null &&
+      !handleUnexpectedlyDetached &&
+      currentEdgeSide == prefs.floatingEdgeSide &&
+      currentTriggerStyle == prefs.floatingTriggerStyle
+    ) {
       if (overlayState == OverlayLifecycleState.DESTROYED) {
         overlayState =
           if (existing.visibility == View.VISIBLE) OverlayLifecycleState.SHOWING
@@ -135,12 +141,13 @@ class FloatingHudController(
     handleView = newHandle
     handleLayoutParams = params
     currentEdgeSide = prefs.floatingEdgeSide
+    currentTriggerStyle = prefs.floatingTriggerStyle
     overlayState = OverlayLifecycleState.CREATED_HIDDEN
     recoveryAttempts = 0
     FloatingOverlayStatusTracker.logDiagnostic(
       category = FloatingDiagnosticCategory.OVERLAY_VISIBILITY,
       summary = "Overlay handle created (hidden)",
-      detail = "side=${if (isRight) "RIGHT" else "LEFT"} y=${params.y}",
+      detail = "side=${if (isRight) "RIGHT" else "LEFT"} style=${prefs.floatingTriggerStyle.id} y=${params.y}",
       overlayState = overlayState.name,
     )
     return true
@@ -153,7 +160,11 @@ class FloatingHudController(
   ): Boolean {
     if (!canDrawOverlaysProvider()) return false
 
-    if (handleView == null || handleUnexpectedlyDetached || currentEdgeSide != prefs.floatingEdgeSide) {
+    if (handleView == null ||
+      handleUnexpectedlyDetached ||
+      currentEdgeSide != prefs.floatingEdgeSide ||
+      currentTriggerStyle != prefs.floatingTriggerStyle
+    ) {
       if (!createOverlay(prefs, buildHandleView)) {
         return false
       }
@@ -405,6 +416,7 @@ class FloatingHudController(
     handleLayoutParams = null
     handleUnexpectedlyDetached = false
     currentEdgeSide = -1
+    currentTriggerStyle = null
     recoveryAttempts = 0
     lastRecoveryAttemptElapsedMs = 0L
     lastShownReason = null

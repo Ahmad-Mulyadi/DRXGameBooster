@@ -504,6 +504,23 @@ interface AppStrings {
   val premiumOrderHistoryTitle: String
   val premiumPromoHint: String
   val premiumPromoBtn: String
+  // v1.60.0 DRXBOT + AI Image Studio
+  val drxBotStopBtn: String
+  val drxBotOpenStudioBtn: String
+  val aiStudioTitle: String
+  val aiStudioSub: String
+  val aiStudioPromptHint: String
+  val aiStudioAspectRatioLabel: String
+  val aiStudioResolutionLabel: String
+  val aiStudioRefImageBtn: String
+  val aiStudioClearRefBtn: String
+  val aiStudioGenerateBtn: String
+  val aiStudioGeneratingHint: String
+  val aiStudioSaveGalleryBtn: String
+  val aiStudioRegenerateBtn: String
+  val aiStudioDeleteBtn: String
+  val aiStudioGalleryTitle: String
+  val aiStudioEmptyGallery: String
 
   fun profileName(profile: GamingProfile): String =
     when (profile) {
@@ -1024,6 +1041,22 @@ object IndonesianStrings : AppStrings {
   override val premiumOrderHistoryTitle = "Riwayat Aktivasi & Pembelian"
   override val premiumPromoHint = "Masukkan kode promo (contoh: DRXPRO2026)"
   override val premiumPromoBtn = "Tukarkan"
+  override val drxBotStopBtn = "Hentikan"
+  override val drxBotOpenStudioBtn = "AI Image Studio"
+  override val aiStudioTitle = "DRX AI Image Studio"
+  override val aiStudioSub = "Buat & edit gambar gaming dengan Gemini Nano Banana 2.1"
+  override val aiStudioPromptHint = "Contoh: Wallpaper cyber esports gelap neon biru-sian dengan logo futuristik..."
+  override val aiStudioAspectRatioLabel = "Rasio Aspek"
+  override val aiStudioResolutionLabel = "Resolusi"
+  override val aiStudioRefImageBtn = "Gambar Referensi"
+  override val aiStudioClearRefBtn = "Hapus Referensi"
+  override val aiStudioGenerateBtn = "Buat Gambar AI"
+  override val aiStudioGeneratingHint = "Sedang menyintesis gambar dengan Gemini AI (maks. 60 detik)..."
+  override val aiStudioSaveGalleryBtn = "Simpan ke Galeri"
+  override val aiStudioRegenerateBtn = "Buat Ulang"
+  override val aiStudioDeleteBtn = "Hapus"
+  override val aiStudioGalleryTitle = "Galeri AI Studio"
+  override val aiStudioEmptyGallery = "Belum ada gambar AI Studio. Tulis prompt di atas untuk membuat gambar pertama Anda."
 }
 
 object EnglishStrings : AppStrings {
@@ -1515,6 +1548,22 @@ object EnglishStrings : AppStrings {
   override val premiumOrderHistoryTitle = "Activation & Purchase History"
   override val premiumPromoHint = "Enter promo code (e.g. DRXPRO2026)"
   override val premiumPromoBtn = "Redeem"
+  override val drxBotStopBtn = "Stop"
+  override val drxBotOpenStudioBtn = "AI Image Studio"
+  override val aiStudioTitle = "DRX AI Image Studio"
+  override val aiStudioSub = "Generate & edit gaming visuals powered by Gemini Nano Banana 2.1"
+  override val aiStudioPromptHint = "e.g. Dark cyber esports hero banner with glowing cyan HUD rings..."
+  override val aiStudioAspectRatioLabel = "Aspect Ratio"
+  override val aiStudioResolutionLabel = "Resolution"
+  override val aiStudioRefImageBtn = "Reference Image"
+  override val aiStudioClearRefBtn = "Clear Reference"
+  override val aiStudioGenerateBtn = "Generate AI Image"
+  override val aiStudioGeneratingHint = "Synthesizing image with Gemini AI (up to 60s)..."
+  override val aiStudioSaveGalleryBtn = "Save to Gallery"
+  override val aiStudioRegenerateBtn = "Regenerate"
+  override val aiStudioDeleteBtn = "Delete"
+  override val aiStudioGalleryTitle = "AI Studio Gallery"
+  override val aiStudioEmptyGallery = "No AI Studio images yet. Enter a prompt above to generate your first artwork."
 }
 
 fun stringsFor(mode: LanguageMode): AppStrings =

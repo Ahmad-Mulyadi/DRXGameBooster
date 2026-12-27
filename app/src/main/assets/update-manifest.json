@@ -3,17 +3,17 @@
   "packageName": "com.derrex.gameturbo",
   "applicationId": "com.derrex.gameturbo",
   "appId": "com.derrex.gameturbo",
-  "versionName": "1.53.1",
-  "versionCode": 18,
-  "releaseType": "patch",
+  "versionName": "1.60.0",
+  "versionCode": 19,
+  "releaseType": "major",
   "apkType": "release",
-  "releaseDate": "2026-12-10",
-  "title": "DRXGameBooster v1.53.1 — Build Repair, Privacy Cleanup & Security Hardening",
-  "apkAsset": "DRXGameTurbo-v1.53.1.apk",
-  "apkFileName": "DRXGameTurbo-v1.53.1.apk",
-  "localFileName": "DRXGameTurbo-v1.53.1.apk",
-  "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.53.1/DRXGameTurbo-v1.53.1.apk",
-  "downloadUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.53.1/DRXGameTurbo-v1.53.1.apk",
+  "releaseDate": "2026-12-12",
+  "title": "DRX GAME TURBO PRO — PERFORMANCE & FLOATING EXPERIENCE UPDATE",
+  "apkAsset": "DRXGameTurbo-v1.60.0.apk",
+  "apkFileName": "DRXGameTurbo-v1.60.0.apk",
+  "localFileName": "DRXGameTurbo-v1.60.0.apk",
+  "apkUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.60.0/DRXGameTurbo-v1.60.0.apk",
+  "downloadUrl": "https://github.com/Ahmad-Mulyadi/DRXGameBooster/releases/download/v1.60.0/DRXGameTurbo-v1.60.0.apk",
   "fileSize": 0,
   "fileSizeBytes": 0,
   "sha256": "",
@@ -28,10 +28,10 @@
   "forceUpdate": false,
   "isMandatorySuggested": false,
   "changelog": [
-    "Menghapus seluruh email pribadi hardcoded dan mencegah kebocoran email mentah pada UI maupun Logcat",
-    "Enkripsi preferensi sensitif lokal dengan AndroidKeyStore AES-256-GCM serta pengecualian backup cloud",
-    "Pengetatan HTTPS-everywhere (network_security_config.xml) dan penonaktifan logging query parameter HTTP",
-    "Perbaikan skrip build otomatis agar memeriksa keystore rilis sebelum menjalankan R8 sehingga tidak timeout"
+    "Floating HUD Gaming Orb & SmartFloatingSession persistence saat membuka WhatsApp/app mengambang melalui Freeform/Split-Screen jujur",
+    "Perbaikan Gemini DRXBOT multi-percakapan serta DRX AI Image Studio dengan rasio aspek, resolusi 1K/2K Pro, dan simpan ke Galeri",
+    "Perbaikan Uninstaller Android + arsip Riwayat Uninstall persisten di Room v13 dan tata kelola akun SPECIAL_ACCOUNT",
+    "AAA Game Loading Screen dengan batas waktu aman + mode Adaptif HP Ringan (Low-End Optimizer) 4 MB bitmap cache"
   ],
-  "releaseNotes": "Menghapus seluruh email pribadi hardcoded dan mencegah kebocoran email mentah pada UI maupun Logcat\nEnkripsi preferensi sensitif lokal dengan AndroidKeyStore AES-256-GCM serta pengecualian backup cloud\nPengetatan HTTPS-everywhere (network_security_config.xml) dan penonaktifan logging query parameter HTTP\nPerbaikan skrip build otomatis agar memeriksa keystore rilis sebelum menjalankan R8 sehingga tidak timeout"
+  "releaseNotes": "Floating HUD Gaming Orb & SmartFloatingSession persistence saat membuka WhatsApp/app mengambang melalui Freeform/Split-Screen jujur\nPerbaikan Gemini DRXBOT multi-percakapan serta DRX AI Image Studio dengan rasio aspek, resolusi 1K/2K Pro, dan simpan ke Galeri\nPerbaikan Uninstaller Android + arsip Riwayat Uninstall persisten di Room v13 dan tata kelola akun SPECIAL_ACCOUNT\nAAA Game Loading Screen dengan batas waktu aman + mode Adaptif HP Ringan (Low-End Optimizer) 4 MB bitmap cache"
 }

@@ -118,10 +118,13 @@ import com.example.system.FloatingSidebarService
 import com.example.system.OtaFetchErrorKind
 import com.example.system.ScreenRecorderService
 import com.example.system.ScreenRecorderStateHolder
+import com.example.data.model.PetAnimationState
+import com.example.data.model.StreakPetStateSnapshot
 import com.example.system.TimeAndSizeFormatters
 import com.example.system.UpdatePolicyEngine
 import com.example.system.safeRoundToInt
 import com.example.system.sanitizeFinite
+import com.example.ui.components.StreakPetCharacterArtwork
 import com.example.ui.theme.DrxAetherPerformanceRing
 import com.example.ui.theme.DrxBoostNowButton
 import com.example.ui.theme.DrxCustomProgressBar
@@ -174,6 +177,8 @@ fun DashboardScreen(
   isPremiumActive: Boolean = false,
   isPermanentVip: Boolean = false,
   onOpenPremium: () -> Unit = {},
+  streakPetSnapshot: StreakPetStateSnapshot? = null,
+  onOpenStreakPet: () -> Unit = {},
 ) {
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
@@ -996,6 +1001,66 @@ fun DashboardScreen(
                 color = hudAccent,
               )
             }
+          }
+        }
+      }
+    }
+
+    if (streakPetSnapshot != null) {
+      item {
+        val petChar = streakPetSnapshot.activeCharacter
+        val petAccent = Color(petChar.primaryHex)
+        DrxGlassCard(
+          accentColor = petAccent,
+          cornerRadius = 22.dp,
+          onClick = onOpenStreakPet,
+          modifier = Modifier.testTag("home_streak_pet_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            StreakPetCharacterArtwork(
+              character = petChar,
+              loadout = streakPetSnapshot.activeLoadout,
+              mood = streakPetSnapshot.mood,
+              animationState = streakPetSnapshot.behaviorState.toAnimationState(),
+              behaviorState = streakPetSnapshot.behaviorState,
+              animationsEnabled = prefs.animationsEnabled && prefs.streakPetAnimationsEnabled,
+              customPortraitPath = streakPetSnapshot.customPortraitPaths[petChar],
+              size = 56.dp,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                  text = streakPetSnapshot.resolvedCharacterName(),
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onBackground,
+                )
+                DrxStatusPill(text = "Lv.${streakPetSnapshot.level}", color = petAccent)
+                DrxStatusPill(
+                  text = if (isIndo) streakPetSnapshot.statusIndicator.labelId else streakPetSnapshot.statusIndicator.labelEn,
+                  color = streakPetSnapshot.statusIndicator.color,
+                )
+              }
+              Spacer(Modifier.height(2.dp))
+              Text(
+                text =
+                  if (isIndo) "Streak ${streakPetSnapshot.currentDailyStreak}h • ${streakPetSnapshot.dailyPlayedMinutesToday}/20m hari ini • ${streakPetSnapshot.rank.labelId}"
+                  else "${streakPetSnapshot.currentDailyStreak}d streak • ${streakPetSnapshot.dailyPlayedMinutesToday}/20m today • ${streakPetSnapshot.rank.labelEn}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+              contentDescription = "Open Streak Pet",
+              tint = petAccent,
+            )
           }
         }
       }

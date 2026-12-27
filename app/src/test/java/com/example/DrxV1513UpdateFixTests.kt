@@ -259,13 +259,14 @@ class DrxV1513UpdateFixTests {
     assertEquals("release", picked?.apkType)
 
     // Scenario 7: Empty downloadUrl hides download button and clearly explains missing APK asset
+    val targetVersionCode = BuildConfig.VERSION_CODE + 1
     val missingApkManifestJson =
       """
       {
         "appName": "DRX GAME TURBO PRO",
         "packageName": "com.derrex.gameturbo",
-        "versionName": "1.54.0",
-        "versionCode": 19,
+        "versionName": "1.61.0",
+        "versionCode": $targetVersionCode,
         "apkType": "debug",
         "downloadUrl": "",
         "releaseNotes": "Catatan pengujian debug tanpa aset APK"
@@ -286,7 +287,7 @@ class DrxV1513UpdateFixTests {
     }
 
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      updateVm.uiState.value.selectedManifest?.versionName == "1.54.0"
+      updateVm.uiState.value.selectedManifest?.versionName == "1.61.0"
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("update_center_list")

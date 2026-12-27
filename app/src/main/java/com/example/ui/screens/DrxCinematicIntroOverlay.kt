@@ -34,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
@@ -76,6 +78,8 @@ import com.example.system.StartupUpdateComparisonResult
 import com.example.ui.theme.CinematicBlack
 import com.example.ui.theme.DrxAetherParticleLayer
 import com.example.ui.theme.DrxAnimatedGifLogo
+import com.example.ui.theme.DrxPrimaryButton
+import com.example.ui.theme.DrxSecondaryButton
 import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.LocalDrxColors
 import com.example.ui.theme.SilverChrome
@@ -103,6 +107,8 @@ fun DrxCinematicIntroOverlay(
   isReadyToEnter: Boolean = true,
   startupState: DrxStartupEngineState? = null,
   onFinished: () -> Unit,
+  onRetry: () -> Unit = {},
+  onContinueFallback: () -> Unit = {},
 ) {
   val strings = LocalStrings.current
   val isIndo = strings === IndonesianStrings || strings.navSettings == "Pengaturan"
@@ -451,7 +457,45 @@ fun DrxCinematicIntroOverlay(
       )
 
       if (startupState != null) {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+        val tipList =
+          if (isIndo) {
+            listOf(
+              "Tips AAA: Aktifkan Mode Perangkat Adaptif untuk menjaga stabilitas memori di HP RAM kecil.",
+              "Tips AAA: Profil per-game menyesuaikan kecerahan, volume, & DND otomatis saat game dibuka.",
+              "Tips AAA: Floating Orb tetap hadir agar Anda bisa membuka aplikasi mengambang tanpa menutup game.",
+            )
+          } else {
+            listOf(
+              "AAA Tip: Enable Adaptive Device Mode to preserve RAM headroom on low-memory devices.",
+              "AAA Tip: Per-game automation adjusts brightness, audio & DND cleanly when entering a match.",
+              "AAA Tip: Floating Gaming Orb stays docked so quick utilities remain accessible mid-game.",
+            )
+          }
+        var tipIndex by remember { mutableStateOf(0) }
+        if (motionActive && !isReadyToEnter) {
+          LaunchedEffect(isReadyToEnter) {
+            while (true) {
+              delay(2400L)
+              tipIndex = (tipIndex + 1) % tipList.size
+            }
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = glowPrimary.copy(alpha = 0.10f),
+          border = BorderStroke(1.dp, glowPrimary.copy(alpha = 0.28f)),
+          modifier = Modifier.fillMaxWidth().widthIn(max = 380.dp).testTag("startup_aaa_tip_card"),
+        ) {
+          Text(
+            text = tipList[tipIndex % tipList.size],
+            style = MaterialTheme.typography.bodySmall,
+            color = SilverChrome,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          )
+        }
+        Spacer(Modifier.height(12.dp))
         StartupStagesPanel(
           state = startupState,
           isIndo = isIndo,
@@ -461,6 +505,50 @@ fun DrxCinematicIntroOverlay(
           warnColor = warnColor,
           errColor = errColor,
         )
+
+        if (!isReadyToEnter && (startupState.hasTimedOut || !startupState.startupErrorMessage.isNullOrBlank())) {
+          Spacer(Modifier.height(12.dp))
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = warnColor.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, warnColor.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth().widthIn(max = 380.dp).testTag("startup_timeout_recovery_card"),
+          ) {
+            Column(
+              modifier = Modifier.padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Text(
+                text =
+                  if (startupState.hasTimedOut) {
+                    if (isIndo) "Inisialisasi melebihi batas waktu. Anda dapat mencoba ulang atau masuk dengan mode aman."
+                    else "Startup timed out. You can retry initialization or continue in safe fallback mode."
+                  } else {
+                    startupState.startupErrorMessage.orEmpty()
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMain,
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                DrxSecondaryButton(
+                  label = if (isIndo) "Coba Lagi" else "Retry",
+                  icon = Icons.Default.Refresh,
+                  onClick = onRetry,
+                  modifier = Modifier.weight(1f).testTag("startup_retry_button"),
+                )
+                DrxPrimaryButton(
+                  label = if (isIndo) "Masuk Aman" else "Continue Safely",
+                  icon = Icons.Default.PlayArrow,
+                  onClick = onContinueFallback,
+                  modifier = Modifier.weight(1f).testTag("startup_continue_fallback_button"),
+                )
+              }
+            }
+          }
+        }
       }
 
       AnimatedVisibility(

@@ -3,8 +3,21 @@ package com.example.data.model
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+
+enum class AccountEntitlementRole {
+  FREE,
+  PREMIUM,
+  ADMIN,
+  SPECIAL_ACCOUNT;
+
+  companion object {
+    fun fromRaw(raw: String?): AccountEntitlementRole =
+      entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: FREE
+  }
+}
 
 enum class PremiumTier(val labelEn: String, val labelId: String) {
   FREE("Free Tier", "Gratis"),
@@ -45,6 +58,9 @@ data class PremiumAccountProfile(
   val unlockSource: String = PremiumUnlockSource.NONE.name,
   val activePlanLabel: String = "Free Tier",
   val expiryEpochMs: Long = 0L,
+  val role: String = AccountEntitlementRole.FREE.name,
+  val specialPolicyRestricted: Boolean = false,
+  @get:Exclude val policyReason: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -52,18 +68,27 @@ data class PremiumAccountProfile(
 
   fun resolvedSource(): PremiumUnlockSource = PremiumUnlockSource.fromRaw(unlockSource)
 
+  fun resolvedRole(): AccountEntitlementRole = AccountEntitlementRole.fromRaw(role)
+
+  fun isSpecialPolicyRestricted(): Boolean =
+    specialPolicyRestricted || resolvedRole() == AccountEntitlementRole.SPECIAL_ACCOUNT
+
   fun hasActivePremiumAccess(nowMs: Long = System.currentTimeMillis()): Boolean {
+    if (isSpecialPolicyRestricted()) return false
+    if (resolvedRole() == AccountEntitlementRole.ADMIN && premiumUnlocked) return true
     if (resolvedTier() == PremiumTier.PERMANENT_VIP && permanent && premiumUnlocked) return true
     if (!premiumUnlocked) return false
     if (resolvedTier() == PremiumTier.FREE) return false
     return expiryEpochMs == 0L || expiryEpochMs > nowMs
   }
 
-  fun hasPermanentVipStatus(): Boolean =
-    resolvedTier() == PremiumTier.PERMANENT_VIP &&
+  fun hasPermanentVipStatus(): Boolean {
+    if (isSpecialPolicyRestricted()) return false
+    return resolvedTier() == PremiumTier.PERMANENT_VIP &&
       permanent &&
       premiumUnlocked &&
       resolvedSource() == PremiumUnlockSource.VIP_EMAIL
+  }
 }
 
 @Keep

@@ -296,13 +296,13 @@ class DrxV1530UpgradeTests {
   }
 
   @Test
-  fun `version 1_53_1 and versionCode 18 match BuildConfig catalog and manifest`() {
+  fun `version 1_60_0 and versionCode 19 match BuildConfig catalog and manifest`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    assertEquals("1.53.1", BuildConfig.VERSION_NAME)
-    assertEquals(18, BuildConfig.VERSION_CODE)
-    assertEquals("1.53.1", DrxUpdateCatalog.latestVersion)
+    assertEquals("1.60.0", BuildConfig.VERSION_NAME)
+    assertEquals(19, BuildConfig.VERSION_CODE)
+    assertEquals("1.60.0", DrxUpdateCatalog.latestVersion)
     val manifests = DrxUpdateManager(context).loadBundledManifests()
-    assertEquals("1.53.1", manifests.first().versionName)
-    assertEquals(18, manifests.first().versionCode)
+    assertEquals("1.60.0", manifests.first().versionName)
+    assertEquals(19, manifests.first().versionCode)
   }
 }

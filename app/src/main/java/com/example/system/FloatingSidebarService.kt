@@ -53,6 +53,7 @@ import com.example.data.db.GameSessionEntity
 import com.example.data.db.SessionTimelineEventEntity
 import com.example.data.model.AnimationIntensity
 import com.example.data.model.FloatingAppShortcut
+import com.example.data.model.FloatingTriggerStyle
 import com.example.data.model.GamingProfile
 import com.example.data.model.SessionTimelineEventType
 import com.example.data.model.VoicePreset
@@ -180,6 +181,8 @@ class FloatingSidebarService : Service() {
         when (intent?.action) {
           Intent.ACTION_SCREEN_OFF -> {
             handler.removeCallbacks(autoHideRunnable)
+            StreakPetPlaySessionTracker.onScreenStateChanged(screenOn = false)
+            StreakPetLifecycleCoordinator.onScreenStateChanged(this@FloatingSidebarService, screenOn = false)
             val updated = SmartFloatingSessionManager.onScreenStateChanged(screenOn = false)
             if (updated.hasLiveSession) {
               hudController.hideOverlay("screen_off")
@@ -189,6 +192,8 @@ class FloatingSidebarService : Service() {
           }
           Intent.ACTION_SCREEN_ON,
           Intent.ACTION_USER_PRESENT -> {
+            StreakPetPlaySessionTracker.onScreenStateChanged(screenOn = true)
+            StreakPetLifecycleCoordinator.onScreenStateChanged(this@FloatingSidebarService, screenOn = true)
             SmartFloatingSessionManager.onScreenStateChanged(screenOn = true)
             triggerImmediateSessionReconcile("screen_${intent.action?.substringAfterLast('.')?.lowercase()}")
           }
@@ -227,23 +232,34 @@ class FloatingSidebarService : Service() {
           val recState = ScreenRecorderStateHolder.state.value
           val monActive = currentPrefs.deviceMonitoringActive
           val hudVisibleNow = hudController.overlayState == OverlayLifecycleState.SHOWING
+          val screenInteractiveNow = !session.isScreenOff && isScreenInteractive()
+          val adaptive = DrxPerformanceEngine.resolveAdaptiveRuntimeConfig(this@FloatingSidebarService, currentPrefs.adaptiveDeviceMode)
           val needsFastRefresh =
             (hudVisibleNow && hudController.isExpanded) ||
               (hudVisibleNow && miniWindowManager.isLiveHudShowing && monActive) ||
               recState.isRecording ||
               recState.countdownRemainingSec > 0 ||
               timerRunning
-          if (needsFastRefresh || (hudVisibleNow && monActive && pollCycleCount % 2 == 0)) {
+          val shouldRefreshMetrics =
+            screenInteractiveNow &&
+              (needsFastRefresh || (hudVisibleNow && monActive && !adaptive.isLowEndOptimized && pollCycleCount % 2 == 0))
+          if (shouldRefreshMetrics) {
             updateLiveMetrics()
             miniWindowManager.updateLiveMetrics()
           }
         } catch (_: Throwable) {
         }
         if (isRunning && !explicitStopRequested) {
-          val profileMs = currentPrefs.quickOverlayProfile.pollingIntervalMs.coerceIn(750L, 1500L)
+          val adaptive = DrxPerformanceEngine.resolveAdaptiveRuntimeConfig(this@FloatingSidebarService, currentPrefs.adaptiveDeviceMode)
+          val baseProfileMs = currentPrefs.quickOverlayProfile.pollingIntervalMs.coerceIn(750L, 1500L)
+          val profileMs =
+            if (adaptive.isLowEndOptimized) maxOf(baseProfileMs, adaptive.telemetryIntervalMs)
+            else baseProfileMs
           val session = SmartFloatingSessionManager.current()
+          val hudVisibleNow = hudController.overlayState == OverlayLifecycleState.SHOWING
           val delayMs =
             when {
+              !hudVisibleNow && !session.hasLiveSession -> maxOf(profileMs, 2500L)
               session.state == SmartFloatingSessionState.TEMPORARILY_BACKGROUND -> 1000L
               ScreenRecorderStateHolder.state.value.isRecording || timerRunning -> minOf(1000L, profileMs)
               else -> profileMs
@@ -824,6 +840,30 @@ class FloatingSidebarService : Service() {
           thermalStatusCode = tel.thermalStatusCode,
         )
       )
+      val trackedPet =
+        StreakPetPlaySessionTracker.currentSession()?.takeIf {
+          it.launchedViaDrx && it.gamePackageName == pkg
+        }
+      if (trackedPet != null) {
+        val (_, trackedPetActiveMs) = StreakPetPlaySessionTracker.stopAndSnapshot(trackedPet.sessionId)
+        val petReward =
+          StreakPetEngine.processLauncherSessionResult(
+            context = applicationContext,
+            repository = repository,
+            prefs = prefs,
+            sessionId = trackedPet.sessionId,
+            gamePackageName = pkg,
+            gameName = name,
+            launchedViaDrx = true,
+            startedAtMs = trackedPet.startedAtWallMs,
+            endedAtMs = endedAt,
+            activePlayMs = trackedPetActiveMs.coerceAtLeast(1_000L),
+            nowMs = endedAt,
+          )
+        if (petReward.applied) {
+          StreakPetPlaySessionTracker.publishRewardEvent(petReward)
+        }
+      }
     }
   }
 
@@ -930,10 +970,14 @@ class FloatingSidebarService : Service() {
   private suspend fun applyStoredPreferences() {
     val p = runCatching { prefs.prefsFlow.first() }.getOrDefault(currentPrefs)
     val sideChanged = currentPrefs.floatingEdgeSide != p.floatingEdgeSide
+    val triggerStyleChanged = currentPrefs.floatingTriggerStyle != p.floatingTriggerStyle
     currentPrefs = p
     activeTab =
       Island2Tab.entries.find { it.name == p.floatingLastTab } ?: activeTab
-    miniWindowManager.animationsEnabled = p.animationsEnabled && p.animationIntensity != AnimationIntensity.OFF
+    val adaptive = DrxPerformanceEngine.resolveAdaptiveRuntimeConfig(this, p.adaptiveDeviceMode)
+    DrxImageUtils.configureMemoryBudget(adaptive.isLowEndOptimized)
+    miniWindowManager.animationsEnabled =
+      p.animationsEnabled && p.animationIntensity != AnimationIntensity.OFF && !adaptive.reduceMotion
     if (p.deviceMonitoringActive) telemetryMonitor.startFpsMonitoring() else telemetryMonitor.stopFpsMonitoring()
 
     serviceScope.launch(Dispatchers.IO) {
@@ -943,14 +987,19 @@ class FloatingSidebarService : Service() {
       }
     }
 
-    if (sideChanged && hudController.handleView != null && hudController.overlayState != OverlayLifecycleState.DESTROYED) {
-      hudController.destroyOverlay("edge_side_changed")
+    if ((sideChanged || triggerStyleChanged) &&
+      hudController.handleView != null &&
+      hudController.overlayState != OverlayLifecycleState.DESTROYED
+    ) {
+      hudController.destroyOverlay("trigger_style_or_side_changed")
       if (SmartFloatingSessionManager.current().shouldShowOverlay || isManualAlwaysOnMode) {
-        hudController.showOverlay("edge_side_restored", currentPrefs, ::buildEdgeHandleView)
+        hudController.showOverlay("trigger_style_or_side_restored", currentPrefs, ::buildEdgeHandleView)
       }
     } else {
       hudController.updateOverlay(currentPrefs, clampPosition = false) { view, _ ->
-        view.minimumWidth = dp(p.floatingHandleThicknessDp.coerceIn(10, 26))
+        if (p.floatingTriggerStyle == FloatingTriggerStyle.EDGE_BAR) {
+          view.minimumWidth = dp(p.floatingHandleThicknessDp.coerceIn(10, 26))
+        }
         view.alpha = p.floatingHandleAlpha.sanitizeFinite(0.85f).coerceIn(0.20f, 1f)
       }
     }
@@ -993,8 +1042,148 @@ class FloatingSidebarService : Service() {
     }
   }
 
-  // Redesigned slim glowing Edge Handle with subtle DRX mark & reliable drag/expand separation
-  private fun buildEdgeHandleView(params: WindowManager.LayoutParams): LinearLayout {
+  // DRX Gaming Orb (modern draggable sphere with edge snap) or classic slim Edge Handle
+  private fun buildEdgeHandleView(params: WindowManager.LayoutParams): View {
+    return if (currentPrefs.floatingTriggerStyle == FloatingTriggerStyle.GAMING_ORB) {
+      buildGamingOrbView(params)
+    } else {
+      buildClassicEdgeBarView(params)
+    }
+  }
+
+  private fun buildGamingOrbView(params: WindowManager.LayoutParams): View {
+    val palette = DrxControlIsland2Builder.resolveHudPalette(currentPrefs)
+    val scale = currentPrefs.floatingScale.sanitizeFinite(1f).coerceIn(0.82f, 1.25f)
+    val orbSize = dp((48f * scale).safeRoundToInt(48).coerceIn(40, 62))
+    val isRight = currentPrefs.floatingEdgeSide == 1
+
+    val orbBg =
+      GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(palette.panelStartHex.toColorInt(), palette.secondaryBgHex.toColorInt()),
+      ).apply {
+        shape = GradientDrawable.OVAL
+        setStroke(dp(2), palette.accentHex.toColorInt())
+      }
+
+    val logoView =
+      ImageView(this).apply {
+        setImageResource(R.drawable.drx_logo)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        contentDescription = "DRX Gaming Orb"
+        val logoSz = (orbSize * 0.54f).safeRoundToInt(dp(26))
+        layoutParams = FrameLayout.LayoutParams(logoSz, logoSz, Gravity.CENTER)
+      }
+
+    val statusDot =
+      View(this).apply {
+        background =
+          GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor("#10B981".toColorInt())
+            setStroke(dp(1), palette.panelStartHex.toColorInt())
+          }
+        layoutParams =
+          FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(4)
+            marginEnd = dp(4)
+          }
+      }
+
+    val orbContainer =
+      FrameLayout(this).apply {
+        background = orbBg
+        alpha = currentPrefs.floatingHandleAlpha.sanitizeFinite(0.92f).coerceIn(0.30f, 1f)
+        elevation = dp(6).toFloat()
+        layoutParams = FrameLayout.LayoutParams(orbSize, orbSize)
+        addView(logoView)
+        addView(statusDot)
+      }
+
+    // Wrap inside fixed padding container so edge inset looks balanced
+    val wrapper =
+      FrameLayout(this).apply {
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        addView(orbContainer)
+      }
+
+    var downRawX = 0f
+    var downRawY = 0f
+    var startParamX = 0
+    var startParamY = 0
+    var moved = false
+
+    @Suppress("ClickableViewAccessibility")
+    wrapper.setOnTouchListener { _, ev ->
+      when (ev.action) {
+        MotionEvent.ACTION_DOWN -> {
+          handler.removeCallbacks(autoHideRunnable)
+          orbContainer.animate().alpha(1f).scaleX(1.06f).scaleY(1.06f).setDuration(90L).start()
+          downRawX = ev.rawX
+          downRawY = ev.rawY
+          startParamX = params.x
+          startParamY = params.y
+          moved = false
+          true
+        }
+        MotionEvent.ACTION_MOVE -> {
+          val dx = ev.rawX - downRawX
+          val dy = ev.rawY - downRawY
+          if (!moved && (abs(dx) > dp(8) || abs(dy) > dp(8))) {
+            moved = true
+            if (currentPrefs.floatingGestureDragEnabled) {
+              triggerHaptic(12L)
+            }
+          }
+          if (moved && currentPrefs.floatingGestureDragEnabled) {
+            val signedDx = if (isRight) -dx else dx
+            val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(orbSize * 2)
+            params.x = (startParamX + signedDx.safeRoundToInt()).coerceIn(0, (screenW - orbSize).coerceAtLeast(0))
+            params.y = hudController.clampY(startParamY + dy.safeRoundToInt())
+            hudController.updateViewLayoutSafely(wrapper, params, "drag_gaming_orb")
+          }
+          true
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          orbContainer.animate().scaleX(1f).scaleY(1f).setDuration(110L).start()
+          if (moved && currentPrefs.floatingGestureDragEnabled) {
+            val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
+            val snapRight = ev.rawX >= (screenW / 2f)
+            val newEdgeSide = if (snapRight) 1 else 0
+            params.x = 0
+            params.gravity = Gravity.TOP or (if (snapRight) Gravity.END else Gravity.START)
+            hudController.updateViewLayoutSafely(wrapper, params, "snap_gaming_orb")
+            serviceScope.launch {
+              prefs.setFloatingPosition(0, params.y)
+              if (newEdgeSide != currentPrefs.floatingEdgeSide) {
+                currentPrefs = currentPrefs.copy(floatingEdgeSide = newEdgeSide, floatingPosY = params.y)
+                prefs.setFloatingEdgeConfig(
+                  edgeSide = newEdgeSide,
+                  handleThicknessDp = currentPrefs.floatingHandleThicknessDp,
+                  handleAlpha = currentPrefs.floatingHandleAlpha,
+                  autoHide = currentPrefs.floatingAutoHide,
+                  haptics = currentPrefs.floatingHapticsEnabled,
+                  swipeSensitivity = currentPrefs.floatingSwipeSensitivity,
+                )
+              } else {
+                currentPrefs = currentPrefs.copy(floatingPosY = params.y)
+              }
+            }
+            scheduleAutoHide()
+          } else {
+            triggerHaptic(18L)
+            expandControlCenter()
+          }
+          true
+        }
+        else -> false
+      }
+    }
+
+    return wrapper
+  }
+
+  private fun buildClassicEdgeBarView(params: WindowManager.LayoutParams): LinearLayout {
     val isRight = currentPrefs.floatingEdgeSide == 1
     val palette = DrxControlIsland2Builder.resolveHudPalette(currentPrefs)
     val handleBg =
@@ -1545,6 +1734,8 @@ class FloatingSidebarService : Service() {
           return
         }
         collapseControlCenter()
+        suppressAutoPauseUntilElapsedMs = SystemClock.elapsedRealtime() + 8_000L
+        SmartFloatingSessionManager.markFloatingAppLaunched(pkg)
         val result =
           tweaksManager.launchAppWithWindowPreference(
             packageName = pkg,
@@ -1556,24 +1747,26 @@ class FloatingSidebarService : Service() {
           FloatingLaunchWindowMode.FREEFORM -> {
             Toast.makeText(
               this,
-              if (isIndo) "${app.defaultLabel} dibuka dalam mode jendela Freeform"
-              else "${app.defaultLabel} opened in Freeform floating window",
+              if (isIndo) "${app.defaultLabel} dibuka dalam mode Freeform — Floating HUD tetap aktif"
+              else "${app.defaultLabel} opened in Freeform window — Floating HUD stays active",
               Toast.LENGTH_SHORT,
             ).show()
           }
-          FloatingLaunchWindowMode.NORMAL_FULLSCREEN_FALLBACK,
-          FloatingLaunchWindowMode.SPLIT_SCREEN_ADJACENT -> {
+          FloatingLaunchWindowMode.SPLIT_SCREEN_ADJACENT,
+          FloatingLaunchWindowMode.BUBBLE_UNSUPPORTED_NOTICE,
+          FloatingLaunchWindowMode.NORMAL_FULLSCREEN_FALLBACK -> {
             Toast.makeText(
               this,
               if (isIndo) {
-                "${app.defaultLabel} dibuka normal/split-screen (perangkat belum mendukung jendela mengambang paksa). Sesi menunggu 90 dtk."
+                "${app.defaultLabel} dibuka (Freeform/Bubble dibatasi sistem). Floating HUD tetap aktif."
               } else {
-                "${app.defaultLabel} opened normally/split-screen (device ROM does not support forcing third-party floating windows). Session stays ready for 90s."
+                "${app.defaultLabel} opened (Freeform/Bubbles restricted by OS). Floating HUD stays active."
               },
               Toast.LENGTH_LONG,
             ).show()
           }
           FloatingLaunchWindowMode.FAILED_NOT_INSTALLED -> {
+            SmartFloatingSessionManager.clearFloatingAppContext()
             Toast.makeText(
               this,
               if (isIndo) "Gagal membuka ${app.defaultLabel}" else "Unable to launch ${app.defaultLabel}",

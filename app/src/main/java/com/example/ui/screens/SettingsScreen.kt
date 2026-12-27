@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Shield
@@ -58,7 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
+import com.example.data.model.AdaptiveDeviceMode
 import com.example.data.model.LanguageMode
 import com.example.data.model.LaunchAnimationQuality
 import com.example.data.model.PermissionStateItem
@@ -103,6 +108,7 @@ fun SettingsScreen(
   isPermanentVip: Boolean = false,
   signedInEmail: String? = null,
   onOpenPremium: () -> Unit = {},
+  onOpenStreakPet: () -> Unit = {},
   onBack: (() -> Unit)? = null,
 ) {
   if (onBack != null) {
@@ -111,6 +117,7 @@ fun SettingsScreen(
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   val isIndo = prefs.language == LanguageMode.INDONESIAN
+  val adaptiveConfig by viewModel.adaptiveRuntimeConfig.collectAsStateWithLifecycle()
 
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
@@ -220,6 +227,50 @@ fun SettingsScreen(
             onCheckedChange = { viewModel.setHapticFeedbackEnabled(it) },
           )
 
+          DrxHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = if (isIndo) "Mode Perangkat Adaptif (Low-End Optimizer)" else "Adaptive Device Mode (Low-End Optimizer)",
+              style = MaterialTheme.typography.titleSmall,
+              modifier = Modifier.weight(1f),
+            )
+            DrxStatusPill(
+              text = if (adaptiveConfig.isLowEndOptimized) "LOW-END ON" else adaptiveConfig.effectiveMode.name,
+              color = if (adaptiveConfig.isLowEndOptimized) drxColors.warningAmber else drxColors.neonCyan,
+              modifier = Modifier.testTag("adaptive_mode_status_pill"),
+            )
+          }
+          Spacer(Modifier.height(4.dp))
+          Text(
+            text =
+              if (isIndo) {
+                "${adaptiveConfig.totalRamMb} MB RAM • ${adaptiveConfig.cpuCores} Core • " +
+                  if (adaptiveConfig.isLowEndOptimized) "Partikel OFF, Animasi Ringan, Cache Bitmap 4 MB"
+                  else "Efek Penuh, Cache Bitmap 16 MB, Telemetry ${adaptiveConfig.telemetryIntervalMs}ms"
+              } else {
+                "${adaptiveConfig.totalRamMb} MB RAM • ${adaptiveConfig.cpuCores} Cores • " +
+                  if (adaptiveConfig.isLowEndOptimized) "Particles OFF, Reduced Motion, 4 MB Bitmap Cache"
+                  else "Full Visuals, 16 MB Bitmap Cache, ${adaptiveConfig.telemetryIntervalMs}ms Telemetry"
+              },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(8.dp))
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(AdaptiveDeviceMode.entries) { mode ->
+              DrxFilterPill(
+                label = if (isIndo) mode.labelId else mode.labelEn,
+                selected = prefs.adaptiveDeviceMode == mode,
+                onClick = { viewModel.setAdaptiveDeviceMode(mode) },
+                modifier = Modifier.testTag("adaptive_mode_${mode.id}"),
+              )
+            }
+          }
+
           Spacer(Modifier.height(12.dp))
           DrxPrimaryButton(
             label = strings.customizationCenterTitle,
@@ -265,6 +316,15 @@ fun SettingsScreen(
             icon = Icons.Default.PictureInPictureAlt,
             onClick = onOpenSidebarSettings,
             modifier = Modifier.fillMaxWidth().testTag("settings_floating_controls_btn"),
+          )
+          Spacer(Modifier.height(8.dp))
+          DrxSecondaryButton(
+            label =
+              if (isIndo) "DRX Streak Pet (${if (prefs.streakPetEnabled) "Aktif" else "Nonaktif"})"
+              else "DRX Streak Pet (${if (prefs.streakPetEnabled) "Active" else "Off"})",
+            icon = Icons.Default.Pets,
+            onClick = onOpenStreakPet,
+            modifier = Modifier.fillMaxWidth().testTag("settings_streak_pet_btn"),
           )
         }
       }

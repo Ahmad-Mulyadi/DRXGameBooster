@@ -211,3 +211,71 @@ test("Clients cannot self-grant PERMANENT_VIP, inject extra keys, or tamper time
     })
   );
 });
+
+test("Clients cannot self-grant ADMIN or bypass SPECIAL_ACCOUNT policy restrictions", async () => {
+  const now = new Date(Date.now() - 1000);
+  const specialUid = "special_uid_789";
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("account_policies").doc(specialUid).set({
+      userId: specialUid,
+      role: "SPECIAL_ACCOUNT",
+      specialPolicyRestricted: true,
+      tier: "FREE",
+      premiumUnlocked: false,
+    });
+  });
+
+  const specialDb = testEnv.authenticatedContext(specialUid, {
+    email: "special@example.com",
+    email_verified: true,
+  }).firestore();
+
+  // Client cannot write account_policies or admins directly
+  await assertFails(
+    specialDb.collection("account_policies").doc(specialUid).set({
+      specialPolicyRestricted: false,
+    })
+  );
+  await assertFails(
+    specialDb.collection("admins").doc(specialUid).set({
+      role: "ADMIN",
+    })
+  );
+
+  // SPECIAL_ACCOUNT cannot create a paid/premium user doc
+  await assertFails(
+    specialDb.collection("users").doc(specialUid).set({
+      userId: specialUid,
+      email: "special@example.com",
+      displayName: "Special User",
+      tier: "PRO_MONTHLY",
+      premiumUnlocked: true,
+      permanent: false,
+      unlockSource: "GOOGLE_PLAY_PASS",
+      activePlanLabel: "DRX Pro Monthly",
+      expiryEpochMs: Date.now() + 86400000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // SPECIAL_ACCOUNT can read its policy & maintain FREE tier
+  await assertSucceeds(specialDb.collection("account_policies").doc(specialUid).get());
+  await assertSucceeds(
+    specialDb.collection("users").doc(specialUid).set({
+      userId: specialUid,
+      email: "special@example.com",
+      displayName: "Special User",
+      tier: "FREE",
+      premiumUnlocked: false,
+      permanent: false,
+      unlockSource: "NONE",
+      activePlanLabel: "Free Tier",
+      expiryEpochMs: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+

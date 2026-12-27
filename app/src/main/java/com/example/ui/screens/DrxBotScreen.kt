@@ -29,12 +29,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -59,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LanguageMode
@@ -81,6 +88,7 @@ fun DrxBotScreen(
   aiViewModel: DrxAiViewModel,
   telemetry: SystemTelemetry? = null,
   language: LanguageMode = LanguageMode.INDONESIAN,
+  onOpenAiStudio: () -> Unit = {},
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
@@ -152,7 +160,20 @@ fun DrxBotScreen(
         onBack = onBack,
         trailing = {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DrxStatusPill(text = "GEMINI AI", color = drxColors.neonCyan)
+            DrxStatusPill(
+              text = "${botState.promptUsageCount} AI",
+              color = drxColors.neonCyan,
+            )
+            IconButton(
+              onClick = { aiViewModel.createNewConversation() },
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("drxbot_new_chat_btn"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.AddComment,
+                contentDescription = strings.drxBotClearChat,
+                tint = drxColors.iceBlue,
+              )
+            }
             if (botState.messages.isNotEmpty()) {
               IconButton(
                 onClick = { aiViewModel.clearChat() },
@@ -174,6 +195,7 @@ fun DrxBotScreen(
       modifier =
         Modifier
           .fillMaxWidth()
+          .horizontalScroll(rememberScrollState())
           .padding(horizontal = 16.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -192,9 +214,9 @@ fun DrxBotScreen(
           Text(
             text =
               if (isIndo) {
-                if (botState.attachLiveTelemetry) "Telemetri Perangkat Aktif" else "Telemetri Nonaktif"
+                if (botState.attachLiveTelemetry) "Telemetri Aktif" else "Telemetri Nonaktif"
               } else {
-                if (botState.attachLiveTelemetry) "Live Telemetry Attached" else "Telemetry Off"
+                if (botState.attachLiveTelemetry) "Telemetry On" else "Telemetry Off"
               },
             style = MaterialTheme.typography.labelMedium,
           )
@@ -206,6 +228,78 @@ fun DrxBotScreen(
           ),
         modifier = Modifier.testTag("drxbot_telemetry_chip"),
       )
+
+      AssistChip(
+        onClick = onOpenAiStudio,
+        leadingIcon = {
+          Icon(
+            imageVector = Icons.Default.Brush,
+            contentDescription = null,
+            tint = drxColors.neonCyan,
+            modifier = Modifier.size(16.dp),
+          )
+        },
+        label = {
+          Text(
+            text = strings.drxBotOpenStudioBtn,
+            style = MaterialTheme.typography.labelMedium,
+            color = drxColors.iceBlue,
+          )
+        },
+        colors =
+          AssistChipDefaults.assistChipColors(
+            containerColor = drxColors.elevatedSurface.copy(alpha = 0.85f),
+          ),
+        border = BorderStroke(1.dp, drxColors.neonCyan.copy(alpha = 0.35f)),
+        modifier = Modifier.testTag("drxbot_open_studio_btn"),
+      )
+    }
+
+    if (botState.conversations.isNotEmpty()) {
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        botState.conversations.take(8).forEach { conv ->
+          val isSelected = conv.id == botState.activeConversationId
+          FilterChip(
+            selected = isSelected,
+            onClick = { aiViewModel.selectConversation(conv.id) },
+            label = {
+              Text(
+                text = conv.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.widthIn(max = 150.dp),
+              )
+            },
+            trailingIcon = {
+              IconButton(
+                onClick = { aiViewModel.deleteConversation(conv.id) },
+                modifier = Modifier.size(20.dp).testTag("drxbot_delete_conv_${conv.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Close,
+                  contentDescription = strings.aiStudioDeleteBtn,
+                  modifier = Modifier.size(14.dp),
+                )
+              }
+            },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = drxColors.neonCyan.copy(alpha = 0.16f),
+                selectedLabelColor = drxColors.neonCyan,
+              ),
+            modifier = Modifier.testTag("drxbot_conv_chip_${conv.id}"),
+          )
+        }
+      }
     }
 
     LazyColumn(
@@ -214,7 +308,6 @@ fun DrxBotScreen(
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      // Welcome / Identity card
       item(key = "drxbot_welcome_card") {
         DrxGlassCard(
           accentColor = drxColors.neonCyan,
@@ -248,9 +341,9 @@ fun DrxBotScreen(
               Text(
                 text =
                   if (isIndo) {
-                    "Didukung Gemini AI • Siap membantu optimasi game, analisis thermal, dan jaringan."
+                    "Didukung Gemini AI • Riwayat tersimpan lokal & mendukung batal streaming."
                   } else {
-                    "Powered by Gemini AI • Ready to help with FPS stability, thermal checks & ping."
+                    "Powered by Gemini AI • Saved locally with multi-chat & cancelable streaming."
                   },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -316,18 +409,40 @@ fun DrxBotScreen(
               contentPadding = PaddingValues(14.dp),
               modifier = Modifier.testTag("drxbot_loading_indicator"),
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(
-                  modifier = Modifier.size(18.dp),
-                  strokeWidth = 2.dp,
-                  color = drxColors.neonCyan,
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                  text = if (isIndo) "DRXBOT sedang menganalisis..." else "DRXBOT is thinking...",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = drxColors.iceBlue,
-                )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = drxColors.neonCyan,
+                  )
+                  Spacer(Modifier.width(10.dp))
+                  Text(
+                    text = if (isIndo) "DRXBOT sedang menganalisis..." else "DRXBOT is thinking...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = drxColors.iceBlue,
+                  )
+                }
+                Surface(
+                  onClick = { aiViewModel.cancelStreaming() },
+                  shape = RoundedCornerShape(10.dp),
+                  color = drxColors.alertCrimson.copy(alpha = 0.16f),
+                  border = BorderStroke(1.dp, drxColors.alertCrimson.copy(alpha = 0.45f)),
+                  modifier = Modifier.minimumInteractiveComponentSize().testTag("drxbot_cancel_loading_btn"),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Icon(Icons.Default.Stop, contentDescription = strings.drxBotStopBtn, tint = drxColors.alertCrimson, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.drxBotStopBtn, style = MaterialTheme.typography.labelSmall, color = drxColors.alertCrimson)
+                  }
+                }
               }
             }
           }
@@ -394,7 +509,6 @@ fun DrxBotScreen(
       }
     }
 
-    // Bottom Chat Input Bar
     Surface(
       color = drxColors.secondaryBg.copy(alpha = 0.94f),
       tonalElevation = 4.dp,
@@ -428,25 +542,42 @@ fun DrxBotScreen(
             ),
           modifier = Modifier.weight(1f).testTag("drxbot_input_field"),
         )
-        Surface(
-          onClick = { submitPrompt(inputText) },
-          enabled = inputText.isNotBlank() && !isBusy,
-          shape = CircleShape,
-          color =
-            if (inputText.isNotBlank() && !isBusy) drxColors.electricBlue
-            else drxColors.elevatedSurface,
-          contentColor = Color.White,
-          modifier = Modifier.minimumInteractiveComponentSize().size(48.dp).testTag("drxbot_send_btn"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.Send,
-              contentDescription = "Send to DRXBOT",
-              tint =
-                if (inputText.isNotBlank() && !isBusy) Color.White
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(20.dp),
-            )
+        if (isBusy) {
+          Surface(
+            onClick = { aiViewModel.cancelStreaming() },
+            shape = CircleShape,
+            color = drxColors.alertCrimson,
+            contentColor = Color.White,
+            modifier = Modifier.minimumInteractiveComponentSize().size(48.dp).testTag("drxbot_stop_btn"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Default.Stop,
+                contentDescription = strings.drxBotStopBtn,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+        } else {
+          Surface(
+            onClick = { submitPrompt(inputText) },
+            enabled = inputText.isNotBlank(),
+            shape = CircleShape,
+            color = if (inputText.isNotBlank()) drxColors.electricBlue else drxColors.elevatedSurface,
+            contentColor = Color.White,
+            modifier = Modifier.minimumInteractiveComponentSize().size(48.dp).testTag("drxbot_send_btn"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.Send,
+                contentDescription = "Send to DRXBOT",
+                tint =
+                  if (inputText.isNotBlank()) Color.White
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+              )
+            }
           }
         }
       }

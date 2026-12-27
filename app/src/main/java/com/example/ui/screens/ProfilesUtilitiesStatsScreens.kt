@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.Info
@@ -56,6 +57,7 @@ import com.example.data.model.GamingProfile
 import com.example.data.model.GlobalGamingStatistics
 import com.example.data.model.LanguageMode
 import com.example.data.model.StatsTimeFilter
+import com.example.data.model.StreakPetStateSnapshot
 import com.example.data.prefs.DrxUserPrefs
 import com.example.i18n.LocalStrings
 import com.example.system.GameStatsCollector
@@ -99,6 +101,8 @@ fun ProfileHubScreen(
   isPermanentVip: Boolean = false,
   signedInEmail: String? = null,
   onOpenPremium: () -> Unit = {},
+  streakPetSnapshot: StreakPetStateSnapshot? = null,
+  onOpenStreakPet: () -> Unit = {},
   onBack: (() -> Unit)? = null,
 ) {
   if (onBack != null) {
@@ -277,6 +281,50 @@ fun ProfileHubScreen(
                 isPremiumActive -> drxColors.optimalGreen
                 else -> drxColors.warningAmber
               },
+          )
+          Spacer(Modifier.width(4.dp))
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        DrxHairlineDivider(modifier = Modifier.padding(start = 48.dp, end = 16.dp))
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .minimumInteractiveComponentSize()
+              .clickable(onClick = onOpenStreakPet)
+              .padding(horizontal = 16.dp, vertical = 14.dp)
+              .testTag("profile_streak_pet_card"),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          val petCharName = streakPetSnapshot?.resolvedCharacterName() ?: "Derrex"
+          val petLv = streakPetSnapshot?.level ?: 1
+          val petStreak = streakPetSnapshot?.currentDailyStreak ?: 0
+          Icon(
+            imageVector = Icons.Default.Pets,
+            contentDescription = "DRX Streak Pet",
+            tint = drxColors.neonCyan,
+            modifier = Modifier.size(21.dp),
+          )
+          Spacer(Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text("DRX Streak Pet", style = MaterialTheme.typography.titleMedium)
+            Text(
+              text =
+                if (prefs.language == LanguageMode.INDONESIAN) "$petCharName • Lv.$petLv • Streak $petStreak hari"
+                else "$petCharName • Lv.$petLv • ${petStreak}d streak",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          DrxStatusPill(
+            text = "Lv.$petLv",
+            color = drxColors.neonCyan,
           )
           Spacer(Modifier.width(4.dp))
           Icon(

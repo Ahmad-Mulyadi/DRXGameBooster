@@ -435,4 +435,232 @@ object DrxControlRemoteRepository {
       "LOW" -> 1
       else -> 2
     }
+
+  private val aiHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectTimeout(10, TimeUnit.SECONDS)
+      .readTimeout(60, TimeUnit.SECONDS)
+      .writeTimeout(15, TimeUnit.SECONDS)
+      .build()
+  }
+
+  data class BackendAiStatusResult(
+    val available: Boolean = false,
+    val configured: Boolean = false,
+    val chatModel: String = "",
+    val imageModel: String = "",
+    val message: String = "",
+  )
+
+  data class BackendAiChatResult(
+    val text: String,
+    val modelUsed: String,
+  )
+
+  data class BackendAiImageResult(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val modelUsed: String,
+  )
+
+  suspend fun fetchAiStatus(prefs: DrxUserPrefs): BackendAiStatusResult = withContext(Dispatchers.IO) {
+    val baseUrl = resolveBaseUrl(prefs)
+    if (baseUrl.isBlank()) {
+      return@withContext BackendAiStatusResult(
+        available = false,
+        configured = false,
+        message = "Control backend not configured; using Firebase AI Logic.",
+      )
+    }
+    return@withContext runCatching {
+      val req =
+        Request.Builder()
+          .url("$baseUrl/api/v1/ai/status")
+          .get()
+          .header("Accept", "application/json")
+          .build()
+      aiHttpClient.newCall(req).execute().use { resp ->
+        val raw = resp.body?.string().orEmpty()
+        if (!resp.isSuccessful) {
+          throw IllegalStateException("HTTP ${resp.code}")
+        }
+        val obj = JSONObject(raw)
+        BackendAiStatusResult(
+          available = true,
+          configured = obj.optBoolean("configured", false),
+          chatModel = obj.optString("chatModel", ""),
+          imageModel = obj.optString("imageModel", ""),
+          message = obj.optString("message", ""),
+        )
+      }
+    }.getOrElse { err ->
+      BackendAiStatusResult(
+        available = false,
+        configured = false,
+        message = err.message ?: "Backend AI status unavailable",
+      )
+    }
+  }
+
+  suspend fun sendBackendAiChat(
+    prefs: DrxUserPrefs,
+    history: List<Pair<String, String>>,
+    prompt: String,
+    telemetryContext: String? = null,
+  ): Result<BackendAiChatResult> = withContext(Dispatchers.IO) {
+    val baseUrl = resolveBaseUrl(prefs)
+    if (baseUrl.isBlank()) {
+      return@withContext Result.failure(IllegalStateException("Backend URL not configured."))
+    }
+    return@withContext runCatching {
+      val historyArray = JSONArray()
+      history.takeLast(12).forEach { (role, text) ->
+        if (text.isNotBlank()) {
+          historyArray.put(
+            JSONObject().apply {
+              put("role", if (role == "model") "model" else "user")
+              put("text", text)
+            }
+          )
+        }
+      }
+      val payload =
+        JSONObject().apply {
+          put("prompt", prompt)
+          put("history", historyArray)
+          if (!telemetryContext.isNullOrBlank()) {
+            put("telemetryContext", telemetryContext)
+          }
+        }
+      val req =
+        Request.Builder()
+          .url("$baseUrl/api/v1/ai/chat")
+          .post(payload.toString().toRequestBody(jsonMediaType))
+          .header("Accept", "application/json")
+          .build()
+      aiHttpClient.newCall(req).execute().use { resp ->
+        val raw = resp.body?.string().orEmpty()
+        val obj = runCatching { JSONObject(raw) }.getOrNull()
+        if (!resp.isSuccessful || obj?.optBoolean("ok", true) == false) {
+          val errMsg = obj?.optString("error").orEmpty().ifBlank { "Backend AI HTTP ${resp.code}" }
+          throw IllegalStateException(errMsg)
+        }
+        val reply = obj?.optString("text", "").orEmpty().trim()
+        if (reply.isBlank()) {
+          throw IllegalStateException("Backend AI returned an empty response.")
+        }
+        BackendAiChatResult(
+          text = reply,
+          modelUsed = obj?.optString("modelUsed", "").orEmpty().ifBlank { "backend-gemini" },
+        )
+      }
+    }
+  }
+
+  suspend fun generateBackendAiImage(
+    prefs: DrxUserPrefs,
+    prompt: String,
+    aspectRatio: com.example.data.model.AiStudioAspectRatio,
+    resolution: com.example.data.model.AiStudioResolution,
+    referenceBitmap: android.graphics.Bitmap? = null,
+  ): Result<BackendAiImageResult> = withContext(Dispatchers.IO) {
+    val baseUrl = resolveBaseUrl(prefs)
+    if (baseUrl.isBlank()) {
+      return@withContext Result.failure(IllegalStateException("Backend URL not configured."))
+    }
+    return@withContext runCatching {
+      val payload =
+        JSONObject().apply {
+          put("prompt", prompt)
+          put("aspectRatio", aspectRatio.apiValue)
+          put("resolution", resolution.apiValue)
+          if (referenceBitmap != null) {
+            val scaled = scaleBitmapForAiUpload(referenceBitmap, 1024)
+            val baos = java.io.ByteArrayOutputStream()
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, baos)
+            val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+            put("referenceImageBase64", b64)
+            put("referenceMimeType", "image/jpeg")
+          }
+        }
+      val req =
+        Request.Builder()
+          .url("$baseUrl/api/v1/ai/image")
+          .post(payload.toString().toRequestBody(jsonMediaType))
+          .header("Accept", "application/json")
+          .build()
+      aiHttpClient.newCall(req).execute().use { resp ->
+        val raw = resp.body?.string().orEmpty()
+        val obj = runCatching { JSONObject(raw) }.getOrNull()
+        if (!resp.isSuccessful || obj?.optBoolean("ok", true) == false) {
+          val errMsg = obj?.optString("error").orEmpty().ifBlank { "Backend Image HTTP ${resp.code}" }
+          throw IllegalStateException(errMsg)
+        }
+        val b64 = obj?.optString("imageBase64", "").orEmpty()
+        if (b64.isBlank()) {
+          throw IllegalStateException("Backend AI did not return image bytes.")
+        }
+        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+        BackendAiImageResult(
+          bytes = bytes,
+          mimeType = obj?.optString("mimeType", "image/png").orEmpty(),
+          modelUsed = obj?.optString("modelUsed", "").orEmpty().ifBlank { "gemini-nano-banana-2.1" },
+        )
+      }
+    }
+  }
+
+  data class BackendEntitlementResolution(
+    val userId: String,
+    val role: String,
+    val specialPolicyRestricted: Boolean,
+    val tier: String,
+    val premiumUnlocked: Boolean,
+    val permanent: Boolean,
+    val unlockSource: String,
+    val reason: String,
+  )
+
+  suspend fun resolveBackendEntitlement(
+    prefs: DrxUserPrefs,
+    userId: String,
+  ): BackendEntitlementResolution? = withContext(Dispatchers.IO) {
+    val cleanUid = userId.trim()
+    val baseUrl = resolveBaseUrl(prefs)
+    if (cleanUid.isBlank() || baseUrl.isBlank()) return@withContext null
+    runCatching<BackendEntitlementResolution?> {
+      val payload = JSONObject().put("userId", cleanUid)
+      val req =
+        Request.Builder()
+          .url("$baseUrl/api/v1/entitlements/resolve")
+          .post(payload.toString().toRequestBody(jsonMediaType))
+          .header("Accept", "application/json")
+          .build()
+      httpClient.newCall(req).execute().use { resp ->
+        val raw = resp.body?.string().orEmpty()
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@use null
+        if (!resp.isSuccessful || !obj.optBoolean("ok", false)) return@use null
+        BackendEntitlementResolution(
+          userId = obj.optString("userId", cleanUid),
+          role = obj.optString("role", "FREE"),
+          specialPolicyRestricted = obj.optBoolean("specialPolicyRestricted", false),
+          tier = obj.optString("tier", "FREE"),
+          premiumUnlocked = obj.optBoolean("premiumUnlocked", false),
+          permanent = obj.optBoolean("permanent", false),
+          unlockSource = obj.optString("unlockSource", "NONE"),
+          reason = obj.optString("reason", ""),
+        )
+      }
+    }.getOrNull()
+  }
+
+  private fun scaleBitmapForAiUpload(source: android.graphics.Bitmap, maxSide: Int): android.graphics.Bitmap {
+    val w = source.width
+    val h = source.height
+    if (w <= maxSide && h <= maxSide) return source
+    val scale = maxSide.toFloat() / maxOf(w, h).toFloat()
+    val targetW = (w * scale).toInt().coerceAtLeast(64)
+    val targetH = (h * scale).toInt().coerceAtLeast(64)
+    return android.graphics.Bitmap.createScaledBitmap(source, targetW, targetH, true)
+  }
 }

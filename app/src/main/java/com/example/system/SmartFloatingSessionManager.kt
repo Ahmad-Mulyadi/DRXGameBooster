@@ -51,6 +51,8 @@ data class SmartFloatingSessionSnapshot(
   val lastForegroundPackage: String? = null,
   val lastForegroundCategory: ForegroundCategory = ForegroundCategory.UNKNOWN,
   val lastUpdatedElapsedMs: Long = 0L,
+  val activeFloatingAppPackage: String? = null,
+  val floatingAppGraceDeadlineElapsedMs: Long = 0L,
 ) {
   val hasLiveSession: Boolean
     get() = state == SmartFloatingSessionState.GAME_ACTIVE ||
@@ -202,6 +204,8 @@ object SmartFloatingSessionEngine {
         lastForegroundPackage = normalizedPkg,
         lastForegroundCategory = ForegroundCategory.GAME,
         lastUpdatedElapsedMs = elapsedMs,
+        activeFloatingAppPackage = null,
+        floatingAppGraceDeadlineElapsedMs = 0L,
       )
     }
 
@@ -315,7 +319,6 @@ object SmartFloatingSessionEngine {
     // 3. Target game (or recognized tracked game) in foreground -> seamlessly ACTIVE!
     if (category == ForegroundCategory.GAME || isTargetGamePackage(fg)) {
       val resumedPkg = fg
-      val wasPaused = current.state == SmartFloatingSessionState.TEMPORARILY_BACKGROUND
       val banked =
         if (current.state == SmartFloatingSessionState.GAME_ACTIVE && current.activeSegmentStartElapsedMs > 0L) {
           current.activeAccumulatedMs + (elapsedMs - current.activeSegmentStartElapsedMs).coerceAtLeast(0L)
@@ -336,10 +339,37 @@ object SmartFloatingSessionEngine {
         lastForegroundPackage = resumedPkg,
         lastForegroundCategory = ForegroundCategory.GAME,
         lastUpdatedElapsedMs = elapsedMs,
-      ).also {
-        if (wasPaused) {
-          // State changed back from paused to active
-        }
+        activeFloatingAppPackage = null,
+        floatingAppGraceDeadlineElapsedMs = 0L,
+      )
+    }
+
+    // 3b. Floating app explicitly launched from DRX Floating HUD (e.g., WhatsApp / Browser):
+    // Keep HUD visible & pause 90s exit countdown while user stays in that floating app.
+    val exemptFloatingPkg = current.activeFloatingAppPackage
+    if (exemptFloatingPkg != null) {
+      if (fg == exemptFloatingPkg) {
+        return current.copy(
+          state = SmartFloatingSessionState.GAME_ACTIVE,
+          pauseStartedElapsedMs = 0L,
+          graceRemainingMs = current.graceDurationMs,
+          pauseReason = "",
+          isScreenOff = false,
+          isTransientSystemUi = false,
+          lastForegroundPackage = fg,
+          lastForegroundCategory = category,
+          lastUpdatedElapsedMs = elapsedMs,
+        )
+      }
+      if (elapsedMs <= current.floatingAppGraceDeadlineElapsedMs &&
+        (category == ForegroundCategory.OWN_APP || category == ForegroundCategory.LAUNCHER)
+      ) {
+        return current.copy(
+          state = SmartFloatingSessionState.GAME_ACTIVE,
+          isScreenOff = false,
+          isTransientSystemUi = false,
+          lastUpdatedElapsedMs = elapsedMs,
+        )
       }
     }
 
@@ -360,6 +390,12 @@ object SmartFloatingSessionEngine {
 
     // 5. Switched to external non-game app, Home Launcher, or DRX MainActivity:
     // Transition to TEMPORARILY_BACKGROUND, hide HUD immediately, and advance monotonic 90s countdown.
+    val clearedFloating =
+      if (current.activeFloatingAppPackage != null) {
+        current.copy(activeFloatingAppPackage = null, floatingAppGraceDeadlineElapsedMs = 0L)
+      } else {
+        current
+      }
     val reasonLabel =
       when (category) {
         ForegroundCategory.LAUNCHER -> "home_launcher"
@@ -367,7 +403,7 @@ object SmartFloatingSessionEngine {
         else -> fg
       }
     return moveOrAdvanceBackground(
-      current = current,
+      current = clearedFloating,
       reason = reasonLabel,
       foregroundPackage = fg,
       category = category,
@@ -500,6 +536,39 @@ object SmartFloatingSessionEngine {
     )
   }
 
+  fun markFloatingAppLaunched(
+    current: SmartFloatingSessionSnapshot,
+    floatingPackage: String,
+    elapsedMs: Long,
+    handoffGraceMs: Long = 8_000L,
+  ): SmartFloatingSessionSnapshot {
+    val normalized = floatingPackage.trim()
+    if (!current.hasLiveSession || normalized.isEmpty()) return current
+    return current.copy(
+      state = SmartFloatingSessionState.GAME_ACTIVE,
+      pauseStartedElapsedMs = 0L,
+      graceRemainingMs = current.graceDurationMs,
+      pauseReason = "",
+      isScreenOff = false,
+      isTransientSystemUi = false,
+      activeFloatingAppPackage = normalized,
+      floatingAppGraceDeadlineElapsedMs = elapsedMs + handoffGraceMs.coerceAtLeast(1_000L),
+      lastUpdatedElapsedMs = elapsedMs,
+    )
+  }
+
+  fun clearFloatingAppContext(
+    current: SmartFloatingSessionSnapshot,
+    elapsedMs: Long,
+  ): SmartFloatingSessionSnapshot {
+    if (current.activeFloatingAppPackage == null) return current
+    return current.copy(
+      activeFloatingAppPackage = null,
+      floatingAppGraceDeadlineElapsedMs = 0L,
+      lastUpdatedElapsedMs = elapsedMs,
+    )
+  }
+
   fun resetToInactive(): SmartFloatingSessionSnapshot = SmartFloatingSessionSnapshot()
 }
 
@@ -623,6 +692,38 @@ object SmartFloatingSessionManager {
     }
     logTransitionIfNeeded(prev, updated, reason)
     return updated
+  }
+
+  fun markFloatingAppLaunched(
+    floatingPackage: String,
+    elapsedMs: Long = SystemClock.elapsedRealtime(),
+  ): SmartFloatingSessionSnapshot {
+    val prev: SmartFloatingSessionSnapshot
+    val updated: SmartFloatingSessionSnapshot
+    synchronized(lock) {
+      prev = _state.value
+      updated = SmartFloatingSessionEngine.markFloatingAppLaunched(prev, floatingPackage, elapsedMs)
+      _state.value = updated
+    }
+    if (updated.activeFloatingAppPackage != null) {
+      FloatingOverlayStatusTracker.logDiagnostic(
+        category = FloatingDiagnosticCategory.OVERLAY_VISIBILITY,
+        summary = "Floating app launched from HUD ($floatingPackage) — keeping HUD active",
+        gamePackage = updated.gamePackage,
+        sessionState = updated.state.name,
+      )
+    }
+    return updated
+  }
+
+  fun clearFloatingAppContext(
+    elapsedMs: Long = SystemClock.elapsedRealtime(),
+  ): SmartFloatingSessionSnapshot {
+    synchronized(lock) {
+      val updated = SmartFloatingSessionEngine.clearFloatingAppContext(_state.value, elapsedMs)
+      _state.value = updated
+      return updated
+    }
   }
 
   fun resetToInactive(): SmartFloatingSessionSnapshot {

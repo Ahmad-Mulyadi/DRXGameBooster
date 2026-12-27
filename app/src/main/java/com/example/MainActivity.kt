@@ -107,6 +107,7 @@ import com.example.ui.screens.DiagnosticHistoryScreen
 import com.example.ui.screens.DiagnosticReportScreen
 import com.example.ui.screens.DisplayTouchScreen
 import com.example.ui.screens.DownloadCenterScreen
+import com.example.ui.screens.DrxAiStudioScreen
 import com.example.ui.screens.DrxBoostAnimationOverlay
 import com.example.ui.screens.DrxBotScreen
 import com.example.ui.screens.DrxCinematicIntroOverlay
@@ -149,6 +150,7 @@ import com.example.ui.screens.SmartUpdateOfferModal
 import com.example.ui.screens.SoundCenterScreen
 import com.example.ui.screens.StabilityWatchScreen
 import com.example.ui.screens.StatisticsScreen
+import com.example.ui.screens.StreakPetScreen
 import com.example.ui.screens.ThermalGuardScreen
 import com.example.ui.screens.ToolRoutes
 import com.example.ui.screens.ToolsHubScreen
@@ -177,6 +179,7 @@ import com.example.ui.viewmodel.DrxDiagnosticsViewModel
 import com.example.ui.viewmodel.DrxMainViewModel
 import com.example.ui.viewmodel.DrxNotificationsViewModel
 import com.example.ui.viewmodel.DrxPremiumViewModel
+import com.example.ui.viewmodel.DrxStreakPetViewModel
 import com.example.ui.viewmodel.DrxToolsViewModel
 import com.example.ui.viewmodel.DrxUpdateViewModel
 import com.google.firebase.auth.FirebaseAuth
@@ -225,6 +228,7 @@ class MainActivity : ComponentActivity() {
       val notificationsViewModel: DrxNotificationsViewModel = viewModel()
       val updateViewModel: DrxUpdateViewModel = viewModel()
       val aiViewModel: DrxAiViewModel = viewModel()
+      val streakPetViewModel: DrxStreakPetViewModel = viewModel()
       mainViewModelRef = mainViewModel
       notificationsViewModelRef = notificationsViewModel
       updateViewModelRef = updateViewModel
@@ -251,6 +255,7 @@ class MainActivity : ComponentActivity() {
             notificationsViewModel = notificationsViewModel,
             updateViewModel = updateViewModel,
             aiViewModel = aiViewModel,
+            streakPetViewModel = streakPetViewModel,
             pendingDeepRoute = routeToOpen,
             onConsumeDeepRoute = { pendingDeepRoute.value = null },
           )
@@ -283,6 +288,13 @@ class MainActivity : ComponentActivity() {
     updateViewModelRef?.refreshInstallPermissionState()
     updateViewModelRef?.checkForUpdatesAuto(forceRefresh = false)
   }
+
+  override fun onDestroy() {
+    if (isFinishing && !isChangingConfigurations) {
+      mainViewModelRef?.onHostAppDestroyed()
+    }
+    super.onDestroy()
+  }
 }
 
 @Composable
@@ -293,6 +305,7 @@ fun DrxRootShell(
   notificationsViewModel: DrxNotificationsViewModel,
   updateViewModel: DrxUpdateViewModel,
   aiViewModel: DrxAiViewModel = viewModel(),
+  streakPetViewModel: DrxStreakPetViewModel = viewModel(),
   pendingDeepRoute: String? = null,
   onConsumeDeepRoute: () -> Unit = {},
 ) {
@@ -334,6 +347,7 @@ fun DrxRootShell(
   val maintenanceDismissedThisSession by mainViewModel.maintenanceDismissedThisSession.collectAsStateWithLifecycle()
   val controlSyncState by mainViewModel.controlSyncState.collectAsStateWithLifecycle()
   val startupEngineState by mainViewModel.startupEngineState.collectAsStateWithLifecycle()
+  val streakPetUiState by streakPetViewModel.uiState.collectAsStateWithLifecycle()
 
   val customWallpaperBitmap by
     produceState<ImageBitmap?>(initialValue = null, key1 = prefs.customWallpaperPath) {
@@ -380,6 +394,15 @@ fun DrxRootShell(
     remember(context) {
       (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
     }
+  val adaptiveConfig =
+    remember(prefs.adaptiveDeviceMode, context) {
+      com.example.system.DrxPerformanceEngine.resolveAdaptiveRuntimeConfig(context, prefs.adaptiveDeviceMode)
+    }
+  LaunchedEffect(adaptiveConfig.isLowEndOptimized) {
+    DrxImageUtils.configureMemoryBudget(adaptiveConfig.isLowEndOptimized)
+  }
+  val effectiveAnimationsEnabled = prefs.animationsEnabled && !adaptiveConfig.reduceMotion
+  val effectiveLowRam = isLowRamDevice || startupEngineState.deviceProfile.isLowRamDevice || adaptiveConfig.isLowEndOptimized
 
   val handleDrxActionUrl: (String) -> Unit = { rawUrl ->
     val target = rawUrl.trim()
@@ -392,7 +415,13 @@ fun DrxRootShell(
           context.startActivity(viewIntent)
         }
       } else {
-        val cleaned = target.removePrefix("drx://").trim().trimStart('/')
+        val cleanedFull = target.removePrefix("drx://").trim().trimStart('/')
+        val cleaned = cleanedFull.substringBefore('?')
+        val querySection =
+          cleanedFull.substringAfter('?', "")
+            .split('&')
+            .firstOrNull { it.startsWith("section=", ignoreCase = true) }
+            ?.substringAfter('=')
         val resolvedRoute =
           when (cleaned.lowercase()) {
             "announcements", "announcement_center", "announcement" -> MainRoutes.ANNOUNCEMENT_CENTER
@@ -400,6 +429,7 @@ fun DrxRootShell(
             "update_news", "news", "tool_update_news" -> ToolRoutes.UPDATE_NEWS
             "assistant", "gaming_assistant", "tool_gaming_assistant" -> ToolRoutes.GAMING_ASSISTANT
             "drxbot", "bot", "chat", "tool_drxbot" -> ToolRoutes.DRXBOT
+            "ai_studio", "image_studio", "studio", "tool_ai_studio" -> ToolRoutes.AI_STUDIO
             "security", "security_privacy", "privacy", "tool_security_privacy" -> ToolRoutes.SECURITY_PRIVACY
             "lag", "lag_detective", "tool_lag_detective" -> ToolRoutes.LAG_DETECTIVE
             "performance_engine", "perf_engine", "tool_performance_engine" -> ToolRoutes.PERFORMANCE_ENGINE
@@ -411,6 +441,14 @@ fun DrxRootShell(
             "settings" -> MainRoutes.SETTINGS
             "voice", "voice_studio", "tool_voice" -> ToolRoutes.VOICE
             "premium", "vip", "pro", "tool_premium" -> ToolRoutes.PREMIUM
+            "streak_pet", "pet", "companion", "tool_streak_pet" -> {
+              if (!querySection.isNullOrBlank()) {
+                com.example.data.model.PetSectionTab.entries
+                  .find { it.id.equals(querySection, ignoreCase = true) }
+                  ?.let { streakPetViewModel.selectSection(it) }
+              }
+              ToolRoutes.STREAK_PET
+            }
             "profile" -> MainRoutes.PROFILE
             "home" -> MainRoutes.HOME
             "games" -> MainRoutes.GAMES
@@ -503,8 +541,8 @@ fun DrxRootShell(
     val isWideScreen = maxWidth >= 600.dp
 
     DrxAetherBackground(
-      animationsEnabled = prefs.animationsEnabled,
-      showParticles = isMainTab,
+      animationsEnabled = effectiveAnimationsEnabled,
+      showParticles = isMainTab && adaptiveConfig.enableParticles,
       isHighLoad = isHighThermalOrRam,
       modifier = Modifier.fillMaxSize(),
     ) {
@@ -577,25 +615,25 @@ fun DrxRootShell(
                   .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
             )
           }
-          val animDur = if (prefs.animationsEnabled) 200 else 50
+          val animDur = if (effectiveAnimationsEnabled) 200 else 50
           NavHost(
             navController = navController,
             startDestination = MainRoutes.HOME,
             enterTransition = {
               fadeIn(tween(animDur)) +
-                slideInHorizontally(tween(animDur)) { if (prefs.animationsEnabled) it / 20 else 0 }
+                slideInHorizontally(tween(animDur)) { if (effectiveAnimationsEnabled) it / 20 else 0 }
             },
             exitTransition = {
               fadeOut(tween(animDur)) +
-                slideOutHorizontally(tween(animDur)) { if (prefs.animationsEnabled) -it / 20 else 0 }
+                slideOutHorizontally(tween(animDur)) { if (effectiveAnimationsEnabled) -it / 20 else 0 }
             },
             popEnterTransition = {
               fadeIn(tween(animDur)) +
-                slideInHorizontally(tween(animDur)) { if (prefs.animationsEnabled) -it / 20 else 0 }
+                slideInHorizontally(tween(animDur)) { if (effectiveAnimationsEnabled) -it / 20 else 0 }
             },
             popExitTransition = {
               fadeOut(tween(animDur)) +
-                slideOutHorizontally(tween(animDur)) { if (prefs.animationsEnabled) it / 20 else 0 }
+                slideOutHorizontally(tween(animDur)) { if (effectiveAnimationsEnabled) it / 20 else 0 }
             },
             modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
           ) {
@@ -634,6 +672,8 @@ fun DrxRootShell(
                 isPremiumActive = isPremiumActive,
                 isPermanentVip = isPermanentVip,
                 onOpenPremium = { navController.navigate(ToolRoutes.PREMIUM) { launchSingleTop = true } },
+                streakPetSnapshot = streakPetUiState.snapshot,
+                onOpenStreakPet = { navController.navigate(ToolRoutes.STREAK_PET) { launchSingleTop = true } },
               )
             }
             composable(MainRoutes.GAMES) {
@@ -677,6 +717,8 @@ fun DrxRootShell(
                 isPermanentVip = isPermanentVip,
                 signedInEmail = signedInEmail,
                 onOpenPremium = { navController.navigate(ToolRoutes.PREMIUM) { launchSingleTop = true } },
+                streakPetSnapshot = streakPetUiState.snapshot,
+                onOpenStreakPet = { navController.navigate(ToolRoutes.STREAK_PET) { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },
               )
             }
@@ -706,6 +748,7 @@ fun DrxRootShell(
                 isPermanentVip = isPermanentVip,
                 signedInEmail = signedInEmail,
                 onOpenPremium = { navController.navigate(ToolRoutes.PREMIUM) { launchSingleTop = true } },
+                onOpenStreakPet = { navController.navigate(ToolRoutes.STREAK_PET) { launchSingleTop = true } },
                 onBack = if (canPopSettings) { { navController.popBackStack() } } else null,
               )
             }
@@ -1111,6 +1154,16 @@ fun DrxRootShell(
                 aiViewModel = aiViewModel,
                 telemetry = telemetry,
                 language = prefs.language,
+                onOpenAiStudio = { navController.navigate(ToolRoutes.AI_STUDIO) { launchSingleTop = true } },
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ToolRoutes.AI_STUDIO) {
+              DrxAiStudioScreen(
+                aiViewModel = aiViewModel,
+                isPremiumActive = isPremiumActive,
+                language = prefs.language,
+                onOpenPremium = { navController.navigate(ToolRoutes.PREMIUM) { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },
               )
             }
@@ -1118,6 +1171,13 @@ fun DrxRootShell(
               PremiumScreen(
                 prefs = prefs,
                 premiumViewModel = premiumViewModel,
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ToolRoutes.STREAK_PET) {
+              StreakPetScreen(
+                viewModel = streakPetViewModel,
+                onNavigateGames = { navigateTab(MainRoutes.GAMES) },
                 onBack = { navController.popBackStack() },
               )
             }
@@ -1148,13 +1208,21 @@ fun DrxRootShell(
       exit = fadeOut(tween(260)),
     ) {
       DrxCinematicIntroOverlay(
-        animationsEnabled = prefs.animationsEnabled,
-        isLowRamDevice = isLowRamDevice || startupEngineState.deviceProfile.isLowRamDevice,
+        animationsEnabled = effectiveAnimationsEnabled,
+        isLowRamDevice = effectiveLowRam,
         loadingProgress = effectiveStartupProgress,
         loadingStageLabel = effectiveStartupStageLabel,
         isReadyToEnter = isStartupReady,
         startupState = startupEngineState,
         onFinished = { mainViewModel.markStartupTransitionComplete() },
+        onRetry = {
+          mainViewModel.retryStartupEngine(
+            updateViewModel = updateViewModel,
+            toolsViewModel = toolsViewModel,
+            notificationsViewModel = notificationsViewModel,
+          )
+        },
+        onContinueFallback = { mainViewModel.continueStartupDespiteTimeout() },
       )
     }
 
@@ -1271,7 +1339,7 @@ fun DrxRootShell(
       DrxBoostAnimationOverlay(
         stageIndex = boostStageIndex,
         isReadyToPlay = boostReadyToPlay,
-        animationsEnabled = prefs.animationsEnabled,
+        animationsEnabled = effectiveAnimationsEnabled,
         isIndo = prefs.language == LanguageMode.INDONESIAN,
         onSkip = { mainViewModel.dismissBoostAnimation() },
       )

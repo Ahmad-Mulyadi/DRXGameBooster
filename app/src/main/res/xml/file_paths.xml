@@ -6,5 +6,6 @@
     <files-path name="internal_movies" path="recordings" />
     <files-path name="internal_screenshots" path="screenshots" />
     <files-path name="apk_updates" path="updates" />
+    <files-path name="ai_studio_images" path="drx_ai_studio_images" />
     <cache-path name="export_apks" path="exports" />
 </paths>

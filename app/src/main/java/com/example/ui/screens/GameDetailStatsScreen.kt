@@ -30,8 +30,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
@@ -95,6 +97,7 @@ import com.example.ui.theme.DrxDangerButton
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxHairlineDivider
 import com.example.ui.theme.DrxInfoTooltipIcon
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
@@ -105,6 +108,7 @@ import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.LocalDrxColors
 import com.example.ui.theme.ManropeFamily
 import com.example.ui.viewmodel.DrxMainViewModel
+import com.example.ui.viewmodel.UninstallFeedbackStatus
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -129,6 +133,7 @@ fun GameDetailStatsScreen(
   val isIndo = prefs.language == LanguageMode.INDONESIAN
 
   val selectedStats by viewModel.selectedGameStats.collectAsStateWithLifecycle()
+  val uninstallFeedbackBanner by viewModel.uninstallFeedbackBanner.collectAsStateWithLifecycle()
   val stats: CombinedGameStatistics? =
     selectedStats?.takeIf { it.gameInfo.packageName == packageName }
 
@@ -232,6 +237,20 @@ fun GameDetailStatsScreen(
           }
         },
       )
+    }
+
+    uninstallFeedbackBanner?.takeIf { it.packageName == packageName }?.let { banner ->
+      item {
+        val isSuccess = banner.status == UninstallFeedbackStatus.SUCCESS_ARCHIVED
+        DrxNotificationBanner(
+          title = banner.appName,
+          body = banner.detail,
+          accentColor = if (isSuccess) drxColors.optimalGreen else drxColors.warningAmber,
+          icon = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+          onDismiss = { viewModel.dismissUninstallFeedbackBanner() },
+          modifier = Modifier.testTag("detail_uninstall_feedback_banner"),
+        )
+      }
     }
 
     if (stats == null) {
@@ -1010,14 +1029,21 @@ fun GameDetailStatsScreen(
       onConfirmUninstall = {
         showUninstallConfirm = false
         pendingUninstallPkg = packageName
+        viewModel.markPendingUninstallLaunch(packageName)
         runCatching {
           uninstallLauncher.launch(viewModel.tweaksManager.buildUninstallIntent(packageName))
         }.onFailure {
-          runCatching {
-            val fallback = viewModel.tweaksManager.buildUninstallIntent(packageName).apply {
-              addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(fallback)
+          val fallbackStarted =
+            runCatching {
+              val fallback = viewModel.tweaksManager.buildUninstallIntent(packageName).apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+              context.startActivity(fallback)
+              true
+            }.getOrDefault(false)
+          if (!fallbackStarted) {
+            pendingUninstallPkg = null
+            viewModel.reportUninstallLaunchFailed(packageName, targetAppName)
           }
         }
       },

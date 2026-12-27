@@ -102,6 +102,15 @@ export async function createDrxControlApp(customConfig = {}) {
     firestoreDatabaseId: customConfig.firestoreDatabaseId ?? process.env.FIRESTORE_DATABASE_ID ?? "",
     credentialsPath: customConfig.credentialsPath ?? process.env.GOOGLE_APPLICATION_CREDENTIALS ?? "",
     serviceAccountRaw: customConfig.serviceAccountRaw ?? process.env.FCM_SERVICE_ACCOUNT ?? "",
+    geminiApiKey: sanitizeText(customConfig.geminiApiKey ?? process.env.GEMINI_API_KEY ?? "", 256),
+    geminiChatModel: sanitizeText(
+      customConfig.geminiChatModel ?? process.env.DRX_GEMINI_CHAT_MODEL ?? "gemini-2.5-flash",
+      64
+    ),
+    geminiImageModel: sanitizeText(
+      customConfig.geminiImageModel ?? process.env.DRX_GEMINI_IMAGE_MODEL ?? "gemini-2.5-flash-image",
+      64
+    ),
     enableBackgroundScheduler: customConfig.enableBackgroundScheduler ?? true,
   };
 
@@ -354,7 +363,7 @@ export async function createDrxControlApp(customConfig = {}) {
             ok: true,
             status: "healthy",
             service: "drx-control-backend",
-            version: "1.35.0",
+            version: "1.60.0",
             timestamp: Date.now(),
             database: { status: "connected", announcements: store.data.announcements.length },
             firebase: { configured: firebaseBridge.enabled, detail: firebaseBridge.reason },
@@ -515,6 +524,261 @@ export async function createDrxControlApp(customConfig = {}) {
         });
         await firebaseBridge.syncCollectionDoc("feedback", entry.id, entry);
         sendJson(res, 201, { ok: true, id: entry.id }, corsHeaders);
+        return;
+      }
+
+      // 7. Server-Side Gemini AI Status & Proxy (key stays strictly on server)
+      if (req.method === "GET" && pathname === "/api/v1/ai/status") {
+        const configured = Boolean(config.geminiApiKey);
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            configured,
+            chatModel: config.geminiChatModel,
+            imageModel: config.geminiImageModel,
+            message: configured
+              ? "Server Gemini proxy aktif."
+              : "GEMINI_API_KEY belum diatur di server; gunakan Firebase AI Logic di perangkat.",
+          },
+          corsHeaders
+        );
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/ai/chat") {
+        const prompt = sanitizeText(json.prompt, 8000);
+        if (!prompt) {
+          sendJson(res, 400, { ok: false, error: "Prompt is required." }, corsHeaders);
+          return;
+        }
+        if (!config.geminiApiKey) {
+          sendJson(
+            res,
+            503,
+            {
+              ok: false,
+              error: "Server GEMINI_API_KEY belum dikonfigurasi. Gunakan Firebase AI Logic atau atur secret di server.",
+            },
+            corsHeaders
+          );
+          return;
+        }
+        const history = Array.isArray(json.history) ? json.history.slice(-12) : [];
+        const telemetryContext = sanitizeText(json.telemetryContext || "", 600);
+        const contents = [];
+        for (const item of history) {
+          const text = sanitizeText(item?.text, 4000);
+          if (!text) continue;
+          const role = item?.role === "model" ? "model" : "user";
+          contents.push({ role, parts: [{ text }] });
+        }
+        const finalPrompt = telemetryContext
+          ? `[Live Telemetry]\n${telemetryContext}\n\n[User]\n${prompt}`
+          : prompt;
+        contents.push({ role: "user", parts: [{ text: finalPrompt }] });
+
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          config.geminiChatModel
+        )}:generateContent`;
+        const aiRes = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": config.geminiApiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [
+                {
+                  text: "You are DRXBOT, technical Android gaming assistant for DRX GAME TURBO PRO. Be concise, honest, and accurate.",
+                },
+              ],
+            },
+            contents,
+          }),
+        });
+        const aiData = await aiRes.json().catch(() => ({}));
+        if (!aiRes.ok) {
+          sendJson(
+            res,
+            aiRes.status,
+            { ok: false, error: aiData?.error?.message || `Gemini HTTP ${aiRes.status}` },
+            corsHeaders
+          );
+          return;
+        }
+        const replyText =
+          aiData?.candidates?.[0]?.content?.parts
+            ?.map((p) => p?.text || "")
+            .join("")
+            .trim() || "";
+        if (!replyText) {
+          sendJson(res, 502, { ok: false, error: "Gemini returned an empty response." }, corsHeaders);
+          return;
+        }
+        sendJson(
+          res,
+          200,
+          { ok: true, text: replyText, modelUsed: config.geminiChatModel, usage: aiData?.usageMetadata || null },
+          corsHeaders
+        );
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/ai/image") {
+        const prompt = sanitizeText(json.prompt, 4000);
+        if (!prompt) {
+          sendJson(res, 400, { ok: false, error: "Prompt is required." }, corsHeaders);
+          return;
+        }
+        if (!config.geminiApiKey) {
+          sendJson(
+            res,
+            503,
+            {
+              ok: false,
+              error: "Server GEMINI_API_KEY belum dikonfigurasi untuk AI Image proxy.",
+            },
+            corsHeaders
+          );
+          return;
+        }
+        const aspectRatio = sanitizeText(json.aspectRatio || "1:1", 16);
+        const resolution = sanitizeText(json.resolution || "1K", 8);
+        const refB64 = typeof json.referenceImageBase64 === "string" ? json.referenceImageBase64.trim() : "";
+        const refMime = sanitizeText(json.referenceMimeType || "image/png", 32);
+        const parts = [];
+        if (refB64 && refB64.length <= 8 * 1024 * 1024) {
+          parts.push({ inlineData: { mimeType: refMime, data: refB64 } });
+        }
+        parts.push({ text: `${prompt}\nAspect ratio: ${aspectRatio}, quality target: ${resolution}.` });
+
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          config.geminiImageModel
+        )}:generateContent`;
+        const aiRes = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": config.geminiApiKey,
+          },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: { responseModalities: ["IMAGE"] },
+          }),
+        });
+        const aiData = await aiRes.json().catch(() => ({}));
+        if (!aiRes.ok) {
+          sendJson(
+            res,
+            aiRes.status,
+            { ok: false, error: aiData?.error?.message || `Gemini Image HTTP ${aiRes.status}` },
+            corsHeaders
+          );
+          return;
+        }
+        const imgPart = (aiData?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+        if (!imgPart?.inlineData?.data) {
+          sendJson(res, 502, { ok: false, error: "Gemini did not return image bytes." }, corsHeaders);
+          return;
+        }
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            imageBase64: imgPart.inlineData.data,
+            mimeType: imgPart.inlineData.mimeType || "image/png",
+            modelUsed: config.geminiImageModel,
+          },
+          corsHeaders
+        );
+        return;
+      }
+
+      // 8. Entitlement Resolution (Strict SPECIAL_ACCOUNT non-auto-premium rule)
+      if (req.method === "POST" && pathname === "/api/v1/entitlements/resolve") {
+        const userId = sanitizeText(json.userId, 128);
+        if (!userId) {
+          sendJson(res, 400, { ok: false, error: "userId is required." }, corsHeaders);
+          return;
+        }
+        const policy = store.data.entitlements?.[userId] || null;
+        if (policy && (policy.role === "SPECIAL_ACCOUNT" || policy.specialPolicyRestricted === true)) {
+          sendJson(
+            res,
+            200,
+            {
+              ok: true,
+              userId,
+              role: "SPECIAL_ACCOUNT",
+              specialPolicyRestricted: true,
+              tier: "FREE",
+              premiumUnlocked: false,
+              permanent: false,
+              unlockSource: "NONE",
+              reason: policy.reason || "Akun Special Policy tunduk pada pembatasan khusus dan tidak memperoleh Premium otomatis.",
+            },
+            corsHeaders
+          );
+          return;
+        }
+        if (policy && policy.role === "ADMIN") {
+          sendJson(
+            res,
+            200,
+            {
+              ok: true,
+              userId,
+              role: "ADMIN",
+              specialPolicyRestricted: false,
+              tier: policy.tier || "PERMANENT_VIP",
+              premiumUnlocked: true,
+              permanent: true,
+              unlockSource: policy.unlockSource || "VIP_EMAIL",
+              reason: policy.reason || "Server-verified admin entitlement.",
+            },
+            corsHeaders
+          );
+          return;
+        }
+        if (policy && policy.role === "PREMIUM") {
+          sendJson(
+            res,
+            200,
+            {
+              ok: true,
+              userId,
+              role: "PREMIUM",
+              specialPolicyRestricted: false,
+              tier: policy.tier || "PRO_LIFETIME",
+              premiumUnlocked: Boolean(policy.premiumUnlocked),
+              permanent: Boolean(policy.permanent),
+              unlockSource: policy.unlockSource || "GOOGLE_PLAY_PASS",
+              reason: policy.reason || "Server-verified premium entitlement.",
+            },
+            corsHeaders
+          );
+          return;
+        }
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            userId,
+            role: "FREE",
+            specialPolicyRestricted: false,
+            tier: "FREE",
+            premiumUnlocked: false,
+            permanent: false,
+            unlockSource: "NONE",
+            reason: "Standard free entitlement.",
+          },
+          corsHeaders
+        );
         return;
       }
 
@@ -989,6 +1253,60 @@ export async function createDrxControlApp(customConfig = {}) {
 
         if (req.method === "GET" && pathname === "/api/v1/admin/feedback") {
           sendJson(res, 200, { ok: true, items: store.data.feedback.slice(0, 50) }, corsHeaders);
+          return;
+        }
+
+        // Admin Entitlement Governance (FREE, PREMIUM, ADMIN, SPECIAL_ACCOUNT)
+        if (req.method === "POST" && pathname === "/api/v1/admin/entitlements") {
+          const userId = sanitizeText(json.userId, 128);
+          const role = sanitizeText(json.role || "FREE", 32).toUpperCase();
+          const validRoles = new Set(["FREE", "PREMIUM", "ADMIN", "SPECIAL_ACCOUNT"]);
+          if (!userId || !validRoles.has(role)) {
+            sendJson(res, 400, { ok: false, error: "Valid userId and role (FREE/PREMIUM/ADMIN/SPECIAL_ACCOUNT) required." }, corsHeaders);
+            return;
+          }
+          const isSpecial = role === "SPECIAL_ACCOUNT" || Boolean(json.specialPolicyRestricted);
+          const effectiveRole = isSpecial ? "SPECIAL_ACCOUNT" : role;
+          const requestedTier = sanitizeText(json.tier || "FREE", 32).toUpperCase();
+          const effectiveTier = isSpecial
+            ? "FREE"
+            : effectiveRole === "ADMIN"
+            ? "PERMANENT_VIP"
+            : effectiveRole === "PREMIUM"
+            ? requestedTier !== "FREE" ? requestedTier : "PRO_LIFETIME"
+            : "FREE";
+          const entry = {
+            userId,
+            role: effectiveRole,
+            specialPolicyRestricted: isSpecial,
+            tier: effectiveTier,
+            premiumUnlocked: !isSpecial && (effectiveRole === "ADMIN" || effectiveRole === "PREMIUM"),
+            permanent: !isSpecial && (effectiveRole === "ADMIN" || effectiveTier === "PRO_LIFETIME" || effectiveTier === "PERMANENT_VIP"),
+            unlockSource: isSpecial
+              ? "NONE"
+              : effectiveRole === "ADMIN"
+              ? "VIP_EMAIL"
+              : effectiveRole === "PREMIUM"
+              ? sanitizeText(json.unlockSource || "GOOGLE_PLAY_PASS", 32)
+              : "NONE",
+            reason: sanitizeText(json.reason || "", 240),
+            updatedAt: Date.now(),
+            updatedBy: actor.ownerId,
+          };
+          await store.mutate((db) => {
+            if (!db.entitlements || typeof db.entitlements !== "object") db.entitlements = {};
+            db.entitlements[userId] = entry;
+          });
+          await firebaseBridge.syncCollectionDoc("account_policies", userId, entry);
+          await recordAudit({
+            command: "/entitlement",
+            ownerId: actor.ownerId,
+            guildId: actor.guildId,
+            action: `SET_ENTITLEMENT_${effectiveRole}`,
+            target: userId,
+            result: "SUCCESS",
+          });
+          sendJson(res, 200, { ok: true, entitlement: entry }, corsHeaders);
           return;
         }
       }

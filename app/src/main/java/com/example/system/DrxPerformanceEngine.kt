@@ -1,6 +1,7 @@
 package com.example.system
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.GameManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -12,6 +13,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.view.Display
 import androidx.annotation.RequiresApi
+import com.example.data.model.AdaptiveDeviceMode
 import com.example.data.model.BackgroundAppAdvisoryItem
 import com.example.data.model.FpsStabilityMode
 import com.example.data.model.GameModeCompatibilityInfo
@@ -25,9 +27,59 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
+data class AdaptiveRuntimeConfig(
+  val effectiveMode: AdaptiveDeviceMode,
+  val isLowEndOptimized: Boolean,
+  val enableParticles: Boolean,
+  val reduceMotion: Boolean,
+  val telemetryIntervalMs: Long,
+  val totalRamMb: Long,
+  val cpuCores: Int,
+  val hardwareLowRamDetected: Boolean,
+)
+
 object DrxPerformanceEngine {
 
   private var engineAdpfSession: Any? = null
+
+  fun resolveAdaptiveRuntimeConfig(
+    context: Context,
+    mode: AdaptiveDeviceMode,
+  ): AdaptiveRuntimeConfig {
+    val am = runCatching { context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager }.getOrNull()
+    val memInfo = ActivityManager.MemoryInfo()
+    runCatching { am?.getMemoryInfo(memInfo) }
+    val totalRamMb = (memInfo.totalMem / (1024L * 1024L)).coerceAtLeast(0L)
+    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+    val hardwareLowRam =
+      runCatching { am?.isLowRamDevice == true }.getOrDefault(false) ||
+        (totalRamMb in 1L..4200L) ||
+        cores <= 4
+
+    val resolvedMode =
+      when (mode) {
+        AdaptiveDeviceMode.AUTO -> if (hardwareLowRam) AdaptiveDeviceMode.LOW_END else AdaptiveDeviceMode.BALANCED
+        else -> mode
+      }
+    val lowEnd = resolvedMode == AdaptiveDeviceMode.LOW_END
+    val intervalMs =
+      when (resolvedMode) {
+        AdaptiveDeviceMode.LOW_END -> 2_500L
+        AdaptiveDeviceMode.BALANCED -> 1_500L
+        AdaptiveDeviceMode.HIGH_PERFORMANCE -> 750L
+        AdaptiveDeviceMode.AUTO -> 1_500L
+      }
+    return AdaptiveRuntimeConfig(
+      effectiveMode = resolvedMode,
+      isLowEndOptimized = lowEnd,
+      enableParticles = !lowEnd,
+      reduceMotion = lowEnd,
+      telemetryIntervalMs = intervalMs,
+      totalRamMb = totalRamMb,
+      cpuCores = cores,
+      hardwareLowRamDetected = hardwareLowRam,
+    )
+  }
 
   fun evaluateHonestFps(telemetry: SystemTelemetry, isIndo: Boolean): HonestFpsSnapshot {
     val refreshHz = telemetry.displayInfo.refreshRateHz.sanitizeFinite(60f).coerceAtLeast(30f)

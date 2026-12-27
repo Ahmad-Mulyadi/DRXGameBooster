@@ -71,6 +71,10 @@
         </service>
 
         <service
+            android:name=".system.FloatingStreakPetService"
+            android:exported="false" />
+
+        <service
             android:name=".system.ScreenRecorderService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />

@@ -2,12 +2,14 @@ package com.example.data.remote
 
 import android.content.Context
 import com.example.R
+import com.example.data.model.AccountEntitlementRole
 import com.example.data.model.DrxPremiumCatalog
 import com.example.data.model.PremiumAccountProfile
 import com.example.data.model.PremiumOrderRecord
 import com.example.data.model.PremiumPlanOption
 import com.example.data.model.PremiumTier
 import com.example.data.model.PremiumUnlockSource
+import com.example.data.prefs.DrxUserPrefs
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.DocumentSnapshot
@@ -27,7 +29,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
-class PremiumRepository(private val db: FirebaseFirestore) {
+open class PremiumRepository(private val db: FirebaseFirestore) {
   constructor(context: Context) : this(
     FirebaseFirestore.getInstance(
       context.applicationContext.getString(R.string.firestore_database_id)
@@ -43,7 +45,7 @@ class PremiumRepository(private val db: FirebaseFirestore) {
 
   private fun requireUserId(): String = requireAuthenticatedUser().uid
 
-  fun observeAccountProfile(uid: String): Flow<PremiumAccountProfile?> {
+  open fun observeAccountProfile(uid: String): Flow<PremiumAccountProfile?> {
     if (uid.isBlank() || auth.currentUser?.uid != uid) {
       return flowOf(null)
     }
@@ -76,7 +78,7 @@ class PremiumRepository(private val db: FirebaseFirestore) {
     }
   }
 
-  fun observeOrderHistory(uid: String): Flow<List<PremiumOrderRecord>> {
+  open fun observeOrderHistory(uid: String): Flow<List<PremiumOrderRecord>> {
     if (uid.isBlank() || auth.currentUser?.uid != uid) {
       return flowOf(emptyList())
     }
@@ -111,7 +113,72 @@ class PremiumRepository(private val db: FirebaseFirestore) {
     }
   }
 
-  suspend fun syncSignedInUserProfile(): Result<PremiumAccountProfile> {
+  suspend fun fetchServerEntitlementPolicy(
+    uid: String,
+    prefs: DrxUserPrefs? = null,
+  ): AccountPolicyResolution {
+    var policyRestricted = false
+    var role = AccountEntitlementRole.FREE
+    var reason = ""
+
+    // 1. Read authoritative account_policies/{uid} (read-only by user in firestore.rules)
+    val policySnap = runCatching { db.collection("account_policies").document(uid).get().await() }.getOrNull()
+    if (policySnap != null && policySnap.exists()) {
+      val rawRole = policySnap.getString("role")
+      val restrictedFlag = policySnap.getBoolean("specialPolicyRestricted") == true
+      val policyReason = policySnap.getString("reason").orEmpty().trim()
+      if (restrictedFlag || rawRole.equals(AccountEntitlementRole.SPECIAL_ACCOUNT.name, ignoreCase = true)) {
+        policyRestricted = true
+        role = AccountEntitlementRole.SPECIAL_ACCOUNT
+        reason =
+          policyReason.ifBlank {
+            "Special policy account restriction is active on this Google account."
+          }
+      }
+    }
+
+    // 2. Read admins/{uid} if not restricted
+    if (!policyRestricted) {
+      val adminSnap = runCatching { db.collection("admins").document(uid).get().await() }.getOrNull()
+      if (adminSnap != null && adminSnap.exists()) {
+        role = AccountEntitlementRole.ADMIN
+      }
+    }
+
+    // 3. Consult DRX control backend /api/v1/entitlements/resolve when configured
+    if (prefs != null) {
+      val backendRes = DrxControlRemoteRepository.resolveBackendEntitlement(prefs, uid)
+      if (backendRes != null) {
+        if (backendRes.specialPolicyRestricted ||
+          backendRes.role.equals(AccountEntitlementRole.SPECIAL_ACCOUNT.name, ignoreCase = true)
+        ) {
+          policyRestricted = true
+          role = AccountEntitlementRole.SPECIAL_ACCOUNT
+          if (backendRes.reason.isNotBlank()) {
+            reason = backendRes.reason
+          }
+        } else if (!policyRestricted &&
+          backendRes.role.equals(AccountEntitlementRole.ADMIN.name, ignoreCase = true)
+        ) {
+          role = AccountEntitlementRole.ADMIN
+        }
+      }
+    }
+
+    return AccountPolicyResolution(
+      role = role,
+      specialPolicyRestricted = policyRestricted,
+      reason = reason,
+    )
+  }
+
+  data class AccountPolicyResolution(
+    val role: AccountEntitlementRole,
+    val specialPolicyRestricted: Boolean,
+    val reason: String = "",
+  )
+
+  suspend fun syncSignedInUserProfile(prefs: DrxUserPrefs? = null): Result<PremiumAccountProfile> {
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
     return try {
       val user = requireAuthenticatedUser()
@@ -125,6 +192,7 @@ class PremiumRepository(private val db: FirebaseFirestore) {
       val existingSnap = userRef.get().await()
 
       if (!existingSnap.exists()) {
+        // firestore.rules allows client create only with role in ['FREE','PREMIUM'] and specialPolicyRestricted == false
         val createPayload =
           mapOf(
             "userId" to uid,
@@ -136,6 +204,8 @@ class PremiumRepository(private val db: FirebaseFirestore) {
             "unlockSource" to PremiumUnlockSource.NONE.name,
             "activePlanLabel" to "Free Tier",
             "expiryEpochMs" to 0L,
+            "role" to AccountEntitlementRole.FREE.name,
+            "specialPolicyRestricted" to false,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
@@ -157,7 +227,7 @@ class PremiumRepository(private val db: FirebaseFirestore) {
       }
 
       val refreshedSnap = userRef.get().await()
-      val profile =
+      val baseProfile =
         refreshedSnap.toObject(
           PremiumAccountProfile::class.java,
           DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
@@ -173,7 +243,31 @@ class PremiumRepository(private val db: FirebaseFirestore) {
             unlockSource = PremiumUnlockSource.NONE.name,
             activePlanLabel = "Free Tier",
           )
-      Result.success(profile)
+
+      val serverPolicy = fetchServerEntitlementPolicy(uid, prefs)
+      val effectiveProfile =
+        when {
+          baseProfile.isSpecialPolicyRestricted() || serverPolicy.specialPolicyRestricted ->
+            baseProfile.copy(
+              role = AccountEntitlementRole.SPECIAL_ACCOUNT.name,
+              specialPolicyRestricted = true,
+              tier = PremiumTier.FREE.name,
+              premiumUnlocked = false,
+              permanent = false,
+              unlockSource = PremiumUnlockSource.NONE.name,
+              activePlanLabel = "Special Policy Account",
+              expiryEpochMs = 0L,
+              policyReason =
+                serverPolicy.reason.ifBlank {
+                  "Akun ini berstatus Special Account dan dibatasi dari akses DRX Premium."
+                },
+            )
+          serverPolicy.role == AccountEntitlementRole.ADMIN ->
+            baseProfile.copy(role = AccountEntitlementRole.ADMIN.name)
+          else -> baseProfile
+        }
+
+      Result.success(effectiveProfile)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -186,6 +280,7 @@ class PremiumRepository(private val db: FirebaseFirestore) {
     plan: PremiumPlanOption,
     unlockSource: PremiumUnlockSource = plan.defaultUnlockSource,
     customOrderRef: String? = null,
+    prefs: DrxUserPrefs? = null,
   ): Result<Unit> {
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
     return try {
@@ -205,11 +300,21 @@ class PremiumRepository(private val db: FirebaseFirestore) {
         "Invalid unlock source: $unlockSource"
       }
 
-      val syncRes = syncSignedInUserProfile()
+      val syncRes = syncSignedInUserProfile(prefs)
       if (syncRes.isFailure) {
         return Result.failure(syncRes.exceptionOrNull() ?: IllegalStateException("Profile sync failed"))
       }
-      if (syncRes.getOrNull()?.hasPermanentVipStatus() == true) {
+      val resolved = syncRes.getOrNull()
+      if (resolved?.isSpecialPolicyRestricted() == true) {
+        return Result.failure(
+          IllegalStateException(
+            resolved.policyReason.ifBlank {
+              "Akun berstatus Special Account tunduk pada pembatasan kebijakan dan tidak dapat mengaktifkan DRX Premium."
+            }
+          )
+        )
+      }
+      if (resolved?.hasPermanentVipStatus() == true) {
         return Result.success(Unit)
       }
 
@@ -238,6 +343,8 @@ class PremiumRepository(private val db: FirebaseFirestore) {
           "unlockSource" to unlockSource.name,
           "activePlanLabel" to plan.titleEn.take(80),
           "expiryEpochMs" to expiryEpochMs,
+          "role" to AccountEntitlementRole.PREMIUM.name,
+          "specialPolicyRestricted" to false,
           "updatedAt" to FieldValue.serverTimestamp(),
         ),
       )
@@ -264,7 +371,10 @@ class PremiumRepository(private val db: FirebaseFirestore) {
     }
   }
 
-  suspend fun redeemPromoCode(rawCode: String): Result<Unit> {
+  suspend fun redeemPromoCode(
+    rawCode: String,
+    prefs: DrxUserPrefs? = null,
+  ): Result<Unit> {
     val cleanCode = rawCode.trim().uppercase()
     if (!DrxPremiumCatalog.isValidPromoCode(cleanCode)) {
       return Result.failure(IllegalArgumentException("Kode promo tidak valid."))
@@ -276,6 +386,7 @@ class PremiumRepository(private val db: FirebaseFirestore) {
       plan = yearlyPlan,
       unlockSource = PremiumUnlockSource.PROMO_CODE,
       customOrderRef = "PROMO-$cleanCode",
+      prefs = prefs,
     )
   }
 }

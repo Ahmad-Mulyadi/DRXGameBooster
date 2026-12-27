@@ -325,3 +325,126 @@ data class PerformanceScanEntity(
   val honestOutcomeSummary: String,
 )
 
+@Entity(tableName = "uninstall_history")
+data class UninstallHistoryEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val packageName: String,
+  val appName: String,
+  val versionName: String,
+  val versionCode: Long,
+  val totalPlayTimeMs: Long,
+  val sessionCount: Int,
+  val notesSnapshot: String,
+  val uninstalledAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "ai_chat_messages")
+data class AiChatMessageEntity(
+  @PrimaryKey val id: String,
+  val conversationId: String,
+  val conversationTitle: String,
+  val role: String, // USER or ASSISTANT
+  val text: String,
+  val modelUsed: String = "",
+  val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "ai_generated_images")
+data class AiGeneratedImageEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val prompt: String,
+  val aspectRatio: String,
+  val resolution: String,
+  val localPath: String,
+  val galleryUri: String = "",
+  val modelUsed: String,
+  val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "streak_pet_profile")
+data class StreakPetProfileEntity(
+  @PrimaryKey val id: Int = 1,
+  val activeCharacterId: String = "kaelen",
+  val level: Int = 1,
+  val totalXp: Int = 0,
+  val currentDailyStreak: Int = 0,
+  val longestDailyStreak: Int = 0,
+  val currentWeeklyStreak: Int = 0,
+  val longestWeeklyStreak: Int = 0,
+  val lastStreakDateKey: String = "",
+  val lastWeeklyStreakKey: String = "",
+  val dailyPlayedMinutesToday: Int = 0,
+  val dailyDateKey: String = "",
+  val dailyTargetBonusClaimedDateKey: String = "",
+  val weeklyPlayedMinutesThisWeek: Int = 0,
+  val weeklySessionsCountThisWeek: Int = 0,
+  val weeklyKey: String = "",
+  val totalActivePlaytimeMs: Long = 0L,
+  val totalLauncherSessions: Int = 0,
+  val lastActivePlayAtMs: Long = 0L,
+  val customPortraitUrisJson: String = "",
+  val customCharacterNamesJson: String = "",
+  val lastBehaviorState: String = "idle",
+  val totalDaysPlayed: Int = 0,
+  val lastClockSanityMs: Long = 0L,
+)
+
+@Entity(tableName = "streak_pet_wardrobe")
+data class StreakPetWardrobeEntity(
+  @PrimaryKey val itemId: String,
+  val unlocked: Boolean = false,
+  val unlockedAtMs: Long = 0L,
+  val unlockSource: String = "",
+)
+
+@Entity(tableName = "streak_pet_loadouts")
+data class StreakPetLoadoutEntity(
+  @PrimaryKey val characterId: String,
+  val outfitId: String? = "outfit_beginner",
+  val shirtId: String? = "shirt_starter_tee",
+  val pantsSkirtId: String? = "pants_runner_shorts",
+  val shoesId: String? = "shoes_classic_sneakers",
+  val hairId: String? = "hair_signature",
+  val hatId: String? = null,
+  val glassesId: String? = null,
+  val accessoryId: String? = "acc_drx_wristband",
+  val visualEffectId: String? = null,
+  val backgroundAuraId: String? = "aura_drx_core",
+  val updatedAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "streak_pet_session_ledger")
+data class StreakPetSessionLedgerEntity(
+  @PrimaryKey val sessionId: String,
+  val gamePackageName: String,
+  val gameName: String,
+  val launchedViaDrx: Boolean,
+  val startedAtMs: Long,
+  val endedAtMs: Long,
+  val activePlayMs: Long,
+  val xpAwarded: Int,
+  val bonusXpAwarded: Int,
+  val claimedAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "streak_pet_missions")
+data class StreakPetMissionEntity(
+  @PrimaryKey val missionId: String,
+  val weekKey: String,
+  val progressValue: Int = 0,
+  val targetValue: Int = 1,
+  val completed: Boolean = false,
+  val rewardClaimed: Boolean = false,
+  val updatedAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "streak_pet_achievements")
+data class StreakPetAchievementEntity(
+  @PrimaryKey val achievementId: String,
+  val unlocked: Boolean = false,
+  val unlockedAtMs: Long = 0L,
+  val progressValue: Int = 0,
+  val targetValue: Int = 1,
+)
+
+

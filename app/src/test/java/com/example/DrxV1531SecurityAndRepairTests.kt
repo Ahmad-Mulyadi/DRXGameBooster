@@ -31,15 +31,15 @@ import org.robolectric.annotation.Config
 class DrxV1531SecurityAndRepairTests {
 
   @Test
-  fun `version 1_53_1 versionCode 18 is synced across BuildConfig, UpdateLogData, and update-manifest`() {
+  fun `version 1_60_0 versionCode 19 is synced across BuildConfig, UpdateLogData, and update-manifest`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    assertEquals("1.53.1", BuildConfig.VERSION_NAME)
-    assertEquals(18, BuildConfig.VERSION_CODE)
-    assertEquals("1.53.1", DrxUpdateCatalog.latestVersion)
+    assertEquals("1.60.0", BuildConfig.VERSION_NAME)
+    assertEquals(19, BuildConfig.VERSION_CODE)
+    assertEquals("1.60.0", DrxUpdateCatalog.latestVersion)
     val manifests = DrxUpdateManager(context).loadBundledManifests()
     assertTrue(manifests.isNotEmpty())
-    assertEquals("1.53.1", manifests.first().versionName)
-    assertEquals(18, manifests.first().versionCode)
+    assertEquals("1.60.0", manifests.first().versionName)
+    assertEquals(19, manifests.first().versionCode)
   }
 
   @Test

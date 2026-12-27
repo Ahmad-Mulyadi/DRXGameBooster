@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Radar
@@ -126,7 +127,9 @@ object ToolRoutes {
   const val GAMING_ASSISTANT = "tool_gaming_assistant"
   const val SECURITY_PRIVACY = "tool_security_privacy"
   const val DRXBOT = "tool_drxbot"
+  const val AI_STUDIO = "tool_ai_studio"
   const val PREMIUM = "tool_premium"
+  const val STREAK_PET = "tool_streak_pet"
 }
 
 private data class ToolEntry(
@@ -241,6 +244,23 @@ fun ToolsHubScreen(
               Icons.Default.SmartToy,
               "GEMINI AI",
               true,
+            ),
+            ToolEntry(
+              ToolRoutes.AI_STUDIO,
+              strings.aiStudioTitle,
+              strings.aiStudioSub,
+              Icons.Default.AutoAwesome,
+              "STUDIO",
+              true,
+            ),
+            ToolEntry(
+              ToolRoutes.STREAK_PET,
+              "DRX Streak Pet",
+              if (prefs.language.code == "id") "Virtual companion mengambang, wardrobe & streak XP"
+              else "Floating virtual companion, wardrobe & streak XP",
+              Icons.Default.Pets,
+              if (prefs.streakPetEnabled) "ACTIVE" else "READY",
+              prefs.streakPetEnabled,
             ),
             ToolEntry(
               ToolRoutes.PREMIUM,

@@ -99,6 +99,8 @@
         },
         "activePlanLabel": { "type": "string" },
         "expiryEpochMs": { "type": "integer" },
+        "role": { "type": "string", "enum": ["FREE", "PREMIUM", "ADMIN", "SPECIAL_ACCOUNT"] },
+        "specialPolicyRestricted": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
       },
@@ -115,6 +117,19 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AccountPolicy": {
+      "title": "AccountPolicy",
+      "description": "Server-managed entitlement & SPECIAL_ACCOUNT restriction policy",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["FREE", "PREMIUM", "ADMIN", "SPECIAL_ACCOUNT"] },
+        "specialPolicyRestricted": { "type": "boolean" },
+        "tier": { "type": "string" },
+        "premiumUnlocked": { "type": "boolean" },
+        "reason": { "type": "string" }
+      }
     },
     "PremiumOrderRecord": {
       "title": "PremiumOrderRecord",
@@ -166,6 +181,14 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Server-side audit logs"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AccountPolicy" },
+      "description": "Server-managed admin registry (read-only by owner)"
+    },
+    "/account_policies/{userId}": {
+      "schema": { "$ref": "#/entities/AccountPolicy" },
+      "description": "Server-managed SPECIAL_ACCOUNT restriction policy (read-only by owner)"
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/PremiumAccountProfile" },

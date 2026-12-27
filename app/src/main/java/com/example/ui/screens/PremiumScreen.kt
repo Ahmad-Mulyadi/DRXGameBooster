@@ -86,14 +86,16 @@ fun PremiumScreen(
   val isAuthBusy by premiumViewModel.isAuthBusy.collectAsStateWithLifecycle()
   val isMutationBusy by premiumViewModel.isMutationBusy.collectAsStateWithLifecycle()
   val feedbackBanner by premiumViewModel.feedbackBanner.collectAsStateWithLifecycle()
+  val isSpecialPolicyRestrictedFlow by premiumViewModel.isSpecialAccountRestricted.collectAsStateWithLifecycle()
 
   var promoInput by remember { mutableStateOf("") }
 
   val readyState = uiState as? PremiumUiState.Ready
   val activeProfile = readyState?.profile
   val isSignedIn = readyState != null || uiState is PremiumUiState.Loading || uiState is PremiumUiState.Error
-  val isVip = activeProfile?.hasPermanentVipStatus() == true
-  val isProActive = activeProfile?.hasActivePremiumAccess() == true
+  val isSpecialRestricted = activeProfile?.isSpecialPolicyRestricted() == true || isSpecialPolicyRestrictedFlow
+  val isVip = !isSpecialRestricted && activeProfile?.hasPermanentVipStatus() == true
+  val isProActive = !isSpecialRestricted && activeProfile?.hasActivePremiumAccess() == true
 
   LazyColumn(
     modifier = Modifier.fillMaxSize().background(Color.Transparent).testTag("premium_screen_list"),
@@ -124,13 +126,14 @@ fun PremiumScreen(
     item {
       val cardAccent =
         when {
+          isSpecialRestricted -> drxColors.warningAmber
           isVip -> drxColors.neonCyan
           isProActive -> drxColors.optimalGreen
           else -> drxColors.electricBlue
         }
       DrxGlassCard(
         accentColor = cardAccent,
-        highlighted = isVip || isProActive,
+        highlighted = isVip || isProActive || isSpecialRestricted,
         cornerRadius = 22.dp,
       ) {
         when (val state = uiState) {
@@ -284,8 +287,46 @@ fun PremiumScreen(
       }
     }
 
-    // Upgrade Plans & Promo Redemption (requires Google Login first; VIP doesn't need to buy)
-    if (!isVip) {
+    if (isSpecialRestricted) {
+      item {
+        DrxGlassCard(
+          accentColor = drxColors.warningAmber,
+          highlighted = true,
+          cornerRadius = 20.dp,
+          modifier = Modifier.fillMaxWidth().testTag("premium_special_policy_card"),
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Default.Lock,
+              contentDescription = "SPECIAL_ACCOUNT",
+              tint = drxColors.warningAmber,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (isIndo) "Kebijakan Akun Khusus (SPECIAL_ACCOUNT)" else "Special Policy Restriction (SPECIAL_ACCOUNT)",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              )
+              Spacer(Modifier.height(2.dp))
+              Text(
+                text =
+                  activeProfile?.policyReason?.takeIf { it.isNotBlank() }
+                    ?: if (isIndo) {
+                      "Akun ini berstatus SPECIAL_ACCOUNT berdasarkan aturan kebijakan server dan tidak dapat melakukan upgrade atau klaim Premium."
+                    } else {
+                      "This account carries a server-enforced SPECIAL_ACCOUNT policy and cannot upgrade or claim Premium benefits."
+                    },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // Upgrade Plans & Promo Redemption (requires Google Login first; VIP & Special Policy accounts don't buy)
+    if (!isVip && !isSpecialRestricted) {
       item {
         DrxSectionHeader(
           title = if (isIndo) "Paket Upgrade & Aktivasi" else "Upgrade Plans & Activation",
@@ -467,8 +508,9 @@ private fun AccountReadyHeader(
 ) {
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
-  val isVip = profile.hasPermanentVipStatus()
-  val isPro = profile.hasActivePremiumAccess()
+  val isRestricted = profile.isSpecialPolicyRestricted()
+  val isVip = !isRestricted && profile.hasPermanentVipStatus()
+  val isPro = !isRestricted && profile.hasActivePremiumAccess()
 
   Row(
     modifier = Modifier.fillMaxWidth(),
@@ -479,6 +521,7 @@ private fun AccountReadyHeader(
       contentDescription = profile.displayName.ifBlank { "DRX Gamer" },
       tint =
         when {
+          isRestricted -> drxColors.warningAmber
           isVip -> drxColors.neonCyan
           isPro -> drxColors.optimalGreen
           else -> drxColors.electricBlue
@@ -496,6 +539,7 @@ private fun AccountReadyHeader(
       Text(
         text =
           when {
+            isRestricted -> if (isIndo) "Akun Kebijakan Khusus" else "Special Policy Account"
             isVip -> if (isIndo) "Akun VIP Terverifikasi" else "Verified VIP Account"
             isPro -> if (isIndo) "Akun Google Pro Terhubung" else "Pro Google Account Linked"
             else -> if (isIndo) "Akun Google Terhubung" else "Google Account Linked"
@@ -510,12 +554,14 @@ private fun AccountReadyHeader(
     DrxStatusPill(
       text =
         when {
+          isRestricted -> "SPECIAL_ACCOUNT"
           isVip -> strings.premiumVipBadge
           isPro -> strings.premiumActiveBadge
           else -> strings.premiumFreeBadge
         },
       color =
         when {
+          isRestricted -> drxColors.warningAmber
           isVip -> drxColors.neonCyan
           isPro -> drxColors.optimalGreen
           else -> drxColors.warningAmber
@@ -527,6 +573,11 @@ private fun AccountReadyHeader(
   Text(
     text =
       when {
+        isRestricted ->
+          profile.policyReason.ifBlank {
+            if (isIndo) "Akses Premium dibatasi oleh kebijakan akun khusus."
+            else "Premium upgrades are disabled under Special Account policy."
+          }
         isVip -> strings.premiumPermanentVipDesc
         isPro && profile.expiryEpochMs > 0L -> {
           val dateStr = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(profile.expiryEpochMs))

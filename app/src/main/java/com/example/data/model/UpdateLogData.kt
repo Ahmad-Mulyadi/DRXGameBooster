@@ -9,7 +9,7 @@ object DrxUpdateHeroRegistry {
   fun drawableForVersion(versionNumber: String): Int {
     val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
     return when {
-      clean.startsWith("1.53.1") || clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
+      clean.startsWith("1.60.0") || clean.startsWith("1.53.1") || clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
         R.drawable.img_update_hero_v151_3
       clean.startsWith("1.50.0") -> R.drawable.img_drx_v150_update_hero
       else -> R.drawable.img_drx_update_hero
@@ -19,7 +19,7 @@ object DrxUpdateHeroRegistry {
   fun assetPathForVersion(versionNumber: String): String {
     val clean = versionNumber.trim().removePrefix("v").removePrefix("V")
     return when {
-      clean.startsWith("1.53.1") || clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
+      clean.startsWith("1.60.0") || clean.startsWith("1.53.1") || clean.startsWith("1.53.0") || clean.startsWith("1.52.5") || clean.startsWith("1.51.3") ->
         "update/v1.51.3-update-hero.webp"
       else -> ""
     }
@@ -49,6 +49,34 @@ object DrxUpdateCatalog {
 
   val entries: List<AppUpdateEntry> =
     listOf(
+      AppUpdateEntry(
+        versionNumber = "1.60.0",
+        releaseDate = "2026-12-12",
+        title = "DRX GAME TURBO PRO — PERFORMANCE & FLOATING EXPERIENCE UPDATE",
+        badges = listOf(UpdateBadgeType.NEW_FEATURE, UpdateBadgeType.IMPROVEMENT, UpdateBadgeType.FIXED, UpdateBadgeType.SECURITY),
+        newFeatures =
+          listOf(
+            "Menghadirkan gaya pemicu DRX Gaming Orb pada Floating HUD dengan ketahanan sesi saat membuka WhatsApp atau aplikasi lain melalui Freeform/Split-Screen jujur.",
+            "Menghadirkan DRX AI Image Studio terpisah dengan pemilihan rasio aspek (1:1, 16:9, 9:16, 4:3), resolusi 1K/2K Pro, galeri riwayat Room v13, dan ekspor ke Galeri.",
+            "Menambahkan Riwayat Uninstall Persisten di Room v13 serta mode Adaptif Perangkat (Auto / HP Ringan / Seimbang / Performa Maksimal) di Setelan.",
+          ),
+        improvements =
+          listOf(
+            "Memperbarui DRXBOT Gemini Chat dengan manajemen multi-percakapan persisten, streaming jawaban langsung, tombol hentikan generasi, dan lampiran telemetri nyata.",
+            "Memperbarui layar startup AAA Game Loading dengan tips interaktif, batas waktu aman 15 detik, tombol Coba Lagi, serta lanjut mode aman.",
+          ),
+        bugFixes =
+          listOf(
+            "Memperbaiki alur Uninstaller Android agar mendeteksi pembatalan pengguna maupun penghapusan sukses dengan banner umpan balik akurat tanpa menghapus statistik arsip.",
+            "Menutup celah akses fitur Pro pada akun berstatus kebijakan khusus (SPECIAL_ACCOUNT) melalui verifikasi Firestore & backend entitlement.",
+          ),
+        performanceImprovements =
+          listOf(
+            "Mengatur anggaran cache bitmap 4 MB (vs 16 MB), menonaktifkan partikel latar, meminimalkan animasi, dan menyesuaikan interval polling telemetri saat mode HP Ringan aktif.",
+          ),
+        additionalNotes =
+          "Versi mayor v1.60.0 (versionCode 19) mempertahankan kompatibilitas migrasi Room v12 -> v13 tanpa kehilangan data lama dan 100% bebas fitur palsu.",
+      ),
       AppUpdateEntry(
         versionNumber = "1.53.1",
         releaseDate = "2026-12-10",

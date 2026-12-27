@@ -4,9 +4,13 @@ import android.app.Activity
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.ImageBitmap
 import com.example.data.remote.SocialLinks
 import com.example.data.remote.SocialMetricsRepository
@@ -33,6 +37,8 @@ import com.example.data.db.PerformanceScanEntity
 import com.example.data.db.RemoteAnnouncementEntity
 import com.example.data.db.SessionReportEntity
 import com.example.data.db.SessionTimelineEventEntity
+import com.example.data.db.UninstallHistoryEntity
+import com.example.data.model.AdaptiveDeviceMode
 import com.example.data.model.AnimationIntensity
 import com.example.data.model.AppUsageSummary
 import com.example.data.model.BackgroundActivityCandidate
@@ -85,6 +91,7 @@ import com.example.data.remote.DrxControlRemoteRepository
 import com.example.data.remote.DrxControlSyncState
 import com.example.data.remote.RemoteLatestUpdate
 import com.example.system.AnnouncementNotifier
+import com.example.system.AdaptiveRuntimeConfig
 import com.example.system.AnnouncementSchedulePlanner
 import com.example.system.AnnouncementScheduler
 import com.example.system.AutoFpsBoostState
@@ -119,6 +126,10 @@ import com.example.system.StartupExecutionHooks
 import com.example.system.StartupStageId
 import com.example.system.StartupStepStatus
 import com.example.system.StartupUpdateCheckSnapshot
+import com.example.system.FloatingStreakPetService
+import com.example.system.StreakPetEngine
+import com.example.system.StreakPetLifecycleCoordinator
+import com.example.system.StreakPetPlaySessionTracker
 import com.example.system.SystemTweaksManager
 import com.example.system.TelemetryMonitor
 import com.example.system.TimeAndSizeFormatters
@@ -181,6 +192,20 @@ data class DrxStartupStageState(
   val isLocalReady: Boolean = false,
 )
 
+enum class UninstallFeedbackStatus {
+  SUCCESS_ARCHIVED,
+  CANCELLED_STILL_INSTALLED,
+  FAILED_LAUNCH,
+}
+
+data class UninstallFeedbackBanner(
+  val packageName: String,
+  val appName: String,
+  val status: UninstallFeedbackStatus,
+  val detail: String,
+  val timestampMs: Long = System.currentTimeMillis(),
+)
+
 class DrxMainViewModel(application: Application) : AndroidViewModel(application) {
 
   private val appContext = application.applicationContext
@@ -192,6 +217,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   val gameStatsCollector = GameStatsCollector(appContext, tweaksManager)
   val socialRepository = SocialMetricsRepository(appContext)
   val announcementScheduler = AnnouncementScheduler(appContext)
+  @Volatile private var isHostInForeground: Boolean = false
 
   val userPrefs: StateFlow<DrxUserPrefs> =
     prefs.prefsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, DrxUserPrefs())
@@ -228,6 +254,27 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       SharingStarted.WhileSubscribed(5000),
       emptyList(),
     )
+
+  val uninstallHistory: StateFlow<List<UninstallHistoryEntity>> =
+    repository.uninstallHistory.stateIn(
+      viewModelScope,
+      SharingStarted.WhileSubscribed(5000),
+      emptyList(),
+    )
+
+  val adaptiveRuntimeConfig: StateFlow<AdaptiveRuntimeConfig> =
+    userPrefs
+      .map { pref -> DrxPerformanceEngine.resolveAdaptiveRuntimeConfig(appContext, pref.adaptiveDeviceMode) }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = DrxPerformanceEngine.resolveAdaptiveRuntimeConfig(appContext, AdaptiveDeviceMode.AUTO),
+      )
+
+  private val _uninstallFeedbackBanner = MutableStateFlow<UninstallFeedbackBanner?>(null)
+  val uninstallFeedbackBanner: StateFlow<UninstallFeedbackBanner?> = _uninstallFeedbackBanner.asStateFlow()
+
+  private val _pendingUninstallPackage = MutableStateFlow<String?>(null)
 
   private val _telemetry = MutableStateFlow(telemetryMonitor.readSnapshot())
   val telemetry: StateFlow<SystemTelemetry> = _telemetry.asStateFlow()
@@ -541,12 +588,38 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       initialValue = emptyList(),
     )
 
+  private val streakPetScreenReceiver =
+    object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        when (intent?.action) {
+          Intent.ACTION_SCREEN_OFF -> {
+            StreakPetPlaySessionTracker.onScreenStateChanged(screenOn = false)
+            StreakPetLifecycleCoordinator.onScreenStateChanged(appContext, screenOn = false)
+          }
+          Intent.ACTION_SCREEN_ON,
+          Intent.ACTION_USER_PRESENT -> {
+            StreakPetPlaySessionTracker.onScreenStateChanged(screenOn = true)
+            StreakPetLifecycleCoordinator.onScreenStateChanged(appContext, screenOn = true)
+          }
+        }
+      }
+    }
+
   init {
     observeStartupProgressBridge()
     telemetryMonitor.startFpsMonitoring()
     observePersistedMonitoringState()
     startTelemetryLoop()
     observeRecorderTimelineEvents()
+    runCatching {
+      val screenFilter =
+        IntentFilter().apply {
+          addAction(Intent.ACTION_SCREEN_OFF)
+          addAction(Intent.ACTION_SCREEN_ON)
+          addAction(Intent.ACTION_USER_PRESENT)
+        }
+      ContextCompat.registerReceiver(appContext, streakPetScreenReceiver, screenFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
   }
 
   private fun observeStartupProgressBridge() {
@@ -574,9 +647,35 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     }
     startupEngineJob =
       viewModelScope.launch(Dispatchers.IO) {
-        val localUpdateManager = updateViewModel?.updateManager ?: DrxUpdateManager(appContext)
-        val hooks =
-          StartupExecutionHooks(
+        val hooks = buildStartupHooks(updateViewModel, toolsViewModel, notificationsViewModel)
+        smartStartupEngine.startIfNeeded(hooks)
+      }
+  }
+
+  fun retryStartupEngine(
+    updateViewModel: DrxUpdateViewModel? = null,
+    toolsViewModel: DrxToolsViewModel? = null,
+    notificationsViewModel: DrxNotificationsViewModel? = null,
+  ) {
+    startupEngineJob?.cancel()
+    startupEngineJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        val hooks = buildStartupHooks(updateViewModel, toolsViewModel, notificationsViewModel)
+        smartStartupEngine.retryStartup(hooks)
+      }
+  }
+
+  fun continueStartupDespiteTimeout() {
+    smartStartupEngine.continueWithSafeFallback()
+  }
+
+  private fun buildStartupHooks(
+    updateViewModel: DrxUpdateViewModel?,
+    toolsViewModel: DrxToolsViewModel?,
+    notificationsViewModel: DrxNotificationsViewModel?,
+  ): StartupExecutionHooks {
+    val localUpdateManager = updateViewModel?.updateManager ?: DrxUpdateManager(appContext)
+    return StartupExecutionHooks(
             inspectDeviceProfile = { StartupDeviceProfile.inspect(appContext) },
             readInstalledPackageVersion = {
               localUpdateManager.getInstalledVersionName() to localUpdateManager.getInstalledVersionCode()
@@ -629,7 +728,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
             },
             loadApplicationConfig = { profile ->
               val dbWritable = runCatching { database.openHelper.readableDatabase.isOpen }.getOrDefault(false)
-              "Room v12 (${if (dbWritable) "open" else "init"}) • ${profile.tier.labelEn}"
+              "Room v14 (${if (dbWritable) "open" else "init"}) • ${profile.tier.labelEn}"
             },
             loadUserPreferencesAndTheme = {
               val loaded = prefs.prefsFlow.first()
@@ -748,8 +847,6 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
               if (canInstall) "Installer permission granted" else "Installer standby"
             },
           )
-        smartStartupEngine.startIfNeeded(hooks)
-      }
   }
 
   fun markStartupTransitionComplete() {
@@ -1050,6 +1147,15 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                 val currentPrefsSnapshot = userPrefs.value
                 val trackedPkgs = games.value.map { it.packageName }.toSet()
                 val isGameInFg = tweaksManager.isGamePackage(fgPkg, trackedPkgs)
+                val trackedPetSession = StreakPetPlaySessionTracker.currentSession()
+                StreakPetPlaySessionTracker.onGameForegroundChanged(
+                  inGameForeground = isGameInFg && trackedPetSession?.gamePackageName == fgPkg
+                )
+                StreakPetLifecycleCoordinator.onForegroundAppChanged(
+                  context = appContext,
+                  foregroundPackage = fgPkg,
+                  isGame = isGameInFg,
+                )
                 if (isGameInFg) {
                   val matchedGame = games.value.firstOrNull { it.packageName == fgPkg }
                   if (matchedGame != null && fgPkg != lastAutoAppliedForegroundPkg) {
@@ -1098,16 +1204,33 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
                     )
                   }
                 }
-              } else if (!lastAutoAppliedForegroundPkg.isNullOrBlank()) {
-                val exitingPkg = lastAutoAppliedForegroundPkg
-                lastAutoAppliedForegroundPkg = null
-                GameLaunchAutomationReceiver.dispatchGameExitedBroadcast(appContext, exitingPkg)
+              } else {
+                StreakPetPlaySessionTracker.onGameForegroundChanged(inGameForeground = false)
+                if (isHostInForeground) {
+                  StreakPetLifecycleCoordinator.onForegroundAppChanged(
+                    context = appContext,
+                    foregroundPackage = fgPkg,
+                    isGame = false,
+                  )
+                }
+                if (!lastAutoAppliedForegroundPkg.isNullOrBlank()) {
+                  val exitingPkg = lastAutoAppliedForegroundPkg
+                  lastAutoAppliedForegroundPkg = null
+                  GameLaunchAutomationReceiver.dispatchGameExitedBroadcast(appContext, exitingPkg)
+                }
               }
             }
           }
         } catch (_: Throwable) {
         }
-        val pollMs = userPrefs.value.quickOverlayProfile.pollingIntervalMs.coerceIn(750L, 2500L)
+        val adaptiveCfg = adaptiveRuntimeConfig.value
+        val profileIntervalMs = userPrefs.value.quickOverlayProfile.pollingIntervalMs
+        val pollMs =
+          when (adaptiveCfg.effectiveMode) {
+            AdaptiveDeviceMode.LOW_END -> maxOf(profileIntervalMs, adaptiveCfg.telemetryIntervalMs).coerceIn(1000L, 3000L)
+            AdaptiveDeviceMode.HIGH_PERFORMANCE -> minOf(profileIntervalMs, 1000L).coerceAtLeast(750L)
+            else -> profileIntervalMs.coerceIn(750L, 2500L)
+          }
         delay(pollMs)
       }
     }
@@ -1237,6 +1360,18 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
           }
           .forEach { missing ->
             repository.markGameUninstalled(missing.packageName, nowMs)
+            repository.insertUninstallHistory(
+              UninstallHistoryEntity(
+                packageName = missing.packageName,
+                appName = missing.appName.ifBlank { missing.packageName.substringAfterLast('.') },
+                versionName = missing.lastKnownVersionName,
+                versionCode = missing.lastKnownVersionCode,
+                totalPlayTimeMs = missing.totalPlayTimeMs,
+                sessionCount = missing.playCount,
+                notesSnapshot = missing.previousNotes,
+                uninstalledAtMs = nowMs,
+              )
+            )
           }
       }
 
@@ -1271,21 +1406,113 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun markPendingUninstallLaunch(packageName: String) {
+    if (packageName.isNotBlank()) {
+      _pendingUninstallPackage.value = packageName
+    }
+  }
+
+  fun reportUninstallLaunchFailed(packageName: String, appName: String? = null) {
+    if (_pendingUninstallPackage.value == packageName) {
+      _pendingUninstallPackage.value = null
+    }
+    val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+    val resolvedName = appName?.takeIf { it.isNotBlank() } ?: games.value.find { it.packageName == packageName }?.appName ?: packageName
+    _uninstallFeedbackBanner.value =
+      UninstallFeedbackBanner(
+        packageName = packageName,
+        appName = resolvedName,
+        status = UninstallFeedbackStatus.FAILED_LAUNCH,
+        detail =
+          if (isIndo) "Gagal membuka dialog uninstall sistem Android untuk $resolvedName."
+          else "Unable to open Android system uninstall dialog for $resolvedName.",
+      )
+  }
+
+  fun dismissUninstallFeedbackBanner() {
+    _uninstallFeedbackBanner.value = null
+  }
+
+  fun deleteUninstallHistoryEntry(id: Long) {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.deleteUninstallHistory(id)
+    }
+  }
+
   fun reconcileInstalledPackages() {
-    scanInstalledGames(autoSeed = false)
+    val pending = _pendingUninstallPackage.value
+    if (!pending.isNullOrBlank()) {
+      onGameUninstallReturned(pending)
+    } else {
+      scanInstalledGames(autoSeed = false)
+    }
   }
 
   fun onGameUninstallReturned(packageName: String) {
     if (packageName.isBlank()) return
+    if (_pendingUninstallPackage.value == packageName) {
+      _pendingUninstallPackage.value = null
+    }
     viewModelScope.launch(Dispatchers.IO) {
       val stillInstalled = tweaksManager.isPackageInstalled(packageName)
-      if (!stillInstalled) {
-        repository.markGameUninstalled(packageName, System.currentTimeMillis())
+      val existingSnapshot = repository.getAllGamesSnapshot().find { it.packageName == packageName }
+      val resolvedName = existingSnapshot?.appName?.takeIf { it.isNotBlank() } ?: packageName.substringAfterLast('.')
+      val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
+
+      if (stillInstalled) {
+        _uninstallFeedbackBanner.value =
+          UninstallFeedbackBanner(
+            packageName = packageName,
+            appName = resolvedName,
+            status = UninstallFeedbackStatus.CANCELLED_STILL_INSTALLED,
+            detail =
+              if (isIndo) "Uninstall $resolvedName dibatalkan atau aplikasi masih terpasang."
+              else "Uninstall for $resolvedName was cancelled or the app is still installed.",
+          )
+      } else {
+        val nowMs = System.currentTimeMillis()
+        if (existingSnapshot != null && !existingSnapshot.isArchived) {
+          repository.markGameUninstalled(packageName, nowMs)
+          repository.insertUninstallHistory(
+            UninstallHistoryEntity(
+              packageName = packageName,
+              appName = resolvedName,
+              versionName = existingSnapshot.lastKnownVersionName,
+              versionCode = existingSnapshot.lastKnownVersionCode,
+              totalPlayTimeMs = existingSnapshot.totalPlayTimeMs,
+              sessionCount = existingSnapshot.playCount,
+              notesSnapshot = existingSnapshot.previousNotes,
+              uninstalledAtMs = nowMs,
+            )
+          )
+        } else if (existingSnapshot == null) {
+          repository.insertUninstallHistory(
+            UninstallHistoryEntity(
+              packageName = packageName,
+              appName = resolvedName,
+              versionName = "",
+              versionCode = 0L,
+              totalPlayTimeMs = 0L,
+              sessionCount = 0,
+              notesSnapshot = "",
+              uninstalledAtMs = nowMs,
+            )
+          )
+        }
         if (_activeSession.value?.packageName == packageName) {
           stopAndSaveActiveSession()
         }
+        _uninstallFeedbackBanner.value =
+          UninstallFeedbackBanner(
+            packageName = packageName,
+            appName = resolvedName,
+            status = UninstallFeedbackStatus.SUCCESS_ARCHIVED,
+            detail =
+              if (isIndo) "$resolvedName telah di-uninstall dan riwayat permainannya diarsipkan permanen."
+              else "$resolvedName was uninstalled and its game history is preserved in archive.",
+          )
       }
-      reconcileInstalledPackages()
+      scanInstalledGamesInternal(autoSeed = false)
       loadGameDetailStatistics(packageName)
     }
   }
@@ -1622,6 +1849,14 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
       )
     _sessionGuardAlert.value = null
 
+    StreakPetPlaySessionTracker.startDrxLaunchedSession(
+      sessionId = sessionId,
+      gamePackageName = game.packageName,
+      gameName = game.appName,
+      startedAtWallMs = nowMs,
+    )
+    StreakPetLifecycleCoordinator.onDrxGameLaunched(appContext, game.packageName)
+
     withContext(Dispatchers.IO) {
       runCatching {
         repository.insertSessionTimelineEvent(
@@ -1718,10 +1953,33 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
     GameLaunchAutomationReceiver.dispatchGameExitedBroadcast(appContext, active.packageName)
     val endedAt = System.currentTimeMillis()
     val durationMs = (endedAt - active.startedAtMs).coerceAtLeast(1000L)
+    val (trackedPetSession, trackedPetActiveMs) =
+      StreakPetPlaySessionTracker.stopAndSnapshot(active.sessionId)
+    val resolvedPetActiveMs =
+      if (trackedPetSession != null) trackedPetActiveMs else durationMs
+    StreakPetLifecycleCoordinator.onDrxGameEnded(appContext, isHostInForeground = isHostInForeground)
     val snap = _telemetry.value
     val isIndo = userPrefs.value.language == LanguageMode.INDONESIAN
     viewModelScope.launch(Dispatchers.IO) {
       try {
+        val petReward =
+          StreakPetEngine.processLauncherSessionResult(
+            context = appContext,
+            repository = repository,
+            prefs = prefs,
+            sessionId = active.sessionId,
+            gamePackageName = active.packageName,
+            gameName = active.gameName,
+            launchedViaDrx = true,
+            startedAtMs = active.startedAtMs,
+            endedAtMs = endedAt,
+            activePlayMs = resolvedPetActiveMs,
+            nowMs = endedAt,
+          )
+        if (petReward.applied) {
+          StreakPetPlaySessionTracker.publishRewardEvent(petReward)
+          FloatingStreakPetService.notifyRewardReaction(appContext, petReward.speechBubbleText)
+        }
         val peakTemp = maxOf(active.peakTempC, snap.batteryInfo.temperatureC.sanitizeFinite(30f))
         val ramFreeMb = (snap.memoryInfo.availBytes / (1024L * 1024L)).coerceAtLeast(0L)
         val avgUiFps = snap.uiFps.takeIf { it > 0f }
@@ -2172,7 +2430,15 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun onHostAppResumed() {
+    isHostInForeground = true
+    StreakPetPlaySessionTracker.onGameForegroundChanged(inGameForeground = false)
     val cur = userPrefs.value
+    StreakPetLifecycleCoordinator.onHostAppResumed(
+      context = appContext,
+      petEnabled = cur.streakPetEnabled,
+      hasOverlayPermission = tweaksManager.canDrawOverlays(),
+      endGameSessionIfAny = true,
+    )
     if ((cur.floatingAutoGameControlEnabled || SmartFloatingSessionManager.current().hasLiveSession) &&
       FloatingSidebarService.isRunning
     ) {
@@ -2185,7 +2451,13 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun onHostAppBackgrounded() {
+    isHostInForeground = false
     val cur = userPrefs.value
+    StreakPetLifecycleCoordinator.onHostAppBackgrounded(
+      context = appContext,
+      detectedForegroundPkg = lastDetectedForegroundPkg,
+      isGamePkg = _activeSession.value != null,
+    )
     if ((cur.floatingSidebarEnabled || SmartFloatingSessionManager.current().hasLiveSession) &&
       FloatingSidebarService.isRunning
     ) {
@@ -2195,6 +2467,11 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
         }
       runCatching { appContext.startService(intent) }
     }
+  }
+
+  fun onHostAppDestroyed() {
+    isHostInForeground = false
+    StreakPetLifecycleCoordinator.onHostAppDestroyed(appContext)
   }
 
   private fun notifyGameForeground(packageName: String, gameName: String? = null) {
@@ -2256,6 +2533,22 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   fun resetFloatingPosition() {
     viewModelScope.launch {
       prefs.setFloatingPosition(0, 260)
+      notifyFloatingStyleChanged()
+    }
+  }
+
+  fun setFloatingTriggerStyle(style: com.example.data.model.FloatingTriggerStyle) {
+    viewModelScope.launch {
+      prefs.setFloatingTriggerStyle(style)
+      notifyFloatingStyleChanged()
+    }
+  }
+
+  fun setAdaptiveDeviceMode(mode: com.example.data.model.AdaptiveDeviceMode) {
+    viewModelScope.launch {
+      prefs.setAdaptiveDeviceMode(mode)
+      val adaptive = com.example.system.DrxPerformanceEngine.resolveAdaptiveRuntimeConfig(appContext, mode)
+      com.example.system.DrxImageUtils.configureMemoryBudget(adaptive.isLowEndOptimized)
       notifyFloatingStyleChanged()
     }
   }
@@ -3564,6 +3857,7 @@ class DrxMainViewModel(application: Application) : AndroidViewModel(application)
   override fun onCleared() {
     focusTimerJob?.cancel()
     telemetryMonitor.stopFpsMonitoring()
+    runCatching { appContext.unregisterReceiver(streakPetScreenReceiver) }
     super.onCleared()
   }
 }

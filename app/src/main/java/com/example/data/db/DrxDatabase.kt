@@ -28,8 +28,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     RemoteAnnouncementEntity::class,
     InfoLiveItemStateEntity::class,
     PerformanceScanEntity::class,
+    UninstallHistoryEntity::class,
+    AiChatMessageEntity::class,
+    AiGeneratedImageEntity::class,
+    StreakPetProfileEntity::class,
+    StreakPetWardrobeEntity::class,
+    StreakPetLoadoutEntity::class,
+    StreakPetSessionLedgerEntity::class,
+    StreakPetMissionEntity::class,
+    StreakPetAchievementEntity::class,
   ],
-  version = 12,
+  version = 15,
   exportSchema = false,
 )
 abstract class DrxDatabase : RoomDatabase() {
@@ -70,6 +79,14 @@ abstract class DrxDatabase : RoomDatabase() {
   abstract fun infoLiveStateDao(): InfoLiveStateDao
 
   abstract fun performanceScanDao(): PerformanceScanDao
+
+  abstract fun uninstallHistoryDao(): UninstallHistoryDao
+
+  abstract fun aiChatMessageDao(): AiChatMessageDao
+
+  abstract fun aiGeneratedImageDao(): AiGeneratedImageDao
+
+  abstract fun streakPetDao(): StreakPetDao
 
   companion object {
     @Volatile private var INSTANCE: DrxDatabase? = null
@@ -457,6 +474,172 @@ abstract class DrxDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_12_13 =
+      object : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `uninstall_history` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `packageName` TEXT NOT NULL,
+              `appName` TEXT NOT NULL,
+              `versionName` TEXT NOT NULL,
+              `versionCode` INTEGER NOT NULL,
+              `totalPlayTimeMs` INTEGER NOT NULL,
+              `sessionCount` INTEGER NOT NULL,
+              `notesSnapshot` TEXT NOT NULL,
+              `uninstalledAtMs` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `ai_chat_messages` (
+              `id` TEXT NOT NULL PRIMARY KEY,
+              `conversationId` TEXT NOT NULL,
+              `conversationTitle` TEXT NOT NULL,
+              `role` TEXT NOT NULL,
+              `text` TEXT NOT NULL,
+              `modelUsed` TEXT NOT NULL,
+              `createdAtMs` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `ai_generated_images` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `prompt` TEXT NOT NULL,
+              `aspectRatio` TEXT NOT NULL,
+              `resolution` TEXT NOT NULL,
+              `localPath` TEXT NOT NULL,
+              `galleryUri` TEXT NOT NULL,
+              `modelUsed` TEXT NOT NULL,
+              `createdAtMs` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+        }
+      }
+
+    val MIGRATION_13_14 =
+      object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `streak_pet_profile` (
+              `id` INTEGER NOT NULL PRIMARY KEY,
+              `activeCharacterId` TEXT NOT NULL,
+              `level` INTEGER NOT NULL,
+              `totalXp` INTEGER NOT NULL,
+              `currentDailyStreak` INTEGER NOT NULL,
+              `longestDailyStreak` INTEGER NOT NULL,
+              `currentWeeklyStreak` INTEGER NOT NULL,
+              `longestWeeklyStreak` INTEGER NOT NULL,
+              `lastStreakDateKey` TEXT NOT NULL,
+              `lastWeeklyStreakKey` TEXT NOT NULL,
+              `dailyPlayedMinutesToday` INTEGER NOT NULL,
+              `dailyDateKey` TEXT NOT NULL,
+              `dailyTargetBonusClaimedDateKey` TEXT NOT NULL,
+              `weeklyPlayedMinutesThisWeek` INTEGER NOT NULL,
+              `weeklySessionsCountThisWeek` INTEGER NOT NULL,
+              `weeklyKey` TEXT NOT NULL,
+              `totalActivePlaytimeMs` INTEGER NOT NULL,
+              `totalLauncherSessions` INTEGER NOT NULL,
+              `lastActivePlayAtMs` INTEGER NOT NULL,
+              `customPortraitUrisJson` TEXT NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `streak_pet_wardrobe` (
+              `itemId` TEXT NOT NULL PRIMARY KEY,
+              `unlocked` INTEGER NOT NULL,
+              `unlockedAtMs` INTEGER NOT NULL,
+              `unlockSource` TEXT NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `streak_pet_loadouts` (
+              `characterId` TEXT NOT NULL PRIMARY KEY,
+              `outfitId` TEXT,
+              `shirtId` TEXT,
+              `pantsSkirtId` TEXT,
+              `shoesId` TEXT,
+              `hairId` TEXT,
+              `hatId` TEXT,
+              `glassesId` TEXT,
+              `accessoryId` TEXT,
+              `visualEffectId` TEXT,
+              `backgroundAuraId` TEXT,
+              `updatedAtMs` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `streak_pet_session_ledger` (
+              `sessionId` TEXT NOT NULL PRIMARY KEY,
+              `gamePackageName` TEXT NOT NULL,
+              `gameName` TEXT NOT NULL,
+              `launchedViaDrx` INTEGER NOT NULL,
+              `startedAtMs` INTEGER NOT NULL,
+              `endedAtMs` INTEGER NOT NULL,
+              `activePlayMs` INTEGER NOT NULL,
+              `xpAwarded` INTEGER NOT NULL,
+              `bonusXpAwarded` INTEGER NOT NULL,
+              `claimedAtMs` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `streak_pet_missions` (
+              `missionId` TEXT NOT NULL PRIMARY KEY,
+              `weekKey` TEXT NOT NULL,
+              `progressValue` INTEGER NOT NULL,
+              `targetValue` INTEGER NOT NULL,
+              `completed` INTEGER NOT NULL,
+              `rewardClaimed` INTEGER NOT NULL,
+              `updatedAtMs` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `streak_pet_achievements` (
+              `achievementId` TEXT NOT NULL PRIMARY KEY,
+              `unlocked` INTEGER NOT NULL,
+              `unlockedAtMs` INTEGER NOT NULL,
+              `progressValue` INTEGER NOT NULL,
+              `targetValue` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+        }
+      }
+
+    val MIGRATION_14_15 =
+      object : Migration(14, 15) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE `streak_pet_profile` ADD COLUMN `customCharacterNamesJson` TEXT NOT NULL DEFAULT ''"
+          )
+          db.execSQL(
+            "ALTER TABLE `streak_pet_profile` ADD COLUMN `lastBehaviorState` TEXT NOT NULL DEFAULT 'idle'"
+          )
+          db.execSQL(
+            "ALTER TABLE `streak_pet_profile` ADD COLUMN `totalDaysPlayed` INTEGER NOT NULL DEFAULT 0"
+          )
+          db.execSQL(
+            "ALTER TABLE `streak_pet_profile` ADD COLUMN `lastClockSanityMs` INTEGER NOT NULL DEFAULT 0"
+          )
+        }
+      }
+
     fun getInstance(context: Context): DrxDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -478,6 +661,9 @@ abstract class DrxDatabase : RoomDatabase() {
                 MIGRATION_9_10,
                 MIGRATION_10_11,
                 MIGRATION_11_12,
+                MIGRATION_12_13,
+                MIGRATION_13_14,
+                MIGRATION_14_15,
               )
               .build()
               .also { INSTANCE = it }

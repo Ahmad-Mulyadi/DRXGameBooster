@@ -34,9 +34,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GridView
@@ -91,6 +93,7 @@ import com.example.ui.theme.DrxCustomSwitch
 import com.example.ui.theme.DrxDangerButton
 import com.example.ui.theme.DrxGlassCard
 import com.example.ui.theme.DrxHairlineDivider
+import com.example.ui.theme.DrxNotificationBanner
 import com.example.ui.theme.DrxPrimaryButton
 import com.example.ui.theme.DrxScreenHeader
 import com.example.ui.theme.DrxSecondaryButton
@@ -99,6 +102,7 @@ import com.example.ui.theme.DrxStatusPill
 import com.example.ui.theme.DrxTypographyTokens
 import com.example.ui.theme.LocalDrxColors
 import com.example.ui.viewmodel.DrxMainViewModel
+import com.example.ui.viewmodel.UninstallFeedbackStatus
 import kotlin.math.roundToInt
 
 @Composable
@@ -121,6 +125,8 @@ fun GamesScreen(
   val lifecycleOwner = LocalLifecycleOwner.current
   val isIndo = strings.navSettings == "Setelan"
   val archivedGames by viewModel.archivedGames.collectAsStateWithLifecycle()
+  val uninstallHistory by viewModel.uninstallHistory.collectAsStateWithLifecycle()
+  val uninstallFeedbackBanner by viewModel.uninstallFeedbackBanner.collectAsStateWithLifecycle()
 
   var showArchivedTab by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
@@ -287,6 +293,18 @@ fun GamesScreen(
 
     Spacer(Modifier.height(10.dp))
 
+    uninstallFeedbackBanner?.let { banner ->
+      val isSuccess = banner.status == UninstallFeedbackStatus.SUCCESS_ARCHIVED
+      DrxNotificationBanner(
+        title = banner.appName,
+        body = banner.detail,
+        accentColor = if (isSuccess) drxColors.optimalGreen else drxColors.warningAmber,
+        icon = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+        onDismiss = { viewModel.dismissUninstallFeedbackBanner() },
+        modifier = Modifier.padding(bottom = 10.dp).testTag("uninstall_feedback_banner"),
+      )
+    }
+
     if (showArchivedTab) {
       val filteredArchived =
         remember(archivedGames, searchQuery) {
@@ -324,6 +342,8 @@ fun GamesScreen(
         onEditNotes = { notesEditorGame = it },
         onDeleteArchive = { viewModel.deleteArchivedGame(it.packageName) },
         modifier = Modifier.fillMaxSize(),
+        uninstallHistory = uninstallHistory,
+        onDeleteUninstallHistory = { viewModel.deleteUninstallHistoryEntry(it) },
       )
     } else {
       OutlinedTextField(
@@ -952,15 +972,22 @@ fun GamesScreen(
         pendingUninstallConfirmGame = null
         selectedGameForDetails = null
         pendingUninstallPkg = target.packageName
+        viewModel.markPendingUninstallLaunch(target.packageName)
         runCatching {
           val intent = viewModel.tweaksManager.buildUninstallIntent(target.packageName)
           uninstallLauncher.launch(intent)
         }.onFailure {
-          runCatching {
-            val fallback = viewModel.tweaksManager.buildUninstallIntent(target.packageName).apply {
-              addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(fallback)
+          val fallbackStarted =
+            runCatching {
+              val fallback = viewModel.tweaksManager.buildUninstallIntent(target.packageName).apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+              context.startActivity(fallback)
+              true
+            }.getOrDefault(false)
+          if (!fallbackStarted) {
+            pendingUninstallPkg = null
+            viewModel.reportUninstallLaunchFailed(target.packageName, target.appName)
           }
         }
       },

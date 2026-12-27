@@ -200,8 +200,74 @@ test("DRX Control Backend handles health, security, announcements, updates, main
     });
     const getDeleted = await fetch(`${baseUrl}/api/v1/announcements/${annId}`);
     assert.equal(getDeleted.status, 404);
+
+    // 10. AI endpoints return honest status/503 when server GEMINI_API_KEY is unset
+    const aiStatusRes = await fetch(`${baseUrl}/api/v1/ai/status`);
+    assert.equal(aiStatusRes.status, 200);
+    const aiStatusJson = await aiStatusRes.json();
+    assert.equal(aiStatusJson.ok, true);
+    assert.equal(aiStatusJson.configured, false);
+
+    const aiChatRes = await fetch(`${baseUrl}/api/v1/ai/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: "Cek suhu HP" }),
+    });
+    assert.equal(aiChatRes.status, 503);
+
+    const aiImageRes = await fetch(`${baseUrl}/api/v1/ai/image`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: "DRX cyber emblem" }),
+    });
+    assert.equal(aiImageRes.status, 503);
+
+    // 11. Entitlement governance: SPECIAL_ACCOUNT never auto-grants Premium even if tier requested
+    const specialGrant = await ownerClient.request("POST", "/api/v1/admin/entitlements", {
+      body: {
+        userId: "uid_special_account_01",
+        role: "SPECIAL_ACCOUNT",
+        tier: "PRO_LIFETIME",
+        reason: "Restricted policy account",
+      },
+      discordUserId: "111222333444",
+    });
+    assert.equal(specialGrant.entitlement.role, "SPECIAL_ACCOUNT");
+    assert.equal(specialGrant.entitlement.specialPolicyRestricted, true);
+    assert.equal(specialGrant.entitlement.premiumUnlocked, false);
+    assert.equal(specialGrant.entitlement.tier, "FREE");
+
+    const resolvedSpecialRes = await fetch(`${baseUrl}/api/v1/entitlements/resolve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: "uid_special_account_01" }),
+    });
+    const resolvedSpecial = await resolvedSpecialRes.json();
+    assert.equal(resolvedSpecial.role, "SPECIAL_ACCOUNT");
+    assert.equal(resolvedSpecial.specialPolicyRestricted, true);
+    assert.equal(resolvedSpecial.premiumUnlocked, false);
+    assert.equal(resolvedSpecial.tier, "FREE");
+
+    // 12. Admin entitlement resolves server-side without hardcoded emails
+    await ownerClient.request("POST", "/api/v1/admin/entitlements", {
+      body: {
+        userId: "uid_admin_01",
+        role: "ADMIN",
+        reason: "Verified admin",
+      },
+      discordUserId: "111222333444",
+    });
+    const resolvedAdminRes = await fetch(`${baseUrl}/api/v1/entitlements/resolve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: "uid_admin_01" }),
+    });
+    const resolvedAdmin = await resolvedAdminRes.json();
+    assert.equal(resolvedAdmin.role, "ADMIN");
+    assert.equal(resolvedAdmin.premiumUnlocked, true);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+

@@ -24,6 +24,10 @@ class DrxRepository(private val database: DrxDatabase) {
   private val remoteAnnouncementDao = database.remoteAnnouncementDao()
   private val infoLiveStateDao = database.infoLiveStateDao()
   private val performanceScanDao = database.performanceScanDao()
+  private val uninstallHistoryDao = database.uninstallHistoryDao()
+  private val aiChatMessageDao = database.aiChatMessageDao()
+  private val aiGeneratedImageDao = database.aiGeneratedImageDao()
+  private val streakPetDao = database.streakPetDao()
 
   val allGames: Flow<List<GameEntity>> = gameDao.observeAllGames()
   val installedGames: Flow<List<GameEntity>> = gameDao.observeInstalledGames()
@@ -48,6 +52,15 @@ class DrxRepository(private val database: DrxDatabase) {
   val remoteAnnouncements: Flow<List<RemoteAnnouncementEntity>> = remoteAnnouncementDao.observeAll()
   val infoLiveStates: Flow<List<InfoLiveItemStateEntity>> = infoLiveStateDao.observeAll()
   val performanceScans: Flow<List<PerformanceScanEntity>> = performanceScanDao.observeAll()
+  val uninstallHistory: Flow<List<UninstallHistoryEntity>> = uninstallHistoryDao.observeAll()
+  val aiChatMessages: Flow<List<AiChatMessageEntity>> = aiChatMessageDao.observeAll()
+  val aiGeneratedImages: Flow<List<AiGeneratedImageEntity>> = aiGeneratedImageDao.observeAll()
+  val streakPetProfile: Flow<StreakPetProfileEntity?> = streakPetDao.observeProfile()
+  val streakPetWardrobe: Flow<List<StreakPetWardrobeEntity>> = streakPetDao.observeWardrobe()
+  val streakPetLoadouts: Flow<List<StreakPetLoadoutEntity>> = streakPetDao.observeLoadouts()
+  val streakPetSessionLedger: Flow<List<StreakPetSessionLedgerEntity>> = streakPetDao.observeSessionLedger()
+  val streakPetMissions: Flow<List<StreakPetMissionEntity>> = streakPetDao.observeMissions()
+  val streakPetAchievements: Flow<List<StreakPetAchievementEntity>> = streakPetDao.observeAchievements()
 
   suspend fun getNotesSnapshot(): List<GamingNoteEntity> = allNotes.first()
 
@@ -464,6 +477,98 @@ class DrxRepository(private val database: DrxDatabase) {
     performanceScanDao.clearAll()
   }
 
+  suspend fun insertUninstallHistory(item: UninstallHistoryEntity): Long =
+    uninstallHistoryDao.insert(item)
+
+  suspend fun deleteUninstallHistory(id: Long) {
+    uninstallHistoryDao.deleteById(id)
+  }
+
+  suspend fun getAiChatConversation(conversationId: String): List<AiChatMessageEntity> =
+    aiChatMessageDao.getByConversation(conversationId)
+
+  suspend fun upsertAiChatMessage(item: AiChatMessageEntity) {
+    aiChatMessageDao.upsert(item)
+  }
+
+  suspend fun deleteAiChatConversation(conversationId: String) {
+    aiChatMessageDao.deleteConversation(conversationId)
+  }
+
+  suspend fun insertAiGeneratedImage(item: AiGeneratedImageEntity): Long =
+    aiGeneratedImageDao.insert(item)
+
+  suspend fun updateAiImageGalleryUri(id: Long, galleryUri: String) {
+    aiGeneratedImageDao.updateGalleryUri(id, galleryUri)
+  }
+
+  suspend fun deleteAiGeneratedImage(id: Long) {
+    aiGeneratedImageDao.deleteById(id)
+  }
+
+  suspend fun getStreakPetProfileSnapshot(): StreakPetProfileEntity? =
+    streakPetDao.getProfileSnapshot()
+
+  suspend fun upsertStreakPetProfile(profile: StreakPetProfileEntity) {
+    streakPetDao.upsertProfile(profile)
+  }
+
+  suspend fun getStreakPetWardrobeSnapshot(): List<StreakPetWardrobeEntity> =
+    streakPetDao.getWardrobeSnapshot()
+
+  suspend fun insertStreakPetWardrobeIgnore(items: List<StreakPetWardrobeEntity>) {
+    streakPetDao.insertWardrobeIgnore(items)
+  }
+
+  suspend fun upsertStreakPetWardrobeItem(item: StreakPetWardrobeEntity) {
+    streakPetDao.upsertWardrobeItem(item)
+  }
+
+  suspend fun upsertStreakPetWardrobeItems(items: List<StreakPetWardrobeEntity>) {
+    streakPetDao.upsertWardrobeItems(items)
+  }
+
+  suspend fun getStreakPetLoadoutsSnapshot(): List<StreakPetLoadoutEntity> =
+    streakPetDao.getLoadoutsSnapshot()
+
+  suspend fun getStreakPetLoadout(characterId: String): StreakPetLoadoutEntity? =
+    streakPetDao.getLoadoutForCharacter(characterId)
+
+  suspend fun upsertStreakPetLoadout(loadout: StreakPetLoadoutEntity) {
+    streakPetDao.upsertLoadout(loadout)
+  }
+
+  suspend fun upsertStreakPetLoadouts(items: List<StreakPetLoadoutEntity>) {
+    streakPetDao.upsertLoadouts(items)
+  }
+
+  suspend fun getStreakPetSessionLedgerSnapshot(): List<StreakPetSessionLedgerEntity> =
+    streakPetDao.getSessionLedgerSnapshot()
+
+  suspend fun getStreakPetLedgerBySessionId(sessionId: String): StreakPetSessionLedgerEntity? =
+    streakPetDao.getLedgerBySessionId(sessionId)
+
+  suspend fun insertStreakPetSessionLedgerIgnore(entry: StreakPetSessionLedgerEntity): Boolean =
+    streakPetDao.insertSessionLedgerIgnore(entry) != -1L
+
+  suspend fun upsertStreakPetSessionLedgerList(entries: List<StreakPetSessionLedgerEntity>) {
+    streakPetDao.upsertSessionLedgerList(entries)
+  }
+
+  suspend fun getStreakPetMissionsSnapshot(): List<StreakPetMissionEntity> =
+    streakPetDao.getMissionsSnapshot()
+
+  suspend fun upsertStreakPetMissions(items: List<StreakPetMissionEntity>) {
+    streakPetDao.upsertMissions(items)
+  }
+
+  suspend fun getStreakPetAchievementsSnapshot(): List<StreakPetAchievementEntity> =
+    streakPetDao.getAchievementsSnapshot()
+
+  suspend fun upsertStreakPetAchievements(items: List<StreakPetAchievementEntity>) {
+    streakPetDao.upsertAchievements(items)
+  }
+
   suspend fun clearAllData() {
     gameDao.clearAll()
     sessionDao.clearAll()
@@ -484,5 +589,9 @@ class DrxRepository(private val database: DrxDatabase) {
     remoteAnnouncementDao.clearAll()
     infoLiveStateDao.clearAll()
     performanceScanDao.clearAll()
+    uninstallHistoryDao.clearAll()
+    aiChatMessageDao.clearAll()
+    aiGeneratedImageDao.clearAll()
+    streakPetDao.clearSessionLedger()
   }
 }

@@ -22,8 +22,10 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.GameEntity
+import com.example.data.db.UninstallHistoryEntity
 import com.example.i18n.LocalStrings
 import com.example.system.TimeAndSizeFormatters
 import com.example.ui.theme.DrxCustomModal
@@ -61,12 +64,14 @@ fun GamesArchiveSection(
   onEditNotes: (GameEntity) -> Unit,
   onDeleteArchive: (GameEntity) -> Unit,
   modifier: Modifier = Modifier,
+  uninstallHistory: List<UninstallHistoryEntity> = emptyList(),
+  onDeleteUninstallHistory: (Long) -> Unit = {},
 ) {
   val strings = LocalStrings.current
   val drxColors = LocalDrxColors.current
   var pendingDeleteTarget by remember { mutableStateOf<GameEntity?>(null) }
 
-  if (archivedGames.isEmpty()) {
+  if (archivedGames.isEmpty() && uninstallHistory.isEmpty()) {
     DrxGlassCard(modifier = modifier.fillMaxWidth().testTag("archived_games_empty_card")) {
       Column(
         modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -230,6 +235,98 @@ fun GamesArchiveSection(
             onClick = { pendingDeleteTarget = game },
             modifier = Modifier.fillMaxWidth().testTag("archived_delete_${game.packageName}"),
           )
+        }
+      }
+
+      if (uninstallHistory.isNotEmpty()) {
+        item {
+          Spacer(Modifier.height(6.dp))
+          DrxSectionHeader(
+            title = if (isIndo) "Riwayat Uninstall Permanen" else "Persistent Uninstall History",
+            actionLabel = "${uninstallHistory.size}",
+          )
+        }
+        items(uninstallHistory, key = { "hist_${it.id}" }) { entry ->
+          DrxGlassCard(
+            accentColor = drxColors.electricBlue,
+            modifier = Modifier.fillMaxWidth().testTag("uninstall_history_card_${entry.id}"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Default.History,
+                  contentDescription = null,
+                  tint = drxColors.neonCyan,
+                  modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = entry.appName,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = entry.packageName,
+                    style = DrxTypographyTokens.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+              IconButton(
+                onClick = { onDeleteUninstallHistory(entry.id) },
+                modifier = Modifier.size(48.dp).testTag("delete_uninstall_history_${entry.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.DeleteOutline,
+                  contentDescription = if (isIndo) "Hapus riwayat" else "Delete history",
+                  tint = drxColors.alertCrimson,
+                )
+              }
+            }
+            Spacer(Modifier.height(6.dp))
+            val durationTxt =
+              if (entry.totalPlayTimeMs > 0L) TimeAndSizeFormatters.formatDurationReadable(entry.totalPlayTimeMs, isIndo)
+              else strings.lastPlayedNever
+            val verTxt =
+              if (entry.versionName.isNotBlank()) {
+                val c = if (entry.versionCode > 0L) " (#${entry.versionCode})" else ""
+                "v${entry.versionName}$c"
+              } else {
+                strings.notAvailableLabel
+              }
+            val dateTxt = TimeAndSizeFormatters.formatDateTimeWithZone(entry.uninstalledAtMs, isIndo)
+            Text(
+              text = "$verTxt • $durationTxt • ${entry.sessionCount} ${strings.totalSessions}",
+              style = MaterialTheme.typography.labelMedium,
+              color = drxColors.neonCyan,
+            )
+            Text(
+              text = if (isIndo) "Di-uninstall: $dateTxt" else "Uninstalled: $dateTxt",
+              style = DrxTypographyTokens.caption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (entry.notesSnapshot.isNotBlank()) {
+              Spacer(Modifier.height(6.dp))
+              Text(
+                text = entry.notesSnapshot,
+                style = MaterialTheme.typography.bodySmall,
+                color = drxColors.silver,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
         }
       }
     }

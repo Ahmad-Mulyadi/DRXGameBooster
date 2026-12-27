@@ -54,6 +54,11 @@ data class DrxGeminiChatResult(
   val modelUsed: String,
 )
 
+data class DrxStudioImageResult(
+  val file: File,
+  val modelUsed: String,
+)
+
 interface DrxGeminiClient {
   suspend fun streamChatTurn(
     history: List<Pair<String, String>>,
@@ -66,6 +71,17 @@ interface DrxGeminiClient {
     prompt: String,
     outputFile: File,
   ): File
+
+  suspend fun generateStudioImageToFile(
+    prompt: String,
+    aspectRatio: com.example.data.model.AiStudioAspectRatio,
+    resolution: com.example.data.model.AiStudioResolution,
+    outputFile: File,
+    referenceBitmap: Bitmap? = null,
+  ): DrxStudioImageResult {
+    val generated = generateFeatureImageToFile(prompt = prompt, outputFile = outputFile)
+    return DrxStudioImageResult(file = generated, modelUsed = "gemini-nano-banana-2.1")
+  }
 }
 
 class FirebaseDrxGeminiClient : DrxGeminiClient {
@@ -77,7 +93,7 @@ class FirebaseDrxGeminiClient : DrxGeminiClient {
         You are DRXBOT, the official intelligent gaming assistant inside DRXGameBooster on Android.
         Your identity:
         - Your name is DRXBOT. Always refer to yourself as DRXBOT when asked.
-        - You specialize in Android gaming optimization, FPS stability, thermal throttling prevention, network ping/jitter troubleshooting, battery health, and DRXGameBooster tools (FPS Performance Engine, Floating HUD, Thermal Guard, Lag Detective, Update Center, Info Live, Theme Studio).
+        - You specialize in Android gaming optimization, FPS stability, thermal throttling prevention, network ping/jitter troubleshooting, battery health, and DRXGameBooster tools (FPS Performance Engine, Floating HUD, Thermal Guard, Lag Detective, Update Center, Info Live, Theme Studio, AI Image Studio).
         Honesty & safety rules:
         - Never claim Android third-party apps can rootless overclock CPUs/GPUs, inject memory into games, edit game/OBB files, or read another game's internal FPS. Explain real Android mechanisms (ADPF PerformanceHintManager, Display.Mode refresh rate, thermal management, DND, cache trim, memory readiness).
         - Respond concisely, clearly, and practically in the same language as the user's message (Indonesian or English).
@@ -107,15 +123,37 @@ class FirebaseDrxGeminiClient : DrxGeminiClient {
   }
 
   private val imageGenModel: GenerativeModel by lazy {
-    Firebase.ai.generativeModel(
+    createStudioImageModel(
+      aspectRatio = com.example.data.model.AiStudioAspectRatio.LANDSCAPE_16_9,
+      resolution = com.example.data.model.AiStudioResolution.RES_1K,
+    )
+  }
+
+  private fun createStudioImageModel(
+    aspectRatio: com.example.data.model.AiStudioAspectRatio,
+    resolution: com.example.data.model.AiStudioResolution,
+  ): GenerativeModel {
+    val sdkAspect =
+      when (aspectRatio) {
+        com.example.data.model.AiStudioAspectRatio.SQUARE_1_1 -> AspectRatio.SQUARE_1x1
+        com.example.data.model.AiStudioAspectRatio.LANDSCAPE_16_9 -> AspectRatio.LANDSCAPE_16x9
+        com.example.data.model.AiStudioAspectRatio.PORTRAIT_9_16 -> AspectRatio.PORTRAIT_9x16
+        com.example.data.model.AiStudioAspectRatio.CLASSIC_4_3 -> AspectRatio.LANDSCAPE_4x3
+      }
+    val sdkSize =
+      when (resolution) {
+        com.example.data.model.AiStudioResolution.RES_1K -> ImageSize.SIZE_1K
+        com.example.data.model.AiStudioResolution.RES_2K -> ImageSize.SIZE_2K
+      }
+    return Firebase.ai.generativeModel(
       modelName = "gemini-nano-banana-2.1",
       generationConfig =
         generationConfig {
           responseModalities = listOf(ResponseModality.IMAGE)
           imageConfig =
             ImageConfig.builder()
-              .setAspectRatio(AspectRatio.LANDSCAPE_16x9)
-              .setImageSize(ImageSize.SIZE_1K)
+              .setAspectRatio(sdkAspect)
+              .setImageSize(sdkSize)
               .build()
         },
     )
@@ -207,13 +245,65 @@ class FirebaseDrxGeminiClient : DrxGeminiClient {
         imagePart?.image
           ?: throw IllegalStateException("Gemini image model did not return an image.")
       }
+    return writeBitmapAtomicPng(bitmap, outputFile)
+  }
 
-    return withContext(Dispatchers.IO) {
+  override suspend fun generateStudioImageToFile(
+    prompt: String,
+    aspectRatio: com.example.data.model.AiStudioAspectRatio,
+    resolution: com.example.data.model.AiStudioResolution,
+    outputFile: File,
+    referenceBitmap: Bitmap?,
+  ): DrxStudioImageResult {
+    val model = createStudioImageModel(aspectRatio = aspectRatio, resolution = resolution)
+    val bitmap: Bitmap =
+      withTimeout(IMAGE_TIMEOUT_MS) {
+        val response =
+          if (referenceBitmap != null) {
+            val scaledRef = scaleBitmapForInlineLimit(referenceBitmap, 1280)
+            model.generateContent(
+              content {
+                image(scaledRef)
+                text(prompt)
+              }
+            )
+          } else {
+            model.generateContent(prompt)
+          }
+        val imagePart =
+          response.candidates
+            .firstOrNull()
+            ?.content
+            ?.parts
+            ?.filterIsInstance<ImagePart>()
+            ?.firstOrNull()
+        imagePart?.image
+          ?: throw IllegalStateException("Gemini Nano Banana 2.1 did not return an image.")
+      }
+    val saved = writeBitmapAtomicPng(bitmap, outputFile)
+    return DrxStudioImageResult(file = saved, modelUsed = "gemini-nano-banana-2.1")
+  }
+
+  private fun scaleBitmapForInlineLimit(source: Bitmap, maxDim: Int): Bitmap {
+    val w = source.width
+    val h = source.height
+    if (w <= maxDim && h <= maxDim) return source
+    val scale = maxDim.toFloat() / maxOf(w, h).toFloat()
+    return Bitmap.createScaledBitmap(
+      source,
+      (w * scale).toInt().coerceAtLeast(64),
+      (h * scale).toInt().coerceAtLeast(64),
+      true,
+    )
+  }
+
+  private suspend fun writeBitmapAtomicPng(bitmap: Bitmap, outputFile: File): File =
+    withContext(Dispatchers.IO) {
       outputFile.parentFile?.mkdirs()
       val tempFile = File(outputFile.parentFile, "${outputFile.name}.tmp")
       FileOutputStream(tempFile).use { out ->
         if (!bitmap.compress(Bitmap.CompressFormat.PNG, 92, out)) {
-          throw IllegalStateException("Failed to encode generated feature image.")
+          throw IllegalStateException("Failed to encode generated image.")
         }
       }
       if (outputFile.exists()) {
@@ -225,7 +315,6 @@ class FirebaseDrxGeminiClient : DrxGeminiClient {
       }
       outputFile
     }
-  }
 }
 
 object DrxUpdateImagePromptBuilder {

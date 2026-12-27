@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class StartupPerformanceTier(
   val labelId: String,
@@ -203,6 +204,8 @@ data class DrxStartupEngineState(
   val stages: List<StartupStageProgress> = DrxSmartStartupEngine.initialStages(),
   val diagnosticLogs: List<StartupDiagnosticEntry> = emptyList(),
   val totalElapsedMs: Long = 0L,
+  val hasTimedOut: Boolean = false,
+  val startupErrorMessage: String? = null,
 )
 
 data class StartupUpdateCheckSnapshot(
@@ -268,9 +271,36 @@ class DrxSmartStartupEngine(
     }
   }
 
+  fun continueWithSafeFallback() {
+    val cur = _state.value
+    _state.value =
+      cur.copy(
+        isRunning = false,
+        isMandatoryReady = true,
+        isSystemReady = false,
+        progress = 1f,
+        currentStage = StartupStageId.READY,
+        currentStageTitleId = StartupStageId.READY.titleId,
+        currentStageTitleEn = StartupStageId.READY.titleEn,
+        currentItemLabelId = "Masuk dalam mode aman",
+        currentItemLabelEn = "Continuing in safe fallback mode",
+      )
+  }
+
+  suspend fun retryStartup(
+    hooks: StartupExecutionHooks,
+    timeoutMs: Long = 15_000L,
+  ): DrxStartupEngineState {
+    runMutex.withLock {
+      hasCompletedOrRunning = false
+    }
+    return startIfNeeded(hooks = hooks, forceReplayForTest = true, timeoutMs = timeoutMs)
+  }
+
   suspend fun startIfNeeded(
     hooks: StartupExecutionHooks,
     forceReplayForTest: Boolean = false,
+    timeoutMs: Long = 15_000L,
   ): DrxStartupEngineState {
     runMutex.withLock {
       val current = _state.value
@@ -335,71 +365,142 @@ class DrxSmartStartupEngine(
         stages = initialStages,
         diagnosticLogs = emptyList(),
         totalElapsedMs = 0L,
+        hasTimedOut = false,
+        startupErrorMessage = null,
       )
 
     val totalWeight = allTasks.sumOf { it.spec.weight.toDouble() }.toFloat().coerceAtLeast(1f)
     val maxConcurrency = deviceProfile.tier.maxParallelTasks.coerceIn(1, 4)
 
     return withContext(ioDispatcher) {
-      // STAGE 1: PEMERIKSAAN PEMBARUAN (sequential due to strict causal order)
-      executeStageTasks(
-        stageId = StartupStageId.UPDATE_CHECK,
-        tasks = stage1Tasks,
-        deviceProfile = deviceProfile,
-        parallelLimit = 1,
-        totalWeight = totalWeight,
-      )
-
-      // STAGE 2: MEMUAT DATA (parallel adaptive to CPU/RAM tier)
-      executeStageTasks(
-        stageId = StartupStageId.LOAD_DATA,
-        tasks = stage2Tasks,
-        deviceProfile = deviceProfile,
-        parallelLimit = maxConcurrency,
-        totalWeight = totalWeight,
-      )
-
-      // STAGE 3: MEMUAT TAMPILAN (parallel adaptive to CPU/RAM tier)
-      executeStageTasks(
-        stageId = StartupStageId.LOAD_UI,
-        tasks = stage3Tasks,
-        deviceProfile = deviceProfile,
-        parallelLimit = maxConcurrency,
-        totalWeight = totalWeight,
-      )
-
-      // STAGE 4: MEMUAT FITUR (parallel adaptive, optional failures isolated)
-      executeStageTasks(
-        stageId = StartupStageId.LOAD_FEATURES,
-        tasks = stage4Tasks,
-        deviceProfile = deviceProfile,
-        parallelLimit = maxConcurrency,
-        totalWeight = totalWeight,
-      )
-
-      val elapsed = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(1L)
-      val finalState =
-        stateMutationMutex.withLock {
-          val s = _state.value
-          val readyState =
-            s.copy(
-              isRunning = false,
-              isMandatoryReady = true,
-              isSystemReady = true,
-              progress = 1f,
-              currentStage = StartupStageId.READY,
-              currentStageTitleId = StartupStageId.READY.titleId,
-              currentStageTitleEn = StartupStageId.READY.titleEn,
-              currentItemLabelId = "DRX SYSTEM READY",
-              currentItemLabelEn = "DRX SYSTEM READY",
-              totalElapsedMs = elapsed,
+      val effectiveTimeoutMs = timeoutMs.coerceAtLeast(250L)
+      try {
+        val completedWithinTimeout =
+          withTimeoutOrNull(effectiveTimeoutMs) {
+            // STAGE 1: PEMERIKSAAN PEMBARUAN (sequential due to strict causal order)
+            executeStageTasks(
+              stageId = StartupStageId.UPDATE_CHECK,
+              tasks = stage1Tasks,
+              deviceProfile = deviceProfile,
+              parallelLimit = 1,
+              totalWeight = totalWeight,
             )
-          _state.value = readyState
-          readyState
+
+            // STAGE 2: MEMUAT DATA (parallel adaptive to CPU/RAM tier)
+            executeStageTasks(
+              stageId = StartupStageId.LOAD_DATA,
+              tasks = stage2Tasks,
+              deviceProfile = deviceProfile,
+              parallelLimit = maxConcurrency,
+              totalWeight = totalWeight,
+            )
+
+            // STAGE 3: MEMUAT TAMPILAN (parallel adaptive to CPU/RAM tier)
+            executeStageTasks(
+              stageId = StartupStageId.LOAD_UI,
+              tasks = stage3Tasks,
+              deviceProfile = deviceProfile,
+              parallelLimit = maxConcurrency,
+              totalWeight = totalWeight,
+            )
+
+            // STAGE 4: MEMUAT FITUR (parallel adaptive, optional failures isolated)
+            executeStageTasks(
+              stageId = StartupStageId.LOAD_FEATURES,
+              tasks = stage4Tasks,
+              deviceProfile = deviceProfile,
+              parallelLimit = maxConcurrency,
+              totalWeight = totalWeight,
+            )
+            true
+          } == true
+
+        val elapsed = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(1L)
+        if (!completedWithinTimeout) {
+          val timeoutState =
+            stateMutationMutex.withLock {
+              val s = _state.value
+              val entry =
+                StartupDiagnosticEntry(
+                  timestampMs = System.currentTimeMillis(),
+                  stageId = s.currentStage,
+                  component = "StartupWatchdog",
+                  status = StartupStepStatus.WARNING_FALLBACK,
+                  message = "Startup timeout exceeded (${effectiveTimeoutMs}ms)",
+                )
+              val next =
+                s.copy(
+                  isRunning = false,
+                  hasTimedOut = true,
+                  startupErrorMessage = "Initialization timed out after ${effectiveTimeoutMs / 1000L}s",
+                  diagnosticLogs = (s.diagnosticLogs + entry).takeLast(40),
+                  totalElapsedMs = elapsed,
+                )
+              _state.value = next
+              next
+            }
+          runMutex.withLock { hasCompletedOrRunning = false }
+          writeDiagnosticSummaryToDisk(timeoutState)
+          return@withContext timeoutState
         }
 
-      writeDiagnosticSummaryToDisk(finalState)
-      finalState
+        val finalState =
+          stateMutationMutex.withLock {
+            val s = _state.value
+            val readyState =
+              s.copy(
+                isRunning = false,
+                isMandatoryReady = true,
+                isSystemReady = true,
+                progress = 1f,
+                currentStage = StartupStageId.READY,
+                currentStageTitleId = StartupStageId.READY.titleId,
+                currentStageTitleEn = StartupStageId.READY.titleEn,
+                currentItemLabelId = "DRX SYSTEM READY",
+                currentItemLabelEn = "DRX SYSTEM READY",
+                totalElapsedMs = elapsed,
+                hasTimedOut = false,
+                startupErrorMessage = null,
+              )
+            _state.value = readyState
+            readyState
+          }
+
+        writeDiagnosticSummaryToDisk(finalState)
+        finalState
+      } catch (ce: CancellationException) {
+        runMutex.withLock { hasCompletedOrRunning = false }
+        throw ce
+      } catch (t: Throwable) {
+        val elapsed = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(1L)
+        val errMsg = t.message?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
+        val errState =
+          stateMutationMutex.withLock {
+            val s = _state.value
+            val entry =
+              StartupDiagnosticEntry(
+                timestampMs = System.currentTimeMillis(),
+                stageId = s.currentStage,
+                component = "StartupEngine",
+                status = StartupStepStatus.WARNING_FALLBACK,
+                message = errMsg,
+                throwableClass = t::class.java.simpleName,
+              )
+            val next =
+              s.copy(
+                isRunning = false,
+                hasTimedOut = false,
+                startupErrorMessage = errMsg,
+                diagnosticLogs = (s.diagnosticLogs + entry).takeLast(40),
+                totalElapsedMs = elapsed,
+              )
+            _state.value = next
+            next
+          }
+        runMutex.withLock { hasCompletedOrRunning = false }
+        writeDiagnosticSummaryToDisk(errState)
+        errState
+      }
     }
   }
 

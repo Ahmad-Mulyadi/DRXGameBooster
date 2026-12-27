@@ -6,11 +6,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.data.model.DrxPremiumCatalog
+import com.example.data.model.AccountEntitlementRole
 import com.example.data.model.PremiumAccountProfile
-import com.example.data.model.PremiumOrderRecord
 import com.example.data.model.PremiumPlanOption
+import com.example.data.model.PremiumTier
 import com.example.data.model.PremiumUiState
+import com.example.data.model.PremiumUnlockSource
+import com.example.data.prefs.DrxPreferences
 import com.example.data.remote.GoogleSignInManager
 import com.example.data.remote.PremiumRepository
 import com.google.firebase.auth.FirebaseAuth
@@ -22,7 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -30,6 +32,7 @@ import kotlinx.coroutines.launch
 class DrxPremiumViewModel(
   private val currentUid: String?,
   private val repository: PremiumRepository,
+  private val prefsStore: DrxPreferences? = null,
 ) : ViewModel() {
 
   private val _isAuthBusy = MutableStateFlow(false)
@@ -41,6 +44,8 @@ class DrxPremiumViewModel(
   private val _feedbackBanner = MutableStateFlow<Pair<String, Boolean>?>(null)
   val feedbackBanner: StateFlow<Pair<String, Boolean>?> = _feedbackBanner.asStateFlow()
 
+  private val _serverPolicyOverride = MutableStateFlow<PremiumRepository.AccountPolicyResolution?>(null)
+
   val uiState: StateFlow<PremiumUiState> =
     if (currentUid.isNullOrBlank()) {
       MutableStateFlow<PremiumUiState>(PremiumUiState.SignedOut).asStateFlow()
@@ -48,10 +53,29 @@ class DrxPremiumViewModel(
       combine(
         repository.observeAccountProfile(currentUid),
         repository.observeOrderHistory(currentUid),
-      ) { profile, orders ->
+        _serverPolicyOverride,
+      ) { profile, orders, serverPolicy ->
+        val baseProfile = profile ?: buildFallbackProfileForUid(currentUid)
         val resolvedProfile =
-          profile
-            ?: buildFallbackProfileForUid(currentUid)
+          when {
+            baseProfile.isSpecialPolicyRestricted() || serverPolicy?.specialPolicyRestricted == true ->
+              baseProfile.copy(
+                role = AccountEntitlementRole.SPECIAL_ACCOUNT.name,
+                specialPolicyRestricted = true,
+                tier = PremiumTier.FREE.name,
+                premiumUnlocked = false,
+                permanent = false,
+                unlockSource = PremiumUnlockSource.NONE.name,
+                activePlanLabel = "Special Policy Account",
+                expiryEpochMs = 0L,
+                policyReason =
+                  serverPolicy?.reason?.takeIf { it.isNotBlank() }
+                    ?: "Akun ini tunduk pada kebijakan Special Account dan tidak dapat memperoleh akses Premium.",
+              )
+            serverPolicy?.role == AccountEntitlementRole.ADMIN ->
+              baseProfile.copy(role = AccountEntitlementRole.ADMIN.name)
+            else -> baseProfile
+          }
         PremiumUiState.Ready(profile = resolvedProfile, orders = orders) as PremiumUiState
       }
         .catch { error ->
@@ -88,6 +112,20 @@ class DrxPremiumViewModel(
       }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
 
+  val isSpecialAccountRestricted: StateFlow<Boolean> =
+    uiState
+      .map { state ->
+        (state as? PremiumUiState.Ready)?.profile?.isSpecialPolicyRestricted() == true
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+  val resolvedRole: StateFlow<AccountEntitlementRole> =
+    uiState
+      .map { state ->
+        (state as? PremiumUiState.Ready)?.profile?.resolvedRole() ?: AccountEntitlementRole.FREE
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), AccountEntitlementRole.FREE)
+
   init {
     if (!currentUid.isNullOrBlank()) {
       syncAccountProfile()
@@ -114,7 +152,16 @@ class DrxPremiumViewModel(
   fun syncAccountProfile() {
     if (currentUid.isNullOrBlank()) return
     viewModelScope.launch {
-      val result = repository.syncSignedInUserProfile()
+      val currentPrefs = prefsStore?.prefsFlow?.firstOrNull()
+      val result = repository.syncSignedInUserProfile(currentPrefs)
+      result.onSuccess { profile ->
+        _serverPolicyOverride.value =
+          PremiumRepository.AccountPolicyResolution(
+            role = profile.resolvedRole(),
+            specialPolicyRestricted = profile.isSpecialPolicyRestricted(),
+            reason = profile.policyReason,
+          )
+      }
       if (result.isFailure) {
         val msg = result.exceptionOrNull()?.localizedMessage ?: "Sinkronisasi akun gagal."
         _feedbackBanner.value = msg to true
@@ -152,6 +199,7 @@ class DrxPremiumViewModel(
       scope = viewModelScope,
       onSignOutComplete = {
         _isAuthBusy.value = false
+        _serverPolicyOverride.value = null
         _feedbackBanner.value =
           (if (isIndo) "Akun Google telah keluar." else "Signed out of Google account.") to false
       },
@@ -165,10 +213,17 @@ class DrxPremiumViewModel(
         else "Please sign in with a Google account before purchasing Premium.") to true
       return
     }
+    if (isSpecialAccountRestricted.value) {
+      _feedbackBanner.value =
+        (if (isIndo) "Akun Special Account dibatasi oleh kebijakan server dan tidak dapat membuka Premium."
+        else "This Special Account is restricted by server policy and cannot unlock Premium.") to true
+      return
+    }
     if (_isMutationBusy.value) return
     viewModelScope.launch {
       _isMutationBusy.value = true
-      val res = repository.purchasePlan(plan)
+      val currentPrefs = prefsStore?.prefsFlow?.firstOrNull()
+      val res = repository.purchasePlan(plan, prefs = currentPrefs)
       _isMutationBusy.value = false
       if (res.isSuccess) {
         _feedbackBanner.value =
@@ -189,10 +244,17 @@ class DrxPremiumViewModel(
         else "Google Sign-In is required before redeeming a promo code.") to true
       return
     }
+    if (isSpecialAccountRestricted.value) {
+      _feedbackBanner.value =
+        (if (isIndo) "Penukaran kode promo dinonaktifkan untuk akun Special Account."
+        else "Promo code redemption is disabled for Special Account policies.") to true
+      return
+    }
     if (code.isBlank() || _isMutationBusy.value) return
     viewModelScope.launch {
       _isMutationBusy.value = true
-      val res = repository.redeemPromoCode(code)
+      val currentPrefs = prefsStore?.prefsFlow?.firstOrNull()
+      val res = repository.redeemPromoCode(code, prefs = currentPrefs)
       _isMutationBusy.value = false
       if (res.isSuccess) {
         _feedbackBanner.value =
@@ -200,8 +262,9 @@ class DrxPremiumViewModel(
           else "Promo code redeemed! DRX Pro Yearly is now active.") to false
       } else {
         _feedbackBanner.value =
-          (if (isIndo) "Kode promo tidak valid. Coba DRXPRO2026."
-          else "Invalid promo code. Try DRXPRO2026.") to true
+          (res.exceptionOrNull()?.localizedMessage
+            ?: if (isIndo) "Kode promo tidak valid. Coba DRXPRO2026."
+            else "Invalid promo code. Try DRXPRO2026.") to true
       }
     }
   }
@@ -214,9 +277,11 @@ class DrxPremiumViewModel(
     fun factory(context: Context, uid: String?): ViewModelProvider.Factory =
       viewModelFactory {
         initializer {
+          val appCtx = context.applicationContext
           DrxPremiumViewModel(
             currentUid = uid,
-            repository = PremiumRepository(context.applicationContext),
+            repository = PremiumRepository(appCtx),
+            prefsStore = DrxPreferences(appCtx),
           )
         }
       }

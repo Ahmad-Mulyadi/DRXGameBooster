@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.FloatingTriggerStyle
 import com.example.data.model.HudDisplayMode
 import com.example.data.model.LanguageMode
 import com.example.data.model.SystemTelemetry
@@ -677,9 +678,9 @@ fun FloatingSidebarScreen(
           else "90-Second Smart Session & Auto-Hide Rule",
         body =
           if (isIndo) {
-            "Saat berpindah ke Home, WhatsApp, atau aplikasi lain, HUD langsung disembunyikan & menghitung mundur 90 detik. Kembali ke game dalam 90 detik memulihkan HUD otomatis; lewat 90 detik sesi berakhir & layanan berhenti. Panel notifikasi, keyboard, atau layar mati tidak mengakhiri sesi."
+            "Membuka aplikasi (mis. WhatsApp/Browser) langsung dari Peluncur Floating HUD mempertahankan HUD tetap aktif. Namun berpindah langsung ke Home atau aplikasi lain di luar HUD menyembunyikan HUD dan memulai hitung mundur 90 detik."
           } else {
-            "Switching to Home, WhatsApp, or another app hides the HUD immediately and starts a 90s countdown. Returning to your game within 90s restores the HUD automatically; after 90s the session ends and stops the service. Notification shade, keyboard, or screen lock never terminate active gameplay."
+            "Opening apps (e.g., WhatsApp/Browser) directly from the Floating HUD launcher keeps the HUD active. Switching directly to Home or unrelated apps hides the HUD and starts the 90s exit countdown."
           },
         accentColor = drxColors.neonCyan,
         icon = Icons.Default.Info,
@@ -719,6 +720,23 @@ fun FloatingSidebarScreen(
             onCheckedChange = { viewModel.setFloatingSidebar(it) },
             modifier = Modifier.testTag("floating_sidebar_switch"),
           )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text(
+          text = if (isIndo) "Gaya Pemicu Floating HUD" else "Floating HUD Trigger Style",
+          style = MaterialTheme.typography.titleMedium,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FloatingTriggerStyle.entries.forEach { triggerStyle ->
+            DrxFilterPill(
+              label = if (isIndo) triggerStyle.labelId else triggerStyle.labelEn,
+              selected = prefs.floatingTriggerStyle == triggerStyle,
+              onClick = { viewModel.setFloatingTriggerStyle(triggerStyle) },
+              modifier = Modifier.weight(1f).testTag("trigger_style_${triggerStyle.id}"),
+            )
+          }
         }
 
         Spacer(Modifier.height(14.dp))

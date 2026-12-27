@@ -11,9 +11,11 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AdaptiveDeviceMode
 import com.example.data.model.AnimationIntensity
 import com.example.data.model.DrxThemePreset
 import com.example.data.model.FloatingPanelStyle
+import com.example.data.model.FloatingTriggerStyle
 import com.example.data.model.FpsStabilityMode
 import com.example.data.model.GamingProfile
 import com.example.data.model.HudDisplayMode
@@ -196,6 +198,22 @@ data class DrxUserPrefs(
   // v1.50.0 Performance Engine & Theme HUD Sync
   val hudFollowAppTheme: Boolean = true,
   val fpsStabilityMode: FpsStabilityMode = FpsStabilityMode.BALANCED,
+  // v1.60.0 Adaptive Device Mode, Gaming Orb & AI Studio Usage
+  val adaptiveDeviceMode: AdaptiveDeviceMode = AdaptiveDeviceMode.AUTO,
+  val floatingTriggerStyle: FloatingTriggerStyle = FloatingTriggerStyle.GAMING_ORB,
+  val aiPromptUsageCount: Int = 0,
+  // DRX Streak Pet companion settings
+  val streakPetEnabled: Boolean = true,
+  val streakPetPosX: Int = -1,
+  val streakPetPosY: Int = -1,
+  val streakPetSizeScale: Float = 1.0f,
+  val streakPetAlpha: Float = 1.0f,
+  val streakPetWardrobeBgId: String = "drx_neon",
+  val streakPetDailyMinMinutes: Int = 10,
+  val streakPetAnimationsEnabled: Boolean = true,
+  val streakPetAutoHideInGames: Boolean = true,
+  val streakPetSpeechBubblesEnabled: Boolean = true,
+  val streakPetLastNotifiedAtMs: Long = 0L,
 ) {
   fun resolveProfileConfig(profile: GamingProfile = activeProfile): ProfileConfig =
     when (profile) {
@@ -392,6 +410,20 @@ class DrxPreferences(private val context: Context) {
     val AUTO_FPS_BOOSTER_ENABLED = booleanPreferencesKey("auto_fps_booster_enabled")
     val HUD_FOLLOW_APP_THEME = booleanPreferencesKey("hud_follow_app_theme")
     val FPS_STABILITY_MODE = stringPreferencesKey("fps_stability_mode")
+    val ADAPTIVE_DEVICE_MODE = stringPreferencesKey("adaptive_device_mode")
+    val FLOATING_TRIGGER_STYLE = stringPreferencesKey("floating_trigger_style")
+    val AI_PROMPT_USAGE_COUNT = intPreferencesKey("ai_prompt_usage_count")
+    val STREAK_PET_ENABLED = booleanPreferencesKey("streak_pet_enabled")
+    val STREAK_PET_POS_X = intPreferencesKey("streak_pet_pos_x")
+    val STREAK_PET_POS_Y = intPreferencesKey("streak_pet_pos_y")
+    val STREAK_PET_SIZE_SCALE = floatPreferencesKey("streak_pet_size_scale")
+    val STREAK_PET_ALPHA = floatPreferencesKey("streak_pet_alpha")
+    val STREAK_PET_WARDROBE_BG = stringPreferencesKey("streak_pet_wardrobe_bg")
+    val STREAK_PET_DAILY_MIN_MINUTES = intPreferencesKey("streak_pet_daily_min_minutes")
+    val STREAK_PET_ANIMATIONS_ENABLED = booleanPreferencesKey("streak_pet_animations_enabled")
+    val STREAK_PET_AUTO_HIDE_IN_GAMES = booleanPreferencesKey("streak_pet_auto_hide_in_games")
+    val STREAK_PET_SPEECH_BUBBLES = booleanPreferencesKey("streak_pet_speech_bubbles")
+    val STREAK_PET_LAST_NOTIFIED_MS = longPreferencesKey("streak_pet_last_notified_ms")
   }
 
   val prefsFlow: Flow<DrxUserPrefs> =
@@ -555,6 +587,20 @@ class DrxPreferences(private val context: Context) {
         autoFpsBoosterEnabled = p[Keys.AUTO_FPS_BOOSTER_ENABLED] ?: true,
         hudFollowAppTheme = p[Keys.HUD_FOLLOW_APP_THEME] ?: true,
         fpsStabilityMode = FpsStabilityMode.fromId(p[Keys.FPS_STABILITY_MODE] ?: ""),
+        adaptiveDeviceMode = AdaptiveDeviceMode.fromId(p[Keys.ADAPTIVE_DEVICE_MODE] ?: ""),
+        floatingTriggerStyle = FloatingTriggerStyle.fromId(p[Keys.FLOATING_TRIGGER_STYLE] ?: ""),
+        aiPromptUsageCount = (p[Keys.AI_PROMPT_USAGE_COUNT] ?: 0).coerceAtLeast(0),
+        streakPetEnabled = p[Keys.STREAK_PET_ENABLED] ?: true,
+        streakPetPosX = p[Keys.STREAK_PET_POS_X] ?: -1,
+        streakPetPosY = p[Keys.STREAK_PET_POS_Y] ?: -1,
+        streakPetSizeScale = (p[Keys.STREAK_PET_SIZE_SCALE] ?: 1.0f).coerceIn(0.65f, 1.45f),
+        streakPetAlpha = (p[Keys.STREAK_PET_ALPHA] ?: 1.0f).coerceIn(0.35f, 1.0f),
+        streakPetWardrobeBgId = p[Keys.STREAK_PET_WARDROBE_BG] ?: "drx_neon",
+        streakPetDailyMinMinutes = (p[Keys.STREAK_PET_DAILY_MIN_MINUTES] ?: 10).coerceIn(1, 60),
+        streakPetAnimationsEnabled = p[Keys.STREAK_PET_ANIMATIONS_ENABLED] ?: true,
+        streakPetAutoHideInGames = p[Keys.STREAK_PET_AUTO_HIDE_IN_GAMES] ?: true,
+        streakPetSpeechBubblesEnabled = p[Keys.STREAK_PET_SPEECH_BUBBLES] ?: true,
+        streakPetLastNotifiedAtMs = p[Keys.STREAK_PET_LAST_NOTIFIED_MS] ?: 0L,
       )
     }
 
@@ -1213,6 +1259,73 @@ class DrxPreferences(private val context: Context) {
 
   suspend fun setFpsStabilityMode(mode: FpsStabilityMode) {
     context.drxDataStore.edit { it[Keys.FPS_STABILITY_MODE] = mode.id }
+  }
+
+  suspend fun setAdaptiveDeviceMode(mode: AdaptiveDeviceMode) {
+    context.drxDataStore.edit { it[Keys.ADAPTIVE_DEVICE_MODE] = mode.id }
+  }
+
+  suspend fun setFloatingTriggerStyle(style: FloatingTriggerStyle) {
+    context.drxDataStore.edit { it[Keys.FLOATING_TRIGGER_STYLE] = style.id }
+  }
+
+  suspend fun incrementAiPromptUsage(): Int {
+    var updated = 0
+    context.drxDataStore.edit { p ->
+      updated = ((p[Keys.AI_PROMPT_USAGE_COUNT] ?: 0) + 1).coerceAtLeast(1)
+      p[Keys.AI_PROMPT_USAGE_COUNT] = updated
+    }
+    return updated
+  }
+
+  suspend fun setStreakPetEnabled(enabled: Boolean) {
+    context.drxDataStore.edit { it[Keys.STREAK_PET_ENABLED] = enabled }
+  }
+
+  suspend fun setStreakPetPosition(x: Int, y: Int) {
+    context.drxDataStore.edit { p ->
+      p[Keys.STREAK_PET_POS_X] = x
+      p[Keys.STREAK_PET_POS_Y] = y
+    }
+  }
+
+  suspend fun resetStreakPetPosition() {
+    context.drxDataStore.edit { p ->
+      p[Keys.STREAK_PET_POS_X] = -1
+      p[Keys.STREAK_PET_POS_Y] = -1
+    }
+  }
+
+  suspend fun setStreakPetSizeScale(scale: Float) {
+    context.drxDataStore.edit { it[Keys.STREAK_PET_SIZE_SCALE] = scale.coerceIn(0.65f, 1.45f) }
+  }
+
+  suspend fun setStreakPetAlpha(alpha: Float) {
+    context.drxDataStore.edit { it[Keys.STREAK_PET_ALPHA] = alpha.coerceIn(0.35f, 1.0f) }
+  }
+
+  suspend fun setStreakPetWardrobeBgId(themeId: String) {
+    context.drxDataStore.edit { it[Keys.STREAK_PET_WARDROBE_BG] = themeId }
+  }
+
+  suspend fun setStreakPetDailyMinMinutes(minutes: Int) {
+    context.drxDataStore.edit { it[Keys.STREAK_PET_DAILY_MIN_MINUTES] = minutes.coerceIn(1, 60) }
+  }
+
+  suspend fun setStreakPetAnimationsEnabled(enabled: Boolean) {
+    context.drxDataStore.edit { it[Keys.STREAK_PET_ANIMATIONS_ENABLED] = enabled }
+  }
+
+  suspend fun setStreakPetAutoHideInGames(enabled: Boolean) {
+    context.drxDataStore.edit { it[Keys.STREAK_PET_AUTO_HIDE_IN_GAMES] = enabled }
+  }
+
+  suspend fun setStreakPetSpeechBubblesEnabled(enabled: Boolean) {
+    context.drxDataStore.edit { it[Keys.STREAK_PET_SPEECH_BUBBLES] = enabled }
+  }
+
+  suspend fun setStreakPetLastNotifiedAtMs(timestampMs: Long) {
+    context.drxDataStore.edit { it[Keys.STREAK_PET_LAST_NOTIFIED_MS] = timestampMs }
   }
 
   suspend fun resetAll() {

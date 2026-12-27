@@ -51,6 +51,7 @@ enum class FloatingLaunchWindowMode {
   BUILTIN_MINI_WINDOW,
   FREEFORM,
   SPLIT_SCREEN_ADJACENT,
+  BUBBLE_UNSUPPORTED_NOTICE,
   NORMAL_FULLSCREEN_FALLBACK,
   FAILED_NOT_INSTALLED,
 }
@@ -60,6 +61,15 @@ data class FloatingAppLaunchResult(
   val mode: FloatingLaunchWindowMode,
   val packageName: String?,
   val appLabel: String,
+  val honestNote: String = "",
+)
+
+data class FloatingAppCapabilityReport(
+  val supportsFreeform: Boolean,
+  val supportsSplitScreen: Boolean,
+  val supportsBubblesSystemWide: Boolean,
+  val honestLimitationNoteEn: String,
+  val honestLimitationNoteId: String,
 )
 
 class SystemTweaksManager(private val context: Context) {
@@ -153,6 +163,49 @@ class SystemTweaksManager(private val context: Context) {
     } catch (_: Throwable) {
       false
     }
+  }
+
+  fun isMultiWindowSupported(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+
+  fun isBubblesSupported(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+    return try {
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        nm?.areBubblesEnabled() == true
+      } else {
+        @Suppress("DEPRECATION")
+        nm?.areBubblesAllowed() == true
+      }
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  fun inspectFloatingAppCapabilities(): FloatingAppCapabilityReport {
+    val freeform = isFreeformWindowSupported()
+    val split = isMultiWindowSupported()
+    val bubbles = isBubblesSupported()
+    val noteEn =
+      when {
+        freeform -> "Freeform floating windows supported. Android Bubbles only apply to messaging notifications from apps themselves."
+        split -> "Freeform disabled on this ROM. Using Split-Screen / normal launch; Android prohibits forcing third-party apps into Bubbles."
+        else -> "Standard launch fallback active."
+      }
+    val noteId =
+      when {
+        freeform -> "Perangkat mendukung jendela Freeform. Android Bubbles hanya berlaku untuk notifikasi percakapan dari aplikasi terkait."
+        split -> "Freeform tidak tersedia di ROM ini. Memakai Split-Screen / buka normal; Android melarang memaksa aplikasi luar menjadi Bubble."
+        else -> "Membuka aplikasi dalam mode normal."
+      }
+    return FloatingAppCapabilityReport(
+      supportsFreeform = freeform,
+      supportsSplitScreen = split,
+      supportsBubblesSystemWide = bubbles,
+      honestLimitationNoteEn = noteEn,
+      honestLimitationNoteId = noteId,
+    )
   }
 
   fun resolveFloatingAppShortcuts(pinnedPackages: Set<String> = emptySet()): List<FloatingAppShortcut> {
@@ -284,28 +337,39 @@ class SystemTweaksManager(private val context: Context) {
           mode = FloatingLaunchWindowMode.FREEFORM,
           packageName = packageName,
           appLabel = appLabel,
+          honestNote = "Freeform window requested (windowingMode=5)",
         )
       } catch (_: Throwable) {
         // Fall through honestly to Priority 2 / Normal launch
       }
     }
 
-    // Priority 2: Android Multi-Window / Split Screen intent flag when supported (API 24+),
-    // honestly reported as fallback unless freeform succeeded (Android does not force split screen without active split state).
+    // Priority 2: Android Split-Screen Adjacent when requested on API 24+, or honest Bubble/Normal fallback.
     return try {
+      val useSplitAdjacent = trySplitAdjacent && isMultiWindowSupported()
       val fallbackIntent =
         Intent(launchIntent).apply {
           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          if (trySplitAdjacent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+          if (useSplitAdjacent) {
+            addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
           }
         }
       context.startActivity(fallbackIntent)
+      val mode =
+        if (useSplitAdjacent) FloatingLaunchWindowMode.SPLIT_SCREEN_ADJACENT
+        else FloatingLaunchWindowMode.NORMAL_FULLSCREEN_FALLBACK
+      val note =
+        if (isBubblesSupported()) {
+          "Freeform disabled by ROM; Android restricts Bubbles to app-owned notifications, opened via Split/Normal launch."
+        } else {
+          "Freeform disabled by ROM; opened via Split-Screen adjacent / Normal launch fallback."
+        }
       FloatingAppLaunchResult(
         launched = true,
-        mode = FloatingLaunchWindowMode.NORMAL_FULLSCREEN_FALLBACK,
+        mode = mode,
         packageName = packageName,
         appLabel = appLabel,
+        honestNote = note,
       )
     } catch (_: Throwable) {
       val ok = launchApp(packageName)
@@ -314,6 +378,7 @@ class SystemTweaksManager(private val context: Context) {
         mode = if (ok) FloatingLaunchWindowMode.NORMAL_FULLSCREEN_FALLBACK else FloatingLaunchWindowMode.FAILED_NOT_INSTALLED,
         packageName = packageName,
         appLabel = appLabel,
+        honestNote = if (ok) "Opened normally (multi-window rejected by OS)" else "Package unavailable",
       )
     }
   }

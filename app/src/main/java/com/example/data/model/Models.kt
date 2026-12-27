@@ -1088,6 +1088,109 @@ data class SmartAlertItem(
   val actionLabel: String,
 )
 
+enum class AdaptiveDeviceMode(
+  val id: String,
+  val labelEn: String,
+  val labelId: String,
+  val descEn: String,
+  val descId: String,
+) {
+  AUTO(
+    id = "auto",
+    labelEn = "Auto Adaptive",
+    labelId = "Adaptif Otomatis",
+    descEn = "Automatically detects device RAM/cores to scale effects and polling.",
+    descId = "Otomatis mendeteksi RAM/inti perangkat untuk menyesuaikan efek dan polling.",
+  ),
+  LOW_END(
+    id = "low_end",
+    labelEn = "Low-End Optimizer",
+    labelId = "Optimasi HP Ringan",
+    descEn = "Reduced animations, 4 MB bitmap cache, and lower background polling.",
+    descId = "Animasi ringan, cache bitmap 4 MB, dan polling latar lebih hemat.",
+  ),
+  BALANCED(
+    id = "balanced",
+    labelEn = "Balanced",
+    labelId = "Seimbang",
+    descEn = "Smooth UI glass motion with moderate telemetry cadence.",
+    descId = "Efek kaca UI halus dengan frekuensi telemetri seimbang.",
+  ),
+  HIGH_PERFORMANCE(
+    id = "high_performance",
+    labelEn = "High Performance",
+    labelId = "Performa Maksimal",
+    descEn = "Full visual effects, 16 MB cache, and fast cockpit telemetry.",
+    descId = "Efek visual penuh, cache 16 MB, dan telemetri kokpit cepat.",
+  );
+
+  companion object {
+    fun fromId(raw: String): AdaptiveDeviceMode =
+      entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: AUTO
+  }
+}
+
+enum class FloatingTriggerStyle(
+  val id: String,
+  val labelEn: String,
+  val labelId: String,
+) {
+  GAMING_ORB("gaming_orb", "DRX Gaming Orb", "Orb Gaming DRX"),
+  EDGE_BAR("edge_bar", "Edge Bar", "Bilah Tepi");
+
+  companion object {
+    fun fromId(raw: String): FloatingTriggerStyle =
+      entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: GAMING_ORB
+  }
+}
+
+enum class AiStudioAspectRatio(
+  val apiValue: String,
+  val label: String,
+  val ratioFloat: Float,
+) {
+  SQUARE_1_1("1:1", "1:1", 1f),
+  LANDSCAPE_16_9("16:9", "16:9", 16f / 9f),
+  PORTRAIT_9_16("9:16", "9:16", 9f / 16f),
+  CLASSIC_4_3("4:3", "4:3", 4f / 3f);
+
+  companion object {
+    fun fromApiValue(raw: String): AiStudioAspectRatio =
+      entries.firstOrNull { it.apiValue == raw } ?: SQUARE_1_1
+  }
+}
+
+enum class AiStudioResolution(
+  val apiValue: String,
+  val label: String,
+  val requiresPremium: Boolean,
+) {
+  RES_1K("1K", "1K Standard", false),
+  RES_2K("2K", "2K HD (Pro)", true);
+
+  companion object {
+    fun fromApiValue(raw: String): AiStudioResolution =
+      entries.firstOrNull { it.apiValue.equals(raw, ignoreCase = true) } ?: RES_1K
+  }
+}
+
+enum class AiStudioStyle(
+  val id: String,
+  val labelEn: String,
+  val labelId: String,
+  val promptModifier: String,
+) {
+  GAMING_ARTWORK("gaming_artwork", "Gaming Artwork", "Artwork Gaming", "high-detail competitive gaming key art"),
+  ANIME("anime", "Anime", "Anime", "crisp modern anime illustration style"),
+  CARTOON("cartoon", "Cartoon", "Kartun", "vibrant stylized 2D/3D cartoon style"),
+  HAND_DRAWN("hand_drawn", "Hand-Drawn", "Gambar Tangan", "expressive hand-drawn ink sketch illustration"),
+  DIGITAL_ILLUSTRATION("digital_illustration", "Digital Art", "Ilustrasi Digital", "clean polished digital concept art"),
+  CINEMATIC("cinematic", "Cinematic", "Sinematik", "cinematic atmospheric lighting and depth"),
+  MINIMALIST("minimalist", "Minimalist", "Minimalis", "clean geometric minimalist vector aesthetic"),
+  FANTASY("fantasy", "Fantasy", "Fantasi", "epic dark fantasy illustration style");
+}
+
+
 
 
 

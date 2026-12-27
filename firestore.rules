@@ -38,6 +38,21 @@ service cloud.firestore {
         && existing().unlockSource == 'VIP_EMAIL';
     }
 
+    function isSpecialPolicyRestrictedUser(userId) {
+      return exists(/databases/$(database)/documents/account_policies/$(userId))
+        && get(/databases/$(database)/documents/account_policies/$(userId)).data.specialPolicyRestricted == true;
+    }
+
+    function isExistingSpecialAccount() {
+      return ('role' in existing() && existing().role == 'SPECIAL_ACCOUNT')
+        || ('specialPolicyRestricted' in existing() && existing().specialPolicyRestricted == true);
+    }
+
+    function hasValidOptionalAccountRole(data) {
+      return (!('role' in data) || data.role in ['FREE', 'PREMIUM'])
+        && (!('specialPolicyRestricted' in data) || data.specialPolicyRestricted == false);
+    }
+
     function isValidFreeOrPaidAccount(data) {
       return data.userId is string
         && data.userId == request.auth.uid
@@ -56,6 +71,7 @@ service cloud.firestore {
         && data.activePlanLabel.size() <= 80
         && data.expiryEpochMs is int
         && data.expiryEpochMs >= 0
+        && hasValidOptionalAccountRole(data)
         && (
           (data.tier == 'FREE'
             && data.premiumUnlocked == false
@@ -64,6 +80,7 @@ service cloud.firestore {
           || (data.tier in ['PRO_MONTHLY', 'PRO_YEARLY', 'PRO_LIFETIME']
             && data.premiumUnlocked == true
             && data.permanent == false
+            && !isSpecialPolicyRestrictedUser(data.userId)
             && data.unlockSource in ['GOOGLE_PLAY_PASS', 'PROMO_CODE', 'TRIAL_UNLOCK'])
         );
     }
@@ -109,6 +126,8 @@ service cloud.firestore {
           'unlockSource',
           'activePlanLabel',
           'expiryEpochMs',
+          'role',
+          'specialPolicyRestricted',
           'createdAt',
           'updatedAt'
         ])
@@ -129,6 +148,8 @@ service cloud.firestore {
         && (
           (
             !isExistingPermanentVip()
+            && !isExistingSpecialAccount()
+            && !isSpecialPolicyRestrictedUser(userId)
             && isValidFreeOrPaidAccount(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName',
@@ -142,7 +163,7 @@ service cloud.firestore {
             ])
           )
           || (
-            isExistingPermanentVip()
+            (isExistingPermanentVip() || isExistingSpecialAccount() || isSpecialPolicyRestrictedUser(userId))
             && incoming().displayName is string
             && incoming().displayName.size() <= 120
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -241,6 +262,17 @@ service cloud.firestore {
         && isNonEmptyString(request.resource.data.category, 40)
         && isNonEmptyString(request.resource.data.message, 1500)
         && isOptionalString(request.resource.data, 'appVersion', 32);
+    }
+
+    // Server-managed admin & SPECIAL_ACCOUNT policy registries: read-only for the owning signed-in user.
+    match /admins/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+
+    match /account_policies/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
     }
 
     // Admin Audit Logs: strictly server-side Admin SDK only.

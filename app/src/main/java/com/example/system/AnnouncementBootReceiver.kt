@@ -19,7 +19,10 @@ class AnnouncementBootReceiver : BroadcastReceiver() {
       val force = action == Intent.ACTION_TIMEZONE_CHANGED || action == Intent.ACTION_TIME_CHANGED
       CoroutineScope(Dispatchers.IO).launch {
         try {
-          AnnouncementScheduler(context.applicationContext).syncSchedule(forceReschedule = force)
+          val appCtx = context.applicationContext
+          AnnouncementScheduler(appCtx).syncSchedule(forceReschedule = force)
+          val repo = com.example.data.db.DrxRepository(com.example.data.db.DrxDatabase.getInstance(appCtx))
+          StreakPetEngine.ensureSeeded(repo)
         } catch (_: Throwable) {
         } finally {
           pendingResult.finish()
